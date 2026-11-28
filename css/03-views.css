@@ -5970,6 +5970,36 @@ body.keyboard-open #view-help #help-display-area {
   border-color: rgba(148, 163, 184, 0.36);
 }
 
+/* Verified Inline Scalloped Emerald Seal (Search List, Table & Favorites) */
+.verified-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 5px;
+  vertical-align: -2px;
+  color: #10b981;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .verified-seal {
+  color: #10b981;
+}
+
+.verified-seal svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.verified-seal.is-compact {
+  width: 13px;
+  height: 13px;
+  margin-left: 4px;
+  vertical-align: -1.5px;
+}
+
 /* Directory, Quick-Delete & Quick-Priority Chips — Unverified Style */
 .directory-address-chip.unverified-address-chip,
 .delete-select-chip.is-unverified-item:not(.selected),

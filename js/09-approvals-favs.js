@@ -56,14 +56,26 @@ function renderFavorites() {
     return;
   }
 
+  const liveById = new Map(
+    (cachedPostOffices || []).map((r) => [String(r.id), r])
+  );
+
   let html = `<ul class="list-container" style="margin:0; list-style:none;">`;
   favorites.forEach((row) => {
     const favStyle = getFavoriteBtnStyles(true);
+    const liveRec = liveById.get(String(row.id));
+    const statusBadgeHtml = liveRec
+      ? isUnverifiedRecord(liveRec)
+        ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
+        : getVerifiedBadgeHTML(false)
+      : "";
 
     html += `
         <li class="list-item" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
           <div style="flex: 1 1 200px;">
-            <div class="office-title">${escapeHTML(row.address)}</div>
+            <div class="office-title">${escapeHTML(
+              row.address
+            )}${statusBadgeHtml}</div>
             <div class="sub-office">
               <span class="badge badge-primary">🏢 ${escapeHTML(
                 row.office

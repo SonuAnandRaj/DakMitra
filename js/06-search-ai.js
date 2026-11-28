@@ -1741,7 +1741,7 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
         const isAutoTopOffice = officeType === "HO" || officeType === "SO";
         const unverifiedBadgeHtml = isUnverified
           ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
-          : "";
+          : getVerifiedBadgeHTML(false);
 
         const priorityToggleHtml = !isAutoTopOffice
           ? `<button
@@ -1844,7 +1844,7 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
         const isAutoTopOffice = officeType === "HO" || officeType === "SO";
         const tableUnverifiedHtml = isUnverified
           ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
-          : "";
+          : getVerifiedBadgeHTML(true);
 
         const tablePriorityBtn = !isAutoTopOffice
           ? `<button
