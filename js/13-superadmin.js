@@ -123,6 +123,15 @@ function syncSuperadminControlsUI() {
     maint.message ||
       "DakMitra is undergoing maintenance. Please check back shortly."
   );
+
+  const support = getSupportContactConfig();
+  setChk("sa-cms-support-email-enabled", support.rawEmailEnabled);
+  setVal("sa-cms-support-email", support.email);
+  setChk("sa-cms-support-phone-enabled", support.rawPhoneEnabled);
+  setVal("sa-cms-support-phone", support.phone);
+  setChk("sa-cms-support-wa-enabled", support.rawWhatsappEnabled);
+  setVal("sa-cms-support-wa", support.whatsapp);
+  setVal("sa-cms-support-note", support.note);
 }
 
 async function saveSuperadminSetting(key, value, silent = false) {
@@ -181,6 +190,32 @@ async function saveSuperadminCmsChanges() {
       "DakMitra is undergoing maintenance. Please check back shortly.",
   };
 
+  const supportContact = {
+    email_enabled: Boolean(
+      document.getElementById("sa-cms-support-email-enabled")?.checked
+    ),
+    email: document.getElementById("sa-cms-support-email")?.value.trim() || "",
+    phone_enabled: Boolean(
+      document.getElementById("sa-cms-support-phone-enabled")?.checked
+    ),
+    phone: document.getElementById("sa-cms-support-phone")?.value.trim() || "",
+    whatsapp_enabled: Boolean(
+      document.getElementById("sa-cms-support-wa-enabled")?.checked
+    ),
+    whatsapp: document.getElementById("sa-cms-support-wa")?.value.trim() || "",
+    note: document.getElementById("sa-cms-support-note")?.value.trim() || "",
+  };
+
+  if (
+    supportContact.email &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportContact.email)
+  ) {
+    return showToast(
+      "⚠️ Please enter a valid support email address.",
+      "warning"
+    );
+  }
+
   const updates = [];
   if (title !== (appConfig.app_title || "DakMitra")) {
     updates.push(["app_title", title]);
@@ -203,6 +238,20 @@ async function saveSuperadminCmsChanges() {
     )
   ) {
     updates.push(["maintenance_mode", maint]);
+  }
+
+  const curSup = getSupportContactConfig();
+  const currentSupport = {
+    email_enabled: curSup.rawEmailEnabled,
+    email: curSup.email,
+    phone_enabled: curSup.rawPhoneEnabled,
+    phone: curSup.phone,
+    whatsapp_enabled: curSup.rawWhatsappEnabled,
+    whatsapp: curSup.whatsapp,
+    note: curSup.note,
+  };
+  if (JSON.stringify(supportContact) !== JSON.stringify(currentSupport)) {
+    updates.push(["support_contact", supportContact]);
   }
 
   if (updates.length === 0) {

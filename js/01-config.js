@@ -106,6 +106,15 @@ const DEFAULT_APP_CONFIG = {
     enabled: false,
     message: "DakMitra is undergoing maintenance. Please check back shortly.",
   },
+  support_contact: {
+    email_enabled: true,
+    email: "",
+    phone_enabled: false,
+    phone: "",
+    whatsapp_enabled: false,
+    whatsapp: "",
+    note: "",
+  },
   community_vote_threshold: 5,
 };
 
@@ -123,6 +132,10 @@ try {
       maintenance_mode: {
         ...DEFAULT_APP_CONFIG.maintenance_mode,
         ...(savedCfg.maintenance_mode || {}),
+      },
+      support_contact: {
+        ...DEFAULT_APP_CONFIG.support_contact,
+        ...(savedCfg.support_contact || {}),
       },
     };
   }
@@ -159,6 +172,36 @@ function canExportExcel() {
 
 function getCommunityVoteThreshold() {
   return Math.max(1, Number(appConfig.community_vote_threshold) || 5);
+}
+
+function getSupportContactConfig() {
+  const raw = appConfig.support_contact || {};
+  const email = String(raw.email || "").trim();
+  const phone = String(raw.phone || "").trim();
+  const whatsapp = String(raw.whatsapp || "").trim();
+  const note = String(raw.note || "").trim();
+
+  const rawEmailEnabled = isConfigFlagEnabled(raw.email_enabled, true);
+  const rawPhoneEnabled = isConfigFlagEnabled(raw.phone_enabled, false);
+  const rawWhatsappEnabled = isConfigFlagEnabled(raw.whatsapp_enabled, false);
+
+  const emailEnabled = rawEmailEnabled && Boolean(email);
+  const phoneEnabled = rawPhoneEnabled && Boolean(phone);
+  const whatsappEnabled = rawWhatsappEnabled && Boolean(whatsapp);
+
+  return {
+    rawEmailEnabled,
+    rawPhoneEnabled,
+    rawWhatsappEnabled,
+    email,
+    phone,
+    whatsapp,
+    note,
+    emailEnabled,
+    phoneEnabled,
+    whatsappEnabled,
+    hasAnyChannel: emailEnabled || phoneEnabled || whatsappEnabled,
+  };
 }
 
 let currentMode = "signin";

@@ -348,13 +348,15 @@
 
           <div class="auth-divider">or</div>
 
-          <button
-            type="button"
-            class="dm-btn dm-btn-secondary dm-btn-full"
-            onclick="signInWithDevice()"
-          >
-            🔑 Sign in with Device (Passkey)
-          </button>
+          <div id="auth-help-wrap" class="auth-help-wrap hidden">
+            <button
+              type="button"
+              class="auth-help-btn"
+              onclick="openSupportModal('auth')"
+            >
+              🛟 Need Help Signing In? Contact Support
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -3636,6 +3638,14 @@
               >
                 <span>⚙️ Offline &amp; Account</span>
               </button>
+              <button
+                type="button"
+                class="dir-filter-chip is-regular"
+                data-help-cat="support"
+                onclick="setHelpCategory('support')"
+              >
+                <span>🛟 Support</span>
+              </button>
             </div>
 
             <div id="help-filter-summary" class="dir-filter-summary hidden">
@@ -4281,6 +4291,47 @@
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- 7. DIRECT SUPPORT -->
+            <div
+              id="help-direct-support-card"
+              class="dm-surface settings-card help-card"
+              data-help-cat="support"
+              data-help-keywords="support contact help email phone call whatsapp developer admin problem issue stuck login device lock password reset"
+            >
+              <div class="dm-header" style="margin-bottom: 14px">
+                <div class="dm-header-left">
+                  <div class="dm-icon-badge">
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.1"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <circle cx="12" cy="12" r="4"></circle>
+                      <line x1="4.93" y1="4.93" x2="9.17" y2="9.17"></line>
+                      <line x1="14.83" y1="14.83" x2="19.07" y2="19.07"></line>
+                      <line x1="14.83" y1="9.17" x2="19.07" y2="4.93"></line>
+                      <line x1="4.93" y1="19.07" x2="9.17" y2="14.83"></line>
+                    </svg>
+                  </div>
+                  <div>
+                    <h3 class="settings-card-title">Contact Support</h3>
+                    <span class="settings-card-sub"
+                      >Reach out directly for account, login, or urgent
+                      help</span
+                    >
+                  </div>
+                </div>
+              </div>
+
+              <div id="help-direct-support-body"></div>
             </div>
 
             <!-- EMPTY SEARCH STATE -->
@@ -5774,6 +5825,92 @@
                     type="text"
                     id="sa-cms-maint-msg"
                     placeholder="Maintenance message..."
+                  />
+                </div>
+
+                <div class="sa-cms-subhead">🛟 Support Contact Channels</div>
+
+                <div class="dm-toggle-row" style="margin-bottom: 10px">
+                  <div>
+                    <strong class="sa-row-title">Show Support Email</strong>
+                    <span class="sa-row-sub"
+                      >Display Email &amp; Copy buttons in Help and
+                      Sign-In</span
+                    >
+                  </div>
+                  <label class="dm-toggle-switch">
+                    <input
+                      type="checkbox"
+                      id="sa-cms-support-email-enabled"
+                      checked
+                    />
+                    <span class="dm-toggle-slider"></span>
+                  </label>
+                </div>
+                <div class="input-group sa-support-input-row">
+                  <input
+                    type="email"
+                    id="sa-cms-support-email"
+                    placeholder="Support email (e.g. yourname@gmail.com)"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="dm-toggle-row" style="margin-bottom: 10px">
+                  <div>
+                    <strong class="sa-row-title">Show Phone / Call</strong>
+                    <span class="sa-row-sub"
+                      >Turn ON anytime you want colleagues to call
+                      directly</span
+                    >
+                  </div>
+                  <label class="dm-toggle-switch">
+                    <input type="checkbox" id="sa-cms-support-phone-enabled" />
+                    <span class="dm-toggle-slider"></span>
+                  </label>
+                </div>
+                <div class="input-group sa-support-input-row">
+                  <input
+                    type="tel"
+                    inputmode="tel"
+                    id="sa-cms-support-phone"
+                    placeholder="Phone number (e.g. +919876543210)"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="dm-toggle-row" style="margin-bottom: 10px">
+                  <div>
+                    <strong class="sa-row-title">Show WhatsApp</strong>
+                    <span class="sa-row-sub"
+                      >Turn ON anytime to allow pre-filled WhatsApp help</span
+                    >
+                  </div>
+                  <label class="dm-toggle-switch">
+                    <input type="checkbox" id="sa-cms-support-wa-enabled" />
+                    <span class="dm-toggle-slider"></span>
+                  </label>
+                </div>
+                <div class="input-group sa-support-input-row">
+                  <input
+                    type="tel"
+                    inputmode="numeric"
+                    id="sa-cms-support-wa"
+                    placeholder="WhatsApp number with country code (e.g. 919876543210)"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="input-group" style="margin-bottom: 14px">
+                  <label for="sa-cms-support-note"
+                    >Support Note / Hours (Optional)</label
+                  >
+                  <input
+                    type="text"
+                    id="sa-cms-support-note"
+                    maxlength="160"
+                    placeholder="e.g. For login, device reset, or urgent help (9 AM – 8 PM)"
+                    autocomplete="off"
                   />
                 </div>
 
@@ -7872,6 +8009,73 @@
             style="flex: 1"
           >
             Confirm
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- DIRECT SUPPORT MODAL (Sign-In Help & Lockout Recovery) -->
+    <div
+      id="support-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeSupportModal();"
+    >
+      <div
+        class="modal-card edit-modal-card"
+        style="max-width: 420px; width: 92%"
+      >
+        <div class="dm-header" style="margin-bottom: 14px">
+          <div class="dm-header-left">
+            <div class="dm-icon-badge">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.1"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="10"></circle>
+                <circle cx="12" cy="12" r="4"></circle>
+                <line x1="4.93" y1="4.93" x2="9.17" y2="9.17"></line>
+                <line x1="14.83" y1="14.83" x2="19.07" y2="19.07"></line>
+                <line x1="14.83" y1="9.17" x2="19.07" y2="4.93"></line>
+                <line x1="4.93" y1="19.07" x2="9.17" y2="14.83"></line>
+              </svg>
+            </div>
+            <div>
+              <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                Contact Support
+              </h3>
+              <span
+                id="support-modal-subtitle"
+                style="font-size: 12px; color: var(--text-light)"
+              >
+                Stuck on login, device lock, or approval?
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="dm-close-btn"
+            onclick="closeSupportModal()"
+            title="Close"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div id="support-modal-body"></div>
+
+        <div class="modal-actions" style="margin-top: 16px">
+          <button
+            type="button"
+            class="dm-btn dm-btn-secondary dm-btn-full"
+            onclick="closeSupportModal()"
+          >
+            Close
           </button>
         </div>
       </div>

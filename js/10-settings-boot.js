@@ -283,6 +283,8 @@ function applyAppConfigUI() {
         "DakMitra is undergoing maintenance. Please check back shortly.";
     }
   }
+
+  renderSupportContactUI();
 }
 
 async function fetchAndApplyAppConfig() {
@@ -317,6 +319,10 @@ async function fetchAndApplyAppConfig() {
       ...DEFAULT_APP_CONFIG.maintenance_mode,
       ...(next.maintenance_mode || {}),
     };
+    next.support_contact = {
+      ...DEFAULT_APP_CONFIG.support_contact,
+      ...(next.support_contact || {}),
+    };
 
     appConfig = next;
     try {
@@ -337,6 +343,222 @@ async function fetchAndApplyAppConfig() {
     console.warn("App config fetch failed:", err?.message || err);
   }
   return appConfig;
+}
+
+// --- CMS-MANAGED DIRECT SUPPORT CHANNELS (HELP & SIGN-IN) ---
+function buildSupportPrefillMessage(context = "help") {
+  const isAuth = context === "auth";
+  const subject = isAuth ? "DakMitra Sign-In Help" : "DakMitra Support Request";
+
+  const versionLine = `App: DakMitra v${APP_VERSION} (#${APP_BUILD_CODE})`;
+  const details = [];
+
+  if (isAuth) {
+    const typedEmail = document.getElementById("email")?.value.trim();
+    if (typedEmail) details.push(`Email: ${typedEmail}`);
+    details.push(versionLine);
+    return {
+      subject,
+      body:
+        `Hi DakMitra Support,\n\nI need help signing in (login / device lock / approval):\n\n\n---\n` +
+        details.join("\n"),
+    };
+  }
+
+  let profile = null;
+  try {
+    profile = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
+  } catch (_) {}
+
+  if (profile?.name) details.push(`Name: ${profile.name}`);
+  if (profile?.employee_id) details.push(`Employee ID: ${profile.employee_id}`);
+  if (profile?.email) details.push(`Email: ${profile.email}`);
+  details.push(versionLine);
+
+  return {
+    subject,
+    body:
+      `Hi DakMitra Support,\n\nI need help with:\n\n\n---\n` +
+      details.join("\n"),
+  };
+}
+
+function buildSupportChannelsHTML(context = "help") {
+  const cfg = getSupportContactConfig();
+
+  if (!cfg.hasAnyChannel) {
+    return context === "auth"
+      ? `<div class="list-empty" style="margin: 0; padding: 20px 14px; font-size: 13px;">Direct support is not configured yet. Please contact your office admin.</div>`
+      : `<div class="list-empty" style="margin: 0; padding: 20px 14px; font-size: 13px;">Direct contact channels are currently turned off. Please use <strong>Report &amp; Suggest</strong> below.</div>`;
+  }
+
+  const safeCtx = escapeForOnclick(context);
+  const rows = [];
+
+  if (cfg.emailEnabled) {
+    rows.push(`
+      <div class="support-channel-row">
+        <div class="support-channel-main">
+          <span class="support-channel-icon is-email" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+              <polyline points="22,6 12,13 2,6"></polyline>
+            </svg>
+          </span>
+          <div class="support-channel-info">
+            <span>Email Support</span>
+            <strong>${escapeHTML(cfg.email)}</strong>
+          </div>
+        </div>
+        <div class="support-channel-actions">
+          <button type="button" class="dm-btn dm-btn-primary-soft dm-btn-sm" onclick="openSupportEmail('${safeCtx}')">
+            ✉️ Email
+          </button>
+          <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="copySupportValue('${escapeForOnclick(
+            cfg.email
+          )}', 'Support email')" title="Copy email address">
+            📋 Copy
+          </button>
+        </div>
+      </div>`);
+  }
+
+  if (cfg.whatsappEnabled) {
+    rows.push(`
+      <div class="support-channel-row">
+        <div class="support-channel-main">
+          <span class="support-channel-icon is-whatsapp" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+            </svg>
+          </span>
+          <div class="support-channel-info">
+            <span>WhatsApp</span>
+            <strong>${escapeHTML(cfg.whatsapp)}</strong>
+          </div>
+        </div>
+        <div class="support-channel-actions">
+          <button type="button" class="dm-btn dm-btn-success-soft dm-btn-sm" onclick="openSupportWhatsApp('${safeCtx}')">
+            💬 Chat
+          </button>
+        </div>
+      </div>`);
+  }
+
+  if (cfg.phoneEnabled) {
+    const cleanTel = cfg.phone.replace(/[^\d+]/g, "");
+    rows.push(`
+      <div class="support-channel-row">
+        <div class="support-channel-main">
+          <span class="support-channel-icon is-phone" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+            </svg>
+          </span>
+          <div class="support-channel-info">
+            <span>Phone Support</span>
+            <strong>${escapeHTML(cfg.phone)}</strong>
+          </div>
+        </div>
+        <div class="support-channel-actions">
+          <a href="tel:${escapeHTML(
+            cleanTel
+          )}" class="dm-btn dm-btn-primary-soft dm-btn-sm" style="text-decoration: none;">
+            📞 Call
+          </a>
+        </div>
+      </div>`);
+  }
+
+  const noteHtml = cfg.note
+    ? `<div class="support-note-box">ℹ️ ${escapeHTML(cfg.note)}</div>`
+    : "";
+
+  const diagHintHtml =
+    cfg.emailEnabled || cfg.whatsappEnabled
+      ? `<div class="support-diag-hint">Pre-fills your account and app version automatically so issues can be resolved faster.</div>`
+      : "";
+
+  return `${noteHtml}<div class="support-channels-list">${rows.join(
+    ""
+  )}</div>${diagHintHtml}`;
+}
+
+function renderSupportContactUI() {
+  const cfg = getSupportContactConfig();
+
+  const helpBody = document.getElementById("help-direct-support-body");
+  if (helpBody) {
+    helpBody.innerHTML = buildSupportChannelsHTML("help");
+  }
+
+  const authWrap = document.getElementById("auth-help-wrap");
+  if (authWrap) {
+    authWrap.classList.toggle("hidden", !cfg.hasAnyChannel);
+  }
+
+  const modalOverlay = document.getElementById("support-modal-overlay");
+  if (modalOverlay && modalOverlay.classList.contains("show")) {
+    const ctx = modalOverlay.dataset.supportContext || "auth";
+    const modalBody = document.getElementById("support-modal-body");
+    if (modalBody) modalBody.innerHTML = buildSupportChannelsHTML(ctx);
+  }
+}
+
+function openSupportModal(context = "auth") {
+  const overlay = document.getElementById("support-modal-overlay");
+  const body = document.getElementById("support-modal-body");
+  const sub = document.getElementById("support-modal-subtitle");
+  if (!overlay || !body) return;
+
+  overlay.dataset.supportContext = context;
+  if (sub) {
+    sub.textContent =
+      context === "auth"
+        ? "Stuck on login, device lock, or approval?"
+        : "Reach out directly for account or urgent help";
+  }
+  body.innerHTML = buildSupportChannelsHTML(context);
+  overlay.classList.add("show");
+}
+
+function closeSupportModal() {
+  document.getElementById("support-modal-overlay")?.classList.remove("show");
+}
+
+function openSupportEmail(context = "help") {
+  const cfg = getSupportContactConfig();
+  if (!cfg.emailEnabled) return;
+  const { subject, body } = buildSupportPrefillMessage(context);
+  window.location.href = `mailto:${cfg.email}?subject=${encodeURIComponent(
+    subject
+  )}&body=${encodeURIComponent(body)}`;
+}
+
+function openSupportWhatsApp(context = "help") {
+  const cfg = getSupportContactConfig();
+  if (!cfg.whatsappEnabled) return;
+  const digits = cfg.whatsapp.replace(/\D/g, "");
+  const waNum = digits.length === 10 ? "91" + digits : digits;
+  if (!waNum) return;
+  const { body } = buildSupportPrefillMessage(context);
+  window.open(
+    `https://wa.me/${waNum}?text=${encodeURIComponent(body)}`,
+    "_blank",
+    "noopener,noreferrer"
+  );
+}
+
+function copySupportValue(value, label = "Contact") {
+  if (!value) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(value)
+      .then(() => showToast(`📋 ${label} copied!`, "success"))
+      .catch(() => showToast("⚠️ Could not copy automatically.", "warning"));
+  } else {
+    showToast(`ℹ️ ${value}`, "info");
+  }
 }
 
 // --- FULL DATABASE EXCEL EXPORT ---
