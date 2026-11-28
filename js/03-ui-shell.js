@@ -53,6 +53,7 @@ function initAppVersion() {
     }, 1200);
   }
   localStorage.setItem("dakmitra_app_version", APP_VERSION);
+  syncChangelogUnreadDot();
 }
 
 async function checkForAppUpdate() {
@@ -93,6 +94,191 @@ async function checkForAppUpdate() {
     setButtonState(btn, "idle");
     showToast("⚠️ Could not check for updates right now.", "warning");
   }
+}
+
+// --- WHAT'S NEW & UPDATES (OFFLINE CHANGELOG MODAL) ---
+let activeChangelogFilter = "all";
+
+const CHANGELOG_TAG_META = {
+  new: { label: "New", cls: "is-new" },
+  improved: { label: "Improved", cls: "is-improved" },
+  fixed: { label: "Fixed", cls: "is-fixed" },
+};
+
+function syncChangelogUnreadDot() {
+  const hasReleases = Array.isArray(APP_CHANGELOG) && APP_CHANGELOG.length > 0;
+  const lastSeen = localStorage.getItem(CHANGELOG_SEEN_KEY);
+  const showDot = hasReleases && lastSeen !== APP_VERSION;
+
+  document.querySelectorAll("[data-changelog-dot]").forEach((dot) => {
+    dot.classList.toggle("hidden", !showDot);
+  });
+}
+
+function setChangelogFilter(filter) {
+  activeChangelogFilter = ["all", "new", "improved", "fixed"].includes(filter)
+    ? filter
+    : "all";
+
+  document
+    .querySelectorAll("#changelog-filter-chips [data-cl-filter]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "active",
+        btn.getAttribute("data-cl-filter") === activeChangelogFilter
+      );
+    });
+
+  if (navigator.vibrate) navigator.vibrate(15);
+  renderChangelogTimeline();
+
+  const body = document.getElementById("changelog-modal-content");
+  if (body) body.scrollTop = 0;
+}
+
+function toggleChangelogEntry(headEl) {
+  const entry = headEl?.closest(".changelog-entry");
+  if (!entry) return;
+  const nowCollapsed = entry.classList.toggle("is-collapsed");
+  headEl.setAttribute("aria-expanded", nowCollapsed ? "false" : "true");
+  if (navigator.vibrate) navigator.vibrate(12);
+}
+
+function renderChangelogTimeline() {
+  const container = document.getElementById("changelog-modal-content");
+  if (!container) return;
+
+  const releases = Array.isArray(APP_CHANGELOG) ? APP_CHANGELOG : [];
+  if (releases.length === 0) {
+    container.innerHTML = `<div class="list-empty" style="margin: 0; padding: 28px 16px;">No release notes available yet.</div>`;
+    return;
+  }
+
+  const isFiltered = activeChangelogFilter !== "all";
+  const matchedReleases = [];
+
+  releases.forEach((rel, origIdx) => {
+    const rawItems = Array.isArray(rel.items) ? rel.items : [];
+    const items = isFiltered
+      ? rawItems.filter((it) => it.type === activeChangelogFilter)
+      : rawItems;
+    if (items.length > 0) {
+      matchedReleases.push({ rel, items, origIdx });
+    }
+  });
+
+  if (matchedReleases.length === 0) {
+    container.innerHTML = `
+      <div class="list-empty" style="margin: 0; padding: 28px 16px; gap: 10px;">
+        <span>No matching updates in this category yet.</span>
+        <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="setChangelogFilter('all')">
+          Show All Updates
+        </button>
+      </div>`;
+    return;
+  }
+
+  const html = matchedReleases
+    .map(({ rel, items, origIdx }) => {
+      const isCurrent = String(rel.version) === String(APP_VERSION);
+      const isCollapsible = origIdx >= 1;
+      const startCollapsed = !isFiltered && origIdx >= 2;
+
+      const itemsHtml = items
+        .map((it) => {
+          const meta = CHANGELOG_TAG_META[it.type] || {
+            label: "Update",
+            cls: "is-new",
+          };
+          return `
+            <li class="changelog-item">
+              <span class="changelog-tag ${meta.cls}">${escapeHTML(
+            meta.label
+          )}</span>
+              <span>${escapeHTML(it.text)}</span>
+            </li>`;
+        })
+        .join("");
+
+      const headAttrs = isCollapsible
+        ? `class="changelog-card-head is-collapsible" role="button" tabindex="0" aria-expanded="${
+            startCollapsed ? "false" : "true"
+          }" onclick="toggleChangelogEntry(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleChangelogEntry(this);}"`
+        : `class="changelog-card-head"`;
+
+      return `
+        <div class="changelog-entry ${isCurrent ? "is-current" : ""} ${
+        startCollapsed ? "is-collapsed" : ""
+      }">
+          <span class="changelog-node" aria-hidden="true"></span>
+          <div class="changelog-card">
+            <div ${headAttrs}>
+              <div class="changelog-meta-left">
+                <span class="changelog-ver-pill">v${escapeHTML(
+                  rel.version
+                )}</span>
+                ${
+                  isCurrent
+                    ? `<span class="changelog-current-pill">Current</span>`
+                    : ""
+                }
+                ${
+                  rel.date
+                    ? `<span class="changelog-date">${escapeHTML(
+                        rel.date
+                      )}</span>`
+                    : ""
+                }
+              </div>
+              ${
+                isCollapsible
+                  ? `<span class="changelog-chevron" aria-hidden="true">▾</span>`
+                  : ""
+              }
+            </div>
+            ${
+              rel.title
+                ? `<div class="changelog-title">${escapeHTML(rel.title)}</div>`
+                : ""
+            }
+            <ul class="changelog-items">${itemsHtml}</ul>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  container.innerHTML = `<div class="changelog-timeline">${html}</div>`;
+}
+
+function openChangelogModal() {
+  if (typeof closeSidebar === "function") closeSidebar();
+
+  try {
+    localStorage.setItem(CHANGELOG_SEEN_KEY, APP_VERSION);
+  } catch (_) {}
+  syncChangelogUnreadDot();
+
+  activeChangelogFilter = "all";
+  document
+    .querySelectorAll("#changelog-filter-chips [data-cl-filter]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "active",
+        btn.getAttribute("data-cl-filter") === "all"
+      );
+    });
+
+  renderChangelogTimeline();
+
+  const body = document.getElementById("changelog-modal-content");
+  if (body) body.scrollTop = 0;
+
+  document.getElementById("changelog-modal-overlay")?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(18);
+}
+
+function closeChangelogModal() {
+  document.getElementById("changelog-modal-overlay")?.classList.remove("show");
 }
 
 initAppVersion();
@@ -555,6 +741,16 @@ function switchDashboardView(viewId) {
           window.closeConfirmModal
         ) {
           closeConfirmModal();
+        } else if (
+          topModal.id === "changelog-modal-overlay" &&
+          window.closeChangelogModal
+        ) {
+          closeChangelogModal();
+        } else if (
+          topModal.id === "support-modal-overlay" &&
+          window.closeSupportModal
+        ) {
+          closeSupportModal();
         } else if (
           topModal.id === "alert-modal-overlay" &&
           window.closeAlertModal
@@ -1303,8 +1499,7 @@ function filterHelpGuide(resetScroll = false) {
 
   cards.forEach((card) => {
     const cat = card.getAttribute("data-help-cat") || "";
-    const catMatch =
-      activeHelpCategory === "all" || cat === activeHelpCategory;
+    const catMatch = activeHelpCategory === "all" || cat === activeHelpCategory;
 
     let textMatch = true;
     if (terms.length > 0) {

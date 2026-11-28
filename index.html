@@ -854,7 +854,20 @@
               </svg>
               <span>DakMitra</span>
             </div>
-            <span class="footer-version-badge" data-app-version>v1.0.0</span>
+            <button
+              type="button"
+              class="footer-version-badge"
+              onclick="openChangelogModal()"
+              title="What's New & Updates"
+              aria-label="Open What's New and Updates"
+            >
+              <span data-app-version>v1.0.0</span>
+              <span
+                class="changelog-new-dot hidden"
+                data-changelog-dot
+                aria-hidden="true"
+              ></span>
+            </button>
           </div>
 
           <div class="footer-developer-line">
@@ -2880,7 +2893,11 @@
               </div>
 
               <div class="settings-meta-grid">
-                <div class="settings-stat-tile">
+                <div
+                  class="settings-stat-tile is-clickable"
+                  onclick="openChangelogModal()"
+                  title="Tap to view What's New & Updates"
+                >
                   <span>App Version</span>
                   <strong data-app-version>v1.0.0</strong>
                 </div>
@@ -2889,6 +2906,34 @@
                   <strong id="app-build-code">#100</strong>
                 </div>
               </div>
+
+              <button
+                type="button"
+                id="whats-new-btn"
+                class="dm-btn dm-btn-secondary dm-btn-full"
+                style="margin-bottom: 10px"
+                onclick="openChangelogModal()"
+              >
+                <svg
+                  class="dm-icon-pop"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"
+                  ></path>
+                </svg>
+                <span>What's New &amp; Updates</span>
+                <span
+                  class="changelog-new-dot hidden"
+                  data-changelog-dot
+                  aria-hidden="true"
+                ></span>
+              </button>
 
               <button
                 type="button"
@@ -8078,6 +8123,112 @@
             Close
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- WHAT'S NEW & UPDATES MODAL -->
+    <div
+      id="changelog-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeChangelogModal();"
+    >
+      <div
+        class="modal-card"
+        style="
+          max-width: 500px;
+          width: 95%;
+          max-height: 82vh;
+          display: flex;
+          flex-direction: column;
+          padding: 24px 20px 20px;
+        "
+      >
+        <div class="dm-header" style="margin-bottom: 12px">
+          <div class="dm-header-left">
+            <div class="dm-icon-badge">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.1"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"
+                ></path>
+              </svg>
+            </div>
+            <div>
+              <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                What's New &amp; Updates
+              </h3>
+              <span
+                style="
+                  font-size: 12px;
+                  color: var(--text-light);
+                  font-weight: 500;
+                "
+              >
+                Version history &amp; release notes
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="dm-close-btn"
+            onclick="closeChangelogModal()"
+            title="Close"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="dir-filter-bar changelog-filter-bar">
+          <div
+            id="changelog-filter-chips"
+            class="dir-filter-chips"
+            role="group"
+            aria-label="Filter release updates"
+          >
+            <button
+              type="button"
+              class="dir-filter-chip active"
+              data-cl-filter="all"
+              onclick="setChangelogFilter('all')"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              class="dir-filter-chip is-office"
+              data-cl-filter="new"
+              onclick="setChangelogFilter('new')"
+            >
+              ✨ New
+            </button>
+            <button
+              type="button"
+              class="dir-filter-chip is-priority"
+              data-cl-filter="improved"
+              onclick="setChangelogFilter('improved')"
+            >
+              ⚡ Improved
+            </button>
+            <button
+              type="button"
+              class="dir-filter-chip is-regular"
+              data-cl-filter="fixed"
+              onclick="setChangelogFilter('fixed')"
+            >
+              🐛 Fixed
+            </button>
+          </div>
+        </div>
+
+        <div id="changelog-modal-content"></div>
       </div>
     </div>
 

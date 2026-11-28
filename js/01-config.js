@@ -5,6 +5,76 @@
 // --- CENTRAL APP VERSION CONTROL ---
 const APP_VERSION = "1.0.7"; // <-- Change ONLY this when releasing a new version
 const APP_BUILD_CODE = "103"; // <-- Increment for each build (e.g., 101, 102)
+const CHANGELOG_SEEN_KEY = "dakmitra_last_seen_changelog";
+
+// Add newest release at the top whenever APP_VERSION is bumped
+const APP_CHANGELOG = [
+  {
+    version: "1.0.7",
+    date: "29 Nov 2026",
+    title: "Verified Badges, Direct Support & Help Polish",
+    items: [
+      {
+        type: "new",
+        text: "Added verified emerald badges across Search (List & Table) and Favorites for all verified addresses.",
+      },
+      {
+        type: "new",
+        text: "Added Contact Support in Help & Guide and a Need Help link on the Sign-In screen for login or device-lock assistance.",
+      },
+      {
+        type: "new",
+        text: "Added Unverified tier for bulk Excel uploads with 1-tap Verify, Bulk Verify in Directory, and Batch ID tracking in Record History.",
+      },
+      {
+        type: "improved",
+        text: "Upgraded Directory with Cards / Table toggle, full phonetic & voice search, and pinned Delivery Office cards on Search.",
+      },
+      {
+        type: "improved",
+        text: "Refreshed Settings, Upload, and Help & Guide layouts with centered stat tiles and compact mobile headers.",
+      },
+    ],
+  },
+  {
+    version: "1.0.6",
+    date: "Nov 2026",
+    title: "Learn & Quiz Mode + Report & Suggest Hub",
+    items: [
+      {
+        type: "new",
+        text: "Launched Learn & Quiz with 3D spaced-repetition flashcards, Smart Mix neighbor traps, 3 Quiz modes, Mastery bars, and opt-in Division Leaderboard.",
+      },
+      {
+        type: "new",
+        text: "Added Report & Suggest Hub to report bugs with compressed screenshots, propose features, and upvote colleagues' ideas.",
+      },
+      {
+        type: "improved",
+        text: "Added server-side search and advanced filters (date, colleague, office, PIN, vote progress) in Approvals.",
+      },
+    ],
+  },
+  {
+    version: "1.0.5",
+    date: "Oct 2026",
+    title: "Priority Ranking, Office Staff & Employees Directory",
+    items: [
+      {
+        type: "new",
+        text: "Added shared 1-tap and bulk Priority (⚡) boosts to rank frequently sorted villages higher for everyone.",
+      },
+      {
+        type: "new",
+        text: "Added BO / SO / HO Staff contact cards with 1-tap calling and Employees Directory with public profiles.",
+      },
+      {
+        type: "improved",
+        text: "Added 3-digit PIN suffix shortcuts (e.g. 501 or Nauha 501), phonetic Hindi/English search, and manual AI routing estimation.",
+      },
+    ],
+  },
+];
 
 // --- SPLASH TIMING ---
 const SPLASH_START_TIME = performance.now();
