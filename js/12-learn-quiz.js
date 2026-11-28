@@ -3237,11 +3237,7 @@ function renderLearningLeaderboardRows(rows, isOfflineCache = false) {
                   ? `<span class="member-you-badge" style="margin-left:4px;">You</span>`
                   : ""
               }
-              ${
-                row.is_admin
-                  ? `<span class="member-admin-badge" style="margin-left:4px;">Admin</span>`
-                  : ""
-              }
+              ${row.is_admin ? getAdminBadgeHTML("margin-left:4px;") : ""}
             </strong>
             <span>${escapeHTML(desig)} • ${acc}% acc • 🔥 ${streak}d</span>
           </div>

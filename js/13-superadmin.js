@@ -5,6 +5,7 @@ const saState = {
   activeTab: "controls",
   users: [],
   userFilter: "all",
+  expandedUserId: null,
   alerts: [],
   alertFilter: "open",
   openAlertsCount: 0,
@@ -29,6 +30,7 @@ function resetSuperadminState() {
   saState.activeTab = "controls";
   saState.users = [];
   saState.userFilter = "all";
+  saState.expandedUserId = null;
   saState.alerts = [];
   saState.alertFilter = "open";
   saState.openAlertsCount = 0;
@@ -341,6 +343,39 @@ function setSuperadminUserFilter(filter) {
   renderSuperadminUsersList();
 }
 
+const SA_SUPERADMIN_BADGE_HTML = `<span class="sa-role-superadmin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18h20L20 7l-4.5 4.5L12 5 8.5 11.5 4 7l-2 11z"></path></svg><span>Superadmin</span></span>`;
+const SA_ICON_ID = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="7" y1="10" x2="17" y2="10"></line><line x1="7" y1="14" x2="13" y2="14"></line></svg>`;
+const SA_ICON_PHONE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>`;
+const SA_ICON_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+const SA_ICON_MAIL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>`;
+const SA_ICON_LOCK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`;
+
+const SA_STATUS_LABELS = {
+  APPROVED: "Approved",
+  PENDING: "Pending",
+  REJECTED: "Rejected",
+  SUSPENDED: "Suspended",
+};
+
+function toggleSuperadminUserCard(userId) {
+  const targetId = String(userId || "");
+  if (!targetId) return;
+
+  const nextId = saState.expandedUserId === targetId ? null : targetId;
+  saState.expandedUserId = nextId;
+
+  document
+    .querySelectorAll("#sa-users-list .sa-user-item[data-sa-uid]")
+    .forEach((card) => {
+      const isOpen = card.getAttribute("data-sa-uid") === nextId;
+      card.classList.toggle("is-expanded", isOpen);
+      const head = card.querySelector(".sa-user-head");
+      if (head) head.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    });
+
+  if (navigator.vibrate) navigator.vibrate(14);
+}
+
 function renderSuperadminUsersList() {
   const listEl = document.getElementById("sa-users-list");
   if (!listEl) return;
@@ -349,22 +384,50 @@ function renderSuperadminUsersList() {
     .trim()
     .toLowerCase();
 
-  const filtered = saState.users.filter((u) => {
-    if (saState.userFilter === "pending" && u.approval_status !== "PENDING")
-      return false;
-    if (saState.userFilter === "admins" && !u.is_admin && !u.is_superadmin)
-      return false;
-    if (
-      saState.userFilter === "blocked" &&
-      !["REJECTED", "SUSPENDED"].includes(u.approval_status)
-    )
-      return false;
-
+  const textMatched = saState.users.filter((u) => {
     if (!q) return true;
     const hay = `${u.name || ""} ${u.email || ""} ${u.employee_id || ""} ${
       u.designation || ""
     }`.toLowerCase();
     return hay.includes(q);
+  });
+
+  // Update live filter chip counters
+  let pendingCount = 0;
+  let adminCount = 0;
+  let blockedCount = 0;
+  for (let i = 0; i < textMatched.length; i++) {
+    const u = textMatched[i];
+    if (u.approval_status === "PENDING") pendingCount++;
+    if (u.is_admin || u.is_superadmin) adminCount++;
+    if (u.approval_status === "REJECTED" || u.approval_status === "SUSPENDED") {
+      blockedCount++;
+    }
+  }
+
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setTxt("sa-ucount-all", textMatched.length);
+  setTxt("sa-ucount-pending", pendingCount);
+  setTxt("sa-ucount-admins", adminCount);
+  setTxt("sa-ucount-blocked", blockedCount);
+
+  const filtered = textMatched.filter((u) => {
+    if (saState.userFilter === "pending" && u.approval_status !== "PENDING") {
+      return false;
+    }
+    if (saState.userFilter === "admins" && !u.is_admin && !u.is_superadmin) {
+      return false;
+    }
+    if (
+      saState.userFilter === "blocked" &&
+      !["REJECTED", "SUSPENDED"].includes(u.approval_status)
+    ) {
+      return false;
+    }
+    return true;
   });
 
   if (filtered.length === 0) {
@@ -374,80 +437,167 @@ function renderSuperadminUsersList() {
 
   listEl.innerHTML = filtered
     .map((u) => {
-      const uid = escapeForOnclick(u.id);
+      const uidRaw = String(u.id);
+      const uid = escapeForOnclick(uidRaw);
+      const displayName = u.name || "Unnamed";
       const uname = escapeForOnclick(u.name || u.email || "User");
-      const roleBadge = u.is_superadmin
-        ? `<span class="member-admin-badge">👑 Superadmin</span>`
-        : u.is_admin
-        ? `<span class="member-admin-badge">🛡️ Admin</span>`
+      const initial =
+        (u.name || u.email || "U").trim().charAt(0).toUpperCase() || "U";
+      const status = String(u.approval_status || "APPROVED").toUpperCase();
+      const isPending = status === "PENDING";
+      const isBlocked = status === "REJECTED" || status === "SUSPENDED";
+      const hasActions = !u.is_superadmin;
+      const isExpanded = hasActions && saState.expandedUserId === uidRaw;
+
+      const cardToneCls = isPending
+        ? "is-pending"
+        : isBlocked
+        ? "is-blocked"
         : "";
-      const statusColors = {
-        APPROVED: "background:var(--success-bg);color:var(--success-text);",
-        PENDING: "background:rgba(245,158,11,0.16);color:#b45309;",
-        REJECTED: "background:#fee2e2;color:#b91c1c;",
-        SUSPENDED: "background:#fee2e2;color:#b91c1c;",
-      };
-      const emailTag = u.email_confirmed_at ? "✅ Verified" : "✉️ Unverified";
+      const statusPillCls = isPending
+        ? "is-pending"
+        : isBlocked
+        ? "is-blocked"
+        : "is-approved";
 
-      let actionsHtml = "";
-      if (!u.is_superadmin) {
-        if (u.approval_status !== "APPROVED") {
-          actionsHtml += `<button class="dm-btn dm-btn-primary dm-btn-sm" onclick="saApproveAndVerify('${uid}', false)">✅ Approve</button>`;
-        }
-        if (u.approval_status === "PENDING") {
-          actionsHtml += `<button class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="saPromptUserStatus('${uid}', 'REJECTED', '${uname}')">❌ Reject</button>`;
-        } else if (u.approval_status === "APPROVED") {
-          actionsHtml += `<button class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="saPromptUserStatus('${uid}', 'SUSPENDED', '${uname}')">🚫 Suspend</button>`;
-        }
+      const statusLabel = SA_STATUS_LABELS[status] || status;
 
-        actionsHtml += u.is_admin
-          ? `<button class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saToggleAdmin('${uid}', false, '${uname}')">⬇️ Remove Admin</button>`
-          : `<button class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saToggleAdmin('${uid}', true, '${uname}')">🛡️ Make Admin</button>`;
+      const roleBadge = u.is_superadmin
+        ? SA_SUPERADMIN_BADGE_HTML
+        : u.is_admin
+        ? getAdminBadgeHTML()
+        : "";
 
-        if (u.device_id) {
-          actionsHtml += `<button class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saResetDevice('${uid}', '${uname}')">📱 Reset Device</button>`;
-        }
-        actionsHtml += `<button class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saPromptPasswordReset('${uid}', '${uname}')">🔑 Reset PW</button>`;
-        actionsHtml += `<button class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="saDeleteUserAccount('${uid}', '${uname}')">🗑️ Delete</button>`;
+      const infoItems = [
+        `<span class="sa-user-info-item">${SA_ICON_ID}<span>${escapeHTML(
+          u.employee_id || "No ID"
+        )}</span></span>`,
+      ];
+      if (u.mobile) {
+        infoItems.push(
+          `<span class="sa-user-info-item">${SA_ICON_PHONE}<span>${escapeHTML(
+            u.mobile
+          )}</span></span>`
+        );
       }
+
+      const statePills = [
+        u.email_confirmed_at
+          ? `<span class="sa-meta-tag is-verified">${SA_ICON_CHECK}<span>Email</span></span>`
+          : `<span class="sa-meta-tag is-unverified">${SA_ICON_MAIL}<span>Unverified</span></span>`,
+      ];
+      if (u.device_id) {
+        statePills.push(
+          `<span class="sa-meta-tag is-locked">${SA_ICON_LOCK}<span>Locked</span></span>`
+        );
+      }
+
+      const subParts = [u.designation || "Employee"];
+      if (u.email) subParts.push(u.email);
+
+      let pendingBarHtml = "";
+      let drawerHtml = "";
+
+      if (hasActions) {
+        if (isPending) {
+          pendingBarHtml = `
+            <div class="sa-pending-quick-bar">
+              <button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="saApproveAndVerify('${uid}', false)">✅ Approve</button>
+              <button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="saPromptUserStatus('${uid}', 'REJECTED', '${uname}')">❌ Reject</button>
+            </div>`;
+        }
+
+        const manageBtns = [];
+        if (isBlocked) {
+          manageBtns.push(
+            `<button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="saApproveAndVerify('${uid}', false)">✅ Re-Approve</button>`
+          );
+        }
+        manageBtns.push(
+          u.is_admin
+            ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saToggleAdmin('${uid}', false, '${uname}')">⬇️ Remove Admin</button>`
+            : `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saToggleAdmin('${uid}', true, '${uname}')">🛡️ Make Admin</button>`
+        );
+        manageBtns.push(
+          `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saPromptPasswordReset('${uid}', '${uname}')">🔑 Reset PW</button>`
+        );
+        if (u.device_id) {
+          manageBtns.push(
+            `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saResetDevice('${uid}', '${uname}')">📱 Reset Device</button>`
+          );
+        }
+
+        const dangerBtns = [];
+        if (status === "APPROVED") {
+          dangerBtns.push(
+            `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="saPromptUserStatus('${uid}', 'SUSPENDED', '${uname}')">🚫 Suspend</button>`
+          );
+        }
+        dangerBtns.push(
+          `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="saDeleteUserAccount('${uid}', '${uname}')">🗑️ Delete</button>`
+        );
+
+        drawerHtml = `
+          <div class="sa-user-drawer">
+            <div class="sa-action-group">
+              <span class="sa-action-group-label">Role &amp; Security</span>
+              <div class="sa-action-grid">${manageBtns.join("")}</div>
+            </div>
+            <div class="sa-action-group is-danger">
+              <span class="sa-action-group-label">Danger Zone</span>
+              <div class="sa-action-grid">${dangerBtns.join("")}</div>
+            </div>
+          </div>`;
+      }
+
+      const headAttrs = hasActions
+        ? `class="sa-user-head is-clickable" role="button" tabindex="0" aria-expanded="${
+            isExpanded ? "true" : "false"
+          }" onclick="toggleSuperadminUserCard('${uid}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSuperadminUserCard('${uid}');}"`
+        : `class="sa-user-head"`;
 
       return `
-          <div class="sa-user-card">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-              <div>
-                <div style="font-size:15px; font-weight:800; color:var(--text);">
-                  ${escapeHTML(u.name || "Unnamed")} ${roleBadge}
+        <div class="sa-user-card sa-user-item ${cardToneCls} ${
+        isExpanded ? "is-expanded" : ""
+      }" data-sa-uid="${escapeHTML(uidRaw)}">
+          <div ${headAttrs}>
+            <div class="sa-user-avatar" aria-hidden="true">${escapeHTML(
+              initial
+            )}</div>
+            <div class="sa-user-main">
+              <div class="sa-user-top-row">
+                <div class="sa-user-identity">
+                  <span class="sa-user-name">${escapeHTML(displayName)}</span>
+                  ${roleBadge}
                 </div>
-                <div style="font-size:12px; color:var(--text-light); margin-top:2px;">
-                  ${escapeHTML(u.email)} • 🆔 ${escapeHTML(
-        u.employee_id || "No ID"
-      )} • ${emailTag}
+                <div class="sa-user-head-right">
+                  <span class="sa-status-pill ${statusPillCls}">${escapeHTML(
+        statusLabel
+      )}</span>
+                  ${
+                    hasActions
+                      ? `<span class="sa-user-chevron" aria-hidden="true">▾</span>`
+                      : ""
+                  }
                 </div>
-                <div style="font-size:12px; color:var(--text-light); margin-top:2px;">
-                  ${escapeHTML(u.designation || "Employee")}${
-        u.mobile ? ` • 📞 ${escapeHTML(u.mobile)}` : ""
-      }
-                </div>
-                ${
-                  u.status_note
-                    ? `<div style="font-size:11.5px; color:#ef4444; margin-top:4px;">Note: ${escapeHTML(
-                        u.status_note
-                      )}</div>`
-                    : ""
-                }
               </div>
-              <span class="badge" style="margin:0; font-size:11px; ${
-                statusColors[u.approval_status] || ""
-              }">
-                ${escapeHTML(u.approval_status)}
-              </span>
+              <div class="sa-user-sub">${escapeHTML(subParts.join(" • "))}</div>
+              <div class="sa-user-meta-row">
+                <div class="sa-user-info-items">${infoItems.join("")}</div>
+                <div class="sa-user-state-pills">${statePills.join("")}</div>
+              </div>
+              ${
+                u.status_note
+                  ? `<div class="sa-user-note">Note: ${escapeHTML(
+                      u.status_note
+                    )}</div>`
+                  : ""
+              }
             </div>
-            ${
-              actionsHtml
-                ? `<div class="sa-user-actions">${actionsHtml}</div>`
-                : ""
-            }
-          </div>`;
+          </div>
+          ${pendingBarHtml}
+          ${drawerHtml}
+        </div>`;
     })
     .join("");
 }

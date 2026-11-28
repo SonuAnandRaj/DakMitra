@@ -1707,11 +1707,7 @@ function renderMembersListUI() {
           <div class="member-info">
             <div class="member-name-row">
               <span class="member-name">${escapeHTML(name)}</span>
-              ${
-                m.is_admin
-                  ? `<span class="member-admin-badge">Admin</span>`
-                  : ""
-              }
+              ${m.is_admin ? getAdminBadgeHTML() : ""}
               ${isSelf ? `<span class="member-you-badge">You</span>` : ""}
             </div>
             <div class="member-meta">
@@ -1851,11 +1847,7 @@ function renderUserProfileModalContent(profile, isOfflineBasic = false) {
         <h3 style="font-size: 20px; font-weight: 800; color: var(--text); margin: 0;">
           ${escapeHTML(name)}
         </h3>
-        ${
-          profile.is_admin
-            ? `<span class="member-admin-badge">🛡️ Admin</span>`
-            : ""
-        }
+        ${profile.is_admin ? getAdminBadgeHTML() : ""}
         ${isSelf ? `<span class="member-you-badge">You</span>` : ""}
       </div>
 

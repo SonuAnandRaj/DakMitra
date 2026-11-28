@@ -4207,24 +4207,32 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
 }
 
 .member-admin-badge {
-  font-size: 10px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.15px;
+  line-height: 1.2;
+  padding: 3px 8px;
   border-radius: 999px;
-  background: linear-gradient(
-    135deg,
-    rgba(245, 158, 11, 0.18) 0%,
-    rgba(79, 70, 229, 0.16) 100%
-  );
-  color: #b45309;
-  border: 1px solid rgba(245, 158, 11, 0.38);
+  background: rgba(79, 70, 229, 0.09);
+  color: var(--primary);
+  border: 1px solid rgba(79, 70, 229, 0.24);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.member-admin-badge svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
 }
 
 [data-theme="dark"] .member-admin-badge {
-  color: #fcd34d;
-  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(129, 140, 248, 0.16);
+  color: var(--primary-hover);
+  border-color: rgba(129, 140, 248, 0.32);
 }
 
 .member-you-badge {

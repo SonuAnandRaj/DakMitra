@@ -428,6 +428,15 @@ const VERIFIED_BADGE_COMPACT_HTML = `<span class="verified-seal is-compact" titl
 function getVerifiedBadgeHTML(compact = false) {
   return compact ? VERIFIED_BADGE_COMPACT_HTML : VERIFIED_BADGE_HTML;
 }
+const ADMIN_BADGE_HTML = `<span class="member-admin-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg><span>Admin</span></span>`;
+
+function getAdminBadgeHTML(extraStyle = "") {
+  if (!extraStyle) return ADMIN_BADGE_HTML;
+  return ADMIN_BADGE_HTML.replace(
+    'class="member-admin-badge"',
+    `class="member-admin-badge" style="${escapeHTML(extraStyle)}"`
+  );
+}
 
 /**
  * Effective Priority Tiers (higher = ranks first):
