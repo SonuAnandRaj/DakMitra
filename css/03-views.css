@@ -3756,6 +3756,20 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
   color: #fcd34d;
 }
 
+/* Directory Verified Regular Chip (Matches Priority Chip Weight) */
+.directory-address-chip.verified-address-chip {
+  border-color: rgba(16, 185, 129, 0.38);
+  background: rgba(16, 185, 129, 0.09);
+  color: #065f46;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .directory-address-chip.verified-address-chip {
+  border-color: rgba(52, 211, 153, 0.32);
+  background: rgba(52, 211, 153, 0.11);
+  color: #6ee7b7;
+}
+
 /* Bulk Priority Modal Accent & Chips */
 .priority-modal-card::before {
   background: linear-gradient(135deg, #f59e0b 0%, var(--primary) 100%) top /
@@ -6015,15 +6029,18 @@ body.keyboard-open #view-help #help-display-area {
   border-color: rgba(148, 163, 184, 0.36);
 }
 
-/* Verified Inline Scalloped Emerald Seal (Search List, Table & Favorites) */
+/* Verified Superscript Scalloped Emerald Seal (Search List, Table, Favorites & Duplicates) */
 .verified-seal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
-  margin-left: 5px;
-  vertical-align: -2px;
+  width: 12px;
+  height: 12px;
+  margin-left: 3px;
+  position: relative;
+  top: -0.3em;
+  vertical-align: baseline;
+  line-height: 0;
   color: #10b981;
   flex-shrink: 0;
 }
@@ -6039,10 +6056,10 @@ body.keyboard-open #view-help #help-display-area {
 }
 
 .verified-seal.is-compact {
-  width: 13px;
-  height: 13px;
-  margin-left: 4px;
-  vertical-align: -1.5px;
+  width: 10.5px;
+  height: 10.5px;
+  margin-left: 2px;
+  top: -0.38em;
 }
 
 /* Directory, Quick-Delete & Quick-Priority Chips — Unverified Style */

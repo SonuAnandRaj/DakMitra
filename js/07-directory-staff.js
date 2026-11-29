@@ -1000,13 +1000,13 @@ function renderDirectoryBatch() {
           pinVal || ""
         )}" title="Unverified bulk entry • Tap to verify or edit">${addressDisplayHtml}</span>`;
       } else {
-        html += `<span class="directory-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
+        html += `<span class="directory-address-chip verified-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
           recordId
         )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
           officeName
         )}" data-pin="${escapeHTML(
           pinVal || ""
-        )}" title="Tap for options">${addressDisplayHtml}</span>`;
+        )}" title="Verified Address • Tap for options">${addressDisplayHtml}</span>`;
       }
     });
 
