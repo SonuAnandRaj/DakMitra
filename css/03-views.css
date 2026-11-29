@@ -1462,11 +1462,11 @@ table.data-table .card-actions {
 
 .directory-header-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  min-height: 30px;
+  min-height: 24px;
 }
 
 .directory-office-title {
@@ -1474,17 +1474,21 @@ table.data-table .card-actions {
   font-weight: 800;
   color: var(--text);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
-  line-height: 1.2;
+  line-height: 1.28;
   min-width: 0;
   flex: 1;
 }
 
+.directory-office-title > span:first-child {
+  flex-shrink: 0;
+}
+
 .directory-office-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .dir-office-count-pill {
@@ -1492,10 +1496,15 @@ table.data-table .card-actions {
   padding: 3px 8px;
   border-radius: 999px;
   font-size: 11.5px;
+  line-height: 1.2;
   font-weight: 800;
   color: var(--primary);
   background: rgba(79, 70, 229, 0.1);
   border: 1px solid rgba(79, 70, 229, 0.2);
+}
+
+.directory-header-top .dir-office-count-pill {
+  margin-top: 1px;
 }
 
 [data-theme="dark"] .dir-office-count-pill {
@@ -1507,8 +1516,10 @@ table.data-table .card-actions {
   flex-shrink: 0;
   white-space: nowrap;
   font-size: 13.5px;
+  line-height: 1.28;
   font-weight: 700;
   color: var(--text-light);
+  padding-top: 2px;
 }
 
 .directory-header-actions {
