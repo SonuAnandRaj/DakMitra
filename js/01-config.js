@@ -158,6 +158,7 @@ const HISTORY_KEY = "dakmitra_search_history";
 const FAV_KEY = "dakmitra_favorites";
 const DELIVERY_OFFICES_CACHE_KEY = "dakmitra_offline_delivery_offices";
 const BRANCH_OFFICE_STAFF_CACHE_KEY = "dakmitra_offline_branch_staff";
+const DUPLICATE_RESOLUTIONS_CACHE_KEY = "dakmitra_duplicate_resolutions";
 const OFFICE_STAFF_CACHE_KEY = DELIVERY_OFFICES_CACHE_KEY;
 
 const ICON_STAR_FILLED = `<svg height="18px" viewBox="0 0 24 24" width="18px" fill="#f59e0b"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`;
@@ -286,6 +287,8 @@ let deliveryOfficeByIdMap = new Map();
 let deliveryOfficeByKeyMap = new Map();
 let cachedBranchOfficeStaff = [];
 let branchOfficeStaffByPoIdMap = new Map();
+let cachedDuplicateResolutions = [];
+let duplicateResolutionByKeyMap = new Map();
 let cachedOfficeStaff = cachedDeliveryOffices;
 let officeStaffByKeyMap = deliveryOfficeByKeyMap;
 let fuse = null;

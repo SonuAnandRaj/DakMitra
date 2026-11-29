@@ -426,6 +426,12 @@ function switchDashboardView(viewId) {
   if (typeof closeAllDirectoryActionTrays === "function") {
     closeAllDirectoryActionTrays();
   }
+  if (
+    viewId !== "directory" &&
+    typeof closeCrossOfficeDuplicatesModal === "function"
+  ) {
+    closeCrossOfficeDuplicatesModal();
+  }
 
   if (viewId !== "learn" && typeof pauseOrLeaveLearnView === "function") {
     pauseOrLeaveLearnView();
@@ -700,6 +706,11 @@ function switchDashboardView(viewId) {
           window.closeQuickVerifyModal
         ) {
           closeQuickVerifyModal();
+        } else if (
+          topModal.id === "duplicates-modal-overlay" &&
+          window.closeCrossOfficeDuplicatesModal
+        ) {
+          closeCrossOfficeDuplicatesModal();
         } else if (
           topModal.id === "feedback-admin-modal-overlay" &&
           window.closeFeedbackAdminModal
@@ -1813,7 +1824,8 @@ function filterHelpGuide(resetScroll = false) {
       currentInput.id === "members-filter-input" ||
       currentInput.id === "approvals-search-input" ||
       currentInput.id === "feedback-search-input" ||
-      currentInput.id === "help-search-input"
+      currentInput.id === "help-search-input" ||
+      currentInput.id === "dup-search-input"
     ) {
       currentInput.blur();
       if (
@@ -1865,7 +1877,8 @@ function filterHelpGuide(resetScroll = false) {
       input.id === "members-filter-input" ||
       input.id === "feedback-search-input" ||
       input.id === "approvals-search-input" ||
-      input.id === "help-search-input"
+      input.id === "help-search-input" ||
+      input.id === "dup-search-input"
     ) {
       input.setAttribute("enterkeyhint", "search");
       return;
@@ -2268,6 +2281,7 @@ function filterHelpGuide(resetScroll = false) {
     "manual-entries-container",
     "office-modal-body",
     "sa-db-modal-fields",
+    "confirm-modal-body",
   ].forEach((id) => {
     const el = document.getElementById(id);
     if (el) domObserver.observe(el, { childList: true, subtree: true });

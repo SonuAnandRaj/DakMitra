@@ -1588,6 +1588,12 @@ async function saveSuperadminDbRow() {
     ) {
       fetchBranchOfficeStaffBackground();
     }
+    if (
+      tMeta.table_name === "duplicate_resolutions" &&
+      typeof fetchDuplicateResolutionsBackground === "function"
+    ) {
+      fetchDuplicateResolutionsBackground();
+    }
     if (tMeta.table_name === "app_settings") fetchAndApplyAppConfig();
   } catch (err) {
     showToast("❌ " + err.message, "error");
@@ -1632,6 +1638,12 @@ function deleteSuperadminDbRow() {
           typeof fetchBranchOfficeStaffBackground === "function"
         ) {
           fetchBranchOfficeStaffBackground();
+        }
+        if (
+          tMeta.table_name === "duplicate_resolutions" &&
+          typeof fetchDuplicateResolutionsBackground === "function"
+        ) {
+          fetchDuplicateResolutionsBackground();
         }
       } catch (err) {
         showToast("❌ " + err.message, "error");

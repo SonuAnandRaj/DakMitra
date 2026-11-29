@@ -118,9 +118,87 @@ function loadBranchOfficeStaffFromCache() {
   return false;
 }
 
+function rebuildDuplicateResolutionsMap() {
+  duplicateResolutionByKeyMap.clear();
+  if (!Array.isArray(cachedDuplicateResolutions)) return;
+  for (let i = 0; i < cachedDuplicateResolutions.length; i++) {
+    const row = cachedDuplicateResolutions[i];
+    if (row && row.match_key) {
+      duplicateResolutionByKeyMap.set(String(row.match_key).toLowerCase(), row);
+    }
+  }
+}
+
+function getDuplicateResolutionByKey(matchKey) {
+  const key = String(matchKey || "")
+    .trim()
+    .toLowerCase();
+  return key ? duplicateResolutionByKeyMap.get(key) || null : null;
+}
+
+function persistDuplicateResolutionsCache() {
+  try {
+    localStorage.setItem(
+      DUPLICATE_RESOLUTIONS_CACHE_KEY,
+      JSON.stringify(cachedDuplicateResolutions)
+    );
+  } catch (e) {
+    console.warn("Failed to persist duplicate resolutions cache:", e);
+  }
+}
+
+function loadDuplicateResolutionsFromCache() {
+  try {
+    const raw = localStorage.getItem(DUPLICATE_RESOLUTIONS_CACHE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      cachedDuplicateResolutions = parsed;
+      rebuildDuplicateResolutionsMap();
+      return true;
+    }
+  } catch (e) {
+    console.warn("Duplicate resolutions cache corrupted, will refetch.");
+  }
+  return false;
+}
+
+function upsertLocalDuplicateResolution(row) {
+  if (!row || !row.match_key) return;
+  const key = String(row.match_key).toLowerCase();
+  const idx = cachedDuplicateResolutions.findIndex(
+    (r) => String(r.match_key || "").toLowerCase() === key
+  );
+  if (idx > -1) {
+    cachedDuplicateResolutions[idx] = {
+      ...cachedDuplicateResolutions[idx],
+      ...row,
+    };
+  } else {
+    cachedDuplicateResolutions.push(row);
+  }
+  rebuildDuplicateResolutionsMap();
+  persistDuplicateResolutionsCache();
+}
+
+function removeLocalDuplicateResolution(matchKey) {
+  const key = String(matchKey || "")
+    .trim()
+    .toLowerCase();
+  if (!key) return;
+  const beforeLen = cachedDuplicateResolutions.length;
+  cachedDuplicateResolutions = cachedDuplicateResolutions.filter(
+    (r) => String(r.match_key || "").toLowerCase() !== key
+  );
+  if (cachedDuplicateResolutions.length === beforeLen) return;
+  rebuildDuplicateResolutionsMap();
+  persistDuplicateResolutionsCache();
+}
+
 function loadOfficeStaffFromCache() {
   const loadedOffices = loadDeliveryOfficesFromCache();
   loadBranchOfficeStaffFromCache();
+  loadDuplicateResolutionsFromCache();
   return loadedOffices;
 }
 
@@ -168,6 +246,8 @@ const DELIVERY_OFFICES_SELECT_COLUMNS =
   "id, office_name, office_key, office_type, pin, pm_name, pm_contact, spm_name, spm_contact, pa_list, mts_list";
 const BRANCH_OFFICE_STAFF_SELECT_COLUMNS =
   "post_office_id, office_type, bpm_name, bpm_contact, abpm_name, abpm_contact, spm_name, spm_contact, pm_name, pm_contact, pa_list, mts_list";
+const DUPLICATE_RESOLUTIONS_SELECT_COLUMNS =
+  "match_key, match_type, status, resolved_office_ids, note, reviewed_by, reviewed_at";
 
 let lastServerSyncCheckAt = 0;
 let _syncInFlightPromise = null;
@@ -257,6 +337,37 @@ async function fetchBranchOfficeStaffBackground() {
     return true;
   } catch (err) {
     console.warn("Branch office staff sync failed:", err?.message || err);
+    return false;
+  }
+}
+
+async function fetchDuplicateResolutionsBackground() {
+  if (!navigator.onLine || !supabaseClient) return false;
+  try {
+    const { data, error } = await supabaseClient
+      .from("duplicate_resolutions")
+      .select(DUPLICATE_RESOLUTIONS_SELECT_COLUMNS)
+      .order("reviewed_at", { ascending: false });
+
+    if (error) throw error;
+    const rows = Array.isArray(data) ? data : [];
+    const newJson = JSON.stringify(rows);
+    const oldJson = localStorage.getItem(DUPLICATE_RESOLUTIONS_CACHE_KEY);
+
+    if (
+      newJson !== oldJson ||
+      cachedDuplicateResolutions.length !== rows.length
+    ) {
+      cachedDuplicateResolutions = rows;
+      rebuildDuplicateResolutionsMap();
+      persistDuplicateResolutionsCache();
+      if (typeof onDuplicateResolutionsUpdated === "function") {
+        onDuplicateResolutionsUpdated();
+      }
+    }
+    return true;
+  } catch (err) {
+    console.warn("Duplicate resolutions sync failed:", err?.message || err);
     return false;
   }
 }
@@ -537,6 +648,8 @@ async function fetchFromServerBackground(force = false) {
         cachedDeliveryOffices.length > 0;
       const hasLocalBranchStaffCache =
         localStorage.getItem(BRANCH_OFFICE_STAFF_CACHE_KEY) !== null;
+      const hasLocalDupResCache =
+        localStorage.getItem(DUPLICATE_RESOLUTIONS_CACHE_KEY) !== null;
 
       const needDeliveryOffices =
         force ||
@@ -558,6 +671,13 @@ async function fetchFromServerBackground(force = false) {
         !serverMeta ||
         serverMeta.branch_office_staff === undefined ||
         localMeta.branch_office_staff !== serverMeta.branch_office_staff;
+
+      const needDupRes =
+        force ||
+        !hasLocalDupResCache ||
+        !serverMeta ||
+        serverMeta.duplicate_resolutions === undefined ||
+        localMeta.duplicate_resolutions !== serverMeta.duplicate_resolutions;
 
       const updatedMeta = { ...localMeta };
 
@@ -630,6 +750,18 @@ async function fetchFromServerBackground(force = false) {
           serverMeta.branch_office_staff !== undefined
         ) {
           updatedMeta.branch_office_staff = serverMeta.branch_office_staff;
+        }
+      }
+
+      // 4. Sync cross-office duplicate resolutions (sync_meta gated)
+      if (needDupRes) {
+        const dupOk = await fetchDuplicateResolutionsBackground();
+        if (
+          dupOk &&
+          serverMeta &&
+          serverMeta.duplicate_resolutions !== undefined
+        ) {
+          updatedMeta.duplicate_resolutions = serverMeta.duplicate_resolutions;
         }
       }
 

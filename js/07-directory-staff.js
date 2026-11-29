@@ -480,6 +480,10 @@ function updateDirectoryFilterUI(searchMatchedOffices, filteredOffices) {
       resetBtn.classList.remove("hidden");
     }
   }
+
+  if (typeof updateDirectoryDuplicatesBadge === "function") {
+    updateDirectoryDuplicatesBadge();
+  }
 }
 
 function fillDirectoryViewportIfNeeded() {
@@ -831,7 +835,9 @@ function renderDirectoryBatch() {
         ? `Verify ${unverifiedCount} unverified ${
             unverifiedCount === 1 ? "address" : "addresses"
           } in ${escapeHTML(data.office)}`
-        : `All addresses in ${escapeHTML(data.office)} are verified`;
+        : `All verified in ${escapeHTML(
+            data.office
+          )} — tap to manage or undo verification`;
 
     html += `
         <div class="directory-card" id="${safeId}">
@@ -1061,6 +1067,9 @@ function goToDirectoryOffice(officeName) {
   }
 
   if (typeof closeHistoryModal === "function") closeHistoryModal();
+  if (typeof closeCrossOfficeDuplicatesModal === "function") {
+    closeCrossOfficeDuplicatesModal();
+  }
   switchDashboardView("directory");
   if (directoryViewMode !== "cards") {
     setDirectoryViewMode("cards");
@@ -3734,13 +3743,42 @@ async function executeQuickPrioritySave({ promoteIds, demoteIds }) {
   }
 }
 
-// --- DIRECTORY BULK VERIFY ADDRESSES MODAL ---
+// --- DIRECTORY BULK VERIFY & UNDO VERIFICATION MODAL ---
 let activeQuickVerifyOffice = { office: "", pin: "" };
 let activeQuickVerifyItems = [];
-let activeQuickVerifySelectedIds = new Set();
+let activeQuickVerifyInitial = new Set(); // Initially Verified Regular (0) IDs
+let activeQuickVerifyDraft = new Set(); // Current draft Verified Regular IDs
+let activeQuickVerifyFilters = new Set();
+let quickVerifyShowAll = false;
 
-function getQuickVerifySaveBtnHTML(count = 0) {
-  const label = count > 0 ? `Verify (${count})` : "Verify Selected";
+function getQuickVerifyDelta() {
+  const verifyIds = [];
+  const unverifyIds = [];
+
+  activeQuickVerifyDraft.forEach((idStr) => {
+    if (!activeQuickVerifyInitial.has(idStr)) {
+      verifyIds.push(Number(idStr));
+    }
+  });
+
+  activeQuickVerifyInitial.forEach((idStr) => {
+    if (!activeQuickVerifyDraft.has(idStr)) {
+      unverifyIds.push(Number(idStr));
+    }
+  });
+
+  return {
+    verifyIds,
+    unverifyIds,
+    totalChanges: verifyIds.length + unverifyIds.length,
+  };
+}
+
+function getQuickVerifySaveBtnHTML(changeCount = 0) {
+  const label =
+    changeCount > 0
+      ? `Save (${changeCount} ${changeCount === 1 ? "change" : "changes"})`
+      : "Save Changes";
   return `
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="20 6 9 17 4 12"></polyline>
@@ -3749,16 +3787,162 @@ function getQuickVerifySaveBtnHTML(count = 0) {
     `;
 }
 
-function getFilteredQuickVerifyItems() {
+function getQuickVerifySortTier(item) {
+  const { isUnverified, isRegular, isPriority, isOffice } =
+    getDirectoryItemFlags(item);
+  if (isUnverified) return 0;
+  if (isRegular) return 1;
+  if (isPriority && !isOffice) return 2;
+  return 3;
+}
+
+function getBaseQuickVerifyItems() {
+  if (quickVerifyShowAll) return activeQuickVerifyItems;
+  return activeQuickVerifyItems.filter((item) => {
+    const idStr = String(item.id);
+    const isPendingUnverify =
+      activeQuickVerifyInitial.has(idStr) && !activeQuickVerifyDraft.has(idStr);
+    return isUnverifiedRecord(item) || isPendingUnverify;
+  });
+}
+
+function getTextMatchedQuickVerifyItems() {
+  const baseItems = getBaseQuickVerifyItems();
   const q = (document.getElementById("quick-verify-filter-input")?.value || "")
     .trim()
     .toLowerCase();
-  if (!q) return activeQuickVerifyItems;
-  return activeQuickVerifyItems.filter((item) =>
+  if (!q) return baseItems;
+  return baseItems.filter((item) =>
     String(item.Address || "")
       .toLowerCase()
       .includes(q)
   );
+}
+
+function matchesQuickVerifyCategoryFilter(item) {
+  if (activeQuickVerifyFilters.size === 0) return true;
+  const { isOffice, isPriority, isUnverified, isRegular } =
+    getDirectoryItemFlags(item);
+  if (activeQuickVerifyFilters.has("office") && isOffice) return true;
+  if (activeQuickVerifyFilters.has("priority") && isPriority) return true;
+  if (activeQuickVerifyFilters.has("regular") && isRegular) return true;
+  if (activeQuickVerifyFilters.has("unverified") && isUnverified) return true;
+  return false;
+}
+
+function getFilteredQuickVerifyItems(textMatchedOverride = null) {
+  const textMatched = textMatchedOverride || getTextMatchedQuickVerifyItems();
+  if (!quickVerifyShowAll || activeQuickVerifyFilters.size === 0) {
+    return textMatched;
+  }
+  return textMatched.filter(matchesQuickVerifyCategoryFilter);
+}
+
+function toggleQuickVerifyShowAll() {
+  quickVerifyShowAll = !quickVerifyShowAll;
+  activeQuickVerifyFilters.clear();
+
+  const filterInput = document.getElementById("quick-verify-filter-input");
+  if (filterInput) {
+    filterInput.placeholder = quickVerifyShowAll
+      ? "Filter all addresses..."
+      : "Filter unverified addresses...";
+  }
+
+  if (navigator.vibrate) navigator.vibrate(18);
+  const chipsContainer = document.getElementById(
+    "quick-verify-chips-container"
+  );
+  if (chipsContainer) chipsContainer.scrollTop = 0;
+  renderQuickVerifyChips();
+}
+
+function toggleQuickVerifyFilterChip(type) {
+  if (type === "all") {
+    activeQuickVerifyFilters.clear();
+  } else if (DIRECTORY_FILTER_TYPES.includes(type)) {
+    if (activeQuickVerifyFilters.has(type)) {
+      activeQuickVerifyFilters.delete(type);
+    } else {
+      activeQuickVerifyFilters.add(type);
+    }
+    if (activeQuickVerifyFilters.size === DIRECTORY_FILTER_TYPES.length) {
+      activeQuickVerifyFilters.clear();
+    }
+  }
+
+  if (navigator.vibrate) navigator.vibrate(18);
+  const chipsContainer = document.getElementById(
+    "quick-verify-chips-container"
+  );
+  if (chipsContainer) chipsContainer.scrollTop = 0;
+  renderQuickVerifyChips();
+}
+
+function updateQuickVerifyFilterUI(textMatchedItems) {
+  let allCount = 0;
+  let officeCount = 0;
+  let priorityCount = 0;
+  let regularCount = 0;
+  let unverifiedCount = 0;
+
+  for (let i = 0; i < textMatchedItems.length; i++) {
+    allCount++;
+    const { isOffice, isPriority, isRegular, isUnverified } =
+      getDirectoryItemFlags(textMatchedItems[i]);
+    if (isOffice) officeCount++;
+    if (isPriority) priorityCount++;
+    if (isRegular) regularCount++;
+    if (isUnverified) unverifiedCount++;
+  }
+
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+
+  setTxt("qv-count-all", allCount);
+  setTxt("qv-count-office", officeCount);
+  setTxt("qv-count-priority", priorityCount);
+  setTxt("qv-count-regular", regularCount);
+  setTxt("qv-count-unverified", unverifiedCount);
+
+  const isAll = activeQuickVerifyFilters.size === 0;
+  document.getElementById("qv-chip-all")?.classList.toggle("active", isAll);
+
+  const syncChip = (id, key, count) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle("active", activeQuickVerifyFilters.has(key));
+    el.classList.toggle("is-empty", count === 0);
+  };
+
+  syncChip("qv-chip-office", "office", officeCount);
+  syncChip("qv-chip-priority", "priority", priorityCount);
+  syncChip("qv-chip-regular", "regular", regularCount);
+  syncChip("qv-chip-unverified", "unverified", unverifiedCount);
+
+  document
+    .getElementById("quick-verify-category-bar")
+    ?.classList.toggle("hidden", !quickVerifyShowAll);
+
+  const showAllBtn = document.getElementById("quick-verify-show-all-btn");
+  if (showAllBtn) {
+    const hasUnverifiedTotal = activeQuickVerifyItems.some((item) =>
+      isUnverifiedRecord(item)
+    );
+    const hasVerifiedTotal = activeQuickVerifyItems.some(
+      (item) => !isUnverifiedRecord(item)
+    );
+    // If office has 0 unverified, stay in Show All so user can undo verifications
+    const hideToggle =
+      (!hasVerifiedTotal && !quickVerifyShowAll) || !hasUnverifiedTotal;
+    showAllBtn.classList.toggle("hidden", hideToggle);
+    showAllBtn.textContent = quickVerifyShowAll
+      ? "Unverified Only"
+      : "Show All";
+    showAllBtn.style.color = quickVerifyShowAll ? "#059669" : "var(--primary)";
+  }
 }
 
 function quickVerifyForOffice(officeName, pinNumber) {
@@ -3770,7 +3954,7 @@ function quickVerifyForOffice(officeName, pinNumber) {
     office: officeName || "",
     pin: cleanPin,
   };
-  activeQuickVerifySelectedIds = new Set();
+  activeQuickVerifyFilters.clear();
 
   const targetLower = activeQuickVerifyOffice.office.trim().toLowerCase();
   activeQuickVerifyItems = (cachedPostOffices || [])
@@ -3778,26 +3962,49 @@ function quickVerifyForOffice(officeName, pinNumber) {
       (r) =>
         String(r.Office || "")
           .trim()
-          .toLowerCase() === targetLower && isUnverifiedRecord(r)
+          .toLowerCase() === targetLower
     )
-    .sort((a, b) =>
-      String(a.Address || "").localeCompare(String(b.Address || ""))
+    .sort(
+      (a, b) =>
+        getQuickVerifySortTier(a) - getQuickVerifySortTier(b) ||
+        String(a.Address || "").localeCompare(String(b.Address || ""))
     );
 
   if (activeQuickVerifyItems.length === 0) {
     showToast(
-      `✅ All addresses in ${activeQuickVerifyOffice.office} are already verified!`,
-      "success"
+      `No addresses found in ${activeQuickVerifyOffice.office}.`,
+      "info"
     );
     return;
   }
+
+  activeQuickVerifyInitial = new Set();
+  let hasAnyUnverified = false;
+
+  activeQuickVerifyItems.forEach((item) => {
+    const { isUnverified, isRegular } = getDirectoryItemFlags(item);
+    if (isUnverified) hasAnyUnverified = true;
+    else if (isRegular) activeQuickVerifyInitial.add(String(item.id));
+  });
+  activeQuickVerifyDraft = new Set(activeQuickVerifyInitial);
+
+  // Default to Unverified Only when unverified exist; auto-open Show All if 0 unverified
+  quickVerifyShowAll = !hasAnyUnverified;
 
   document.getElementById("quick-verify-subtitle").textContent = `🏢 ${
     activeQuickVerifyOffice.office
   }${cleanPin ? ` • 📍 ${cleanPin}` : ""}`;
 
   const filterInput = document.getElementById("quick-verify-filter-input");
-  if (filterInput) filterInput.value = "";
+  if (filterInput) {
+    filterInput.value = "";
+    filterInput.placeholder = quickVerifyShowAll
+      ? "Filter all addresses..."
+      : "Filter unverified addresses...";
+  }
+
+  const catChips = document.getElementById("quick-verify-category-chips");
+  if (catChips) catChips.scrollLeft = 0;
 
   const saveBtn = document.getElementById("quick-verify-save-btn");
   saveBtn.classList.remove("is-loading", "is-success");
@@ -3818,8 +4025,12 @@ function closeQuickVerifyModal() {
   const chipsContainer = document.getElementById(
     "quick-verify-chips-container"
   );
+  const catChips = document.getElementById("quick-verify-category-chips");
+  activeQuickVerifyFilters.clear();
+  quickVerifyShowAll = false;
   overlay?.classList.remove("show");
   if (chipsContainer) chipsContainer.scrollTop = 0;
+  if (catChips) catChips.scrollLeft = 0;
   if (overlay) overlay.scrollTop = 0;
 }
 
@@ -3827,23 +4038,83 @@ function renderQuickVerifyChips() {
   const container = document.getElementById("quick-verify-chips-container");
   if (!container) return;
 
-  const visibleItems = getFilteredQuickVerifyItems();
+  const textMatched = getTextMatchedQuickVerifyItems();
+  updateQuickVerifyFilterUI(textMatched);
+  const visibleItems = getFilteredQuickVerifyItems(textMatched);
 
   if (visibleItems.length === 0) {
-    container.innerHTML = `<div style="width: 100%; text-align: center; padding: 18px 8px; font-size: 13px; color: var(--text-light);">No matching unverified addresses found.</div>`;
+    const hasText =
+      (document.getElementById("quick-verify-filter-input")?.value || "").trim()
+        .length > 0;
+    let emptyMsg = "No matching addresses found.";
+    let actionBtnHtml = "";
+
+    if (!quickVerifyShowAll) {
+      emptyMsg = hasText
+        ? "No matching unverified addresses."
+        : "✅ All addresses in this office are verified.";
+      actionBtnHtml = `<button type="button" class="dir-filter-reset-btn" onpointerdown="event.preventDefault()" onclick="toggleQuickVerifyShowAll()">${
+        hasText ? "Search All Addresses" : "Show All Addresses"
+      }</button>`;
+    } else if (activeQuickVerifyFilters.size > 0) {
+      actionBtnHtml = `<button type="button" class="dir-filter-reset-btn" onpointerdown="event.preventDefault()" onclick="toggleQuickVerifyFilterChip('all')">Show All</button>`;
+    }
+
+    container.innerHTML = `
+      <div style="width: 100%; text-align: center; padding: 18px 8px; font-size: 13px; color: var(--text-light); display: flex; flex-direction: column; align-items: center; gap: 8px;">
+        <span>${emptyMsg}</span>
+        ${actionBtnHtml}
+      </div>`;
   } else {
     container.innerHTML = visibleItems
       .map((item) => {
         const idStr = String(item.id);
-        const isSelected = activeQuickVerifySelectedIds.has(idStr);
+        const { officeType, isOffice, isPriority } =
+          getDirectoryItemFlags(item);
+
+        if (isOffice) {
+          return `
+            <button type="button" class="verify-select-chip is-locked-office" disabled title="${escapeHTML(
+              officeType
+            )} offices are always verified">
+              <span>📮 ${escapeHTML(item.Address)}</span>
+              <span class="verify-chip-tag">Always Verified</span>
+            </button>`;
+        }
+
+        if (isPriority) {
+          return `
+            <button type="button" class="verify-select-chip is-locked-priority" disabled title="Priority address — remove Priority first to unverify">
+              <span>⚡ ${escapeHTML(item.Address)}</span>
+              <span class="verify-chip-tag is-prio">Priority</span>
+            </button>`;
+        }
+
+        const wasInitiallyVerified = activeQuickVerifyInitial.has(idStr);
+        const isNowVerified = activeQuickVerifyDraft.has(idStr);
+        const isPendingUnverify = wasInitiallyVerified && !isNowVerified;
+
+        const cls = isNowVerified
+          ? "selected"
+          : isPendingUnverify
+          ? "is-pending-unverify"
+          : "";
+        const checkMark = isNowVerified ? "✓" : isPendingUnverify ? "↩" : "";
+        const titleTxt = isPendingUnverify
+          ? "Marked to Unverify — tap again to keep Verified"
+          : isNowVerified
+          ? "Verified — tap to Undo verification"
+          : "Unverified — tap to mark Verified";
+
         return `
           <button
             type="button"
-            class="verify-select-chip ${isSelected ? "selected" : ""}"
+            class="verify-select-chip ${cls}"
+            title="${titleTxt}"
             onpointerdown="event.preventDefault()"
             onclick="toggleQuickVerifyItem('${escapeForOnclick(idStr)}', this)"
           >
-            <span class="verify-chip-check">${isSelected ? "✓" : ""}</span>
+            <span class="verify-chip-check">${checkMark}</span>
             <span>${escapeHTML(item.Address)}</span>
           </button>`;
       })
@@ -3854,13 +4125,17 @@ function renderQuickVerifyChips() {
 }
 
 function toggleQuickVerifyItem(idStr, chipEl) {
-  if (activeQuickVerifySelectedIds.has(idStr)) {
-    activeQuickVerifySelectedIds.delete(idStr);
+  const wasInitiallyVerified = activeQuickVerifyInitial.has(idStr);
+
+  if (activeQuickVerifyDraft.has(idStr)) {
+    activeQuickVerifyDraft.delete(idStr);
     chipEl?.classList.remove("selected");
+    chipEl?.classList.toggle("is-pending-unverify", wasInitiallyVerified);
     const chk = chipEl?.querySelector(".verify-chip-check");
-    if (chk) chk.textContent = "";
+    if (chk) chk.textContent = wasInitiallyVerified ? "↩" : "";
   } else {
-    activeQuickVerifySelectedIds.add(idStr);
+    activeQuickVerifyDraft.add(idStr);
+    chipEl?.classList.remove("is-pending-unverify");
     chipEl?.classList.add("selected");
     const chk = chipEl?.querySelector(".verify-chip-check");
     if (chk) chk.textContent = "✓";
@@ -3870,18 +4145,22 @@ function toggleQuickVerifyItem(idStr, chipEl) {
   updateQuickVerifyUI();
 }
 
+// Safety: Bulk button ONLY toggles originally-unverified chips (never bulk-unverifies verified records)
 function toggleSelectAllQuickVerify() {
   const visibleItems = getFilteredQuickVerifyItems();
-  if (visibleItems.length === 0) return;
+  const visibleUnverified = visibleItems.filter((item) =>
+    isUnverifiedRecord(item)
+  );
+  if (visibleUnverified.length === 0) return;
 
-  const allVisibleSelected = visibleItems.every((item) =>
-    activeQuickVerifySelectedIds.has(String(item.id))
+  const allMarked = visibleUnverified.every((item) =>
+    activeQuickVerifyDraft.has(String(item.id))
   );
 
-  visibleItems.forEach((item) => {
+  visibleUnverified.forEach((item) => {
     const idStr = String(item.id);
-    if (allVisibleSelected) activeQuickVerifySelectedIds.delete(idStr);
-    else activeQuickVerifySelectedIds.add(idStr);
+    if (allMarked) activeQuickVerifyDraft.delete(idStr);
+    else activeQuickVerifyDraft.add(idStr);
   });
 
   if (navigator.vibrate) navigator.vibrate(18);
@@ -3889,11 +4168,15 @@ function toggleSelectAllQuickVerify() {
 }
 
 function updateQuickVerifyUI(visibleItemsOverride = null) {
-  const count = activeQuickVerifySelectedIds.size;
   const visibleItems = visibleItemsOverride || getFilteredQuickVerifyItems();
+  const visibleUnverified = visibleItems.filter((item) =>
+    isUnverifiedRecord(item)
+  );
+  const { verifyIds, unverifyIds, totalChanges } = getQuickVerifyDelta();
+
   const hasFilter =
     (document.getElementById("quick-verify-filter-input")?.value || "").trim()
-      .length > 0;
+      .length > 0 || activeQuickVerifyFilters.size > 0;
 
   const countEl = document.getElementById("quick-verify-count");
   const selectAllBtn = document.getElementById("quick-verify-select-all-btn");
@@ -3903,27 +4186,42 @@ function updateQuickVerifyUI(visibleItemsOverride = null) {
   );
 
   if (countEl) {
-    countEl.textContent = hasFilter
-      ? `${count} selected • ${visibleItems.length} shown`
-      : `${count} of ${activeQuickVerifyItems.length} unverified selected`;
-    countEl.style.color = count > 0 ? "#059669" : "var(--text-light)";
+    if (verifyIds.length > 0 && unverifyIds.length > 0) {
+      countEl.textContent = `+${verifyIds.length} verify • -${unverifyIds.length} unverify`;
+      countEl.style.color = "#d97706";
+    } else if (verifyIds.length > 0) {
+      countEl.textContent = `+${verifyIds.length} to verify`;
+      countEl.style.color = "#059669";
+    } else if (unverifyIds.length > 0) {
+      countEl.textContent = `-${unverifyIds.length} to unverify`;
+      countEl.style.color = "#dc2626";
+    } else {
+      const unvTotal = activeQuickVerifyItems.filter((item) =>
+        isUnverifiedRecord(item)
+      ).length;
+      const verTotal = activeQuickVerifyItems.length - unvTotal;
+      countEl.textContent = quickVerifyShowAll
+        ? `${verTotal} verified • ${unvTotal} unverified`
+        : `${unvTotal} unverified in office`;
+      countEl.style.color = "var(--text-light)";
+    }
   }
 
-  const allVisibleSelected =
-    visibleItems.length > 0 &&
-    visibleItems.every((item) =>
-      activeQuickVerifySelectedIds.has(String(item.id))
-    );
   if (selectAllBtn) {
-    selectAllBtn.disabled = visibleItems.length === 0;
-    if (hasFilter) {
-      selectAllBtn.textContent = allVisibleSelected
-        ? "Deselect Shown"
-        : `Select Shown (${visibleItems.length})`;
+    if (visibleUnverified.length === 0) {
+      selectAllBtn.classList.add("hidden");
     } else {
-      selectAllBtn.textContent = allVisibleSelected
-        ? "Deselect All"
-        : "Select All";
+      selectAllBtn.classList.remove("hidden");
+      const allMarked = visibleUnverified.every((item) =>
+        activeQuickVerifyDraft.has(String(item.id))
+      );
+      if (hasFilter) {
+        selectAllBtn.textContent = allMarked
+          ? "Deselect Shown"
+          : `Verify Shown (${visibleUnverified.length})`;
+      } else {
+        selectAllBtn.textContent = allMarked ? "Deselect New" : "Verify All";
+      }
     }
   }
 
@@ -3932,8 +4230,8 @@ function updateQuickVerifyUI(visibleItemsOverride = null) {
     !saveBtn.classList.contains("is-loading") &&
     !saveBtn.classList.contains("is-success")
   ) {
-    saveBtn.disabled = count === 0;
-    saveBtnContent.innerHTML = getQuickVerifySaveBtnHTML(count);
+    saveBtn.disabled = totalChanges === 0;
+    saveBtnContent.innerHTML = getQuickVerifySaveBtnHTML(totalChanges);
   }
 }
 
@@ -3941,85 +4239,117 @@ function saveQuickVerifyModal() {
   const saveBtn = document.getElementById("quick-verify-save-btn");
   if (saveBtn?.classList.contains("is-loading")) return;
 
-  const idsToVerify = Array.from(activeQuickVerifySelectedIds);
-  if (idsToVerify.length === 0) return;
+  const { verifyIds, unverifyIds, totalChanges } = getQuickVerifyDelta();
+  if (totalChanges === 0) return;
 
   if (!navigator.onLine) {
-    showOfflineToast("Connect to internet to verify addresses.", true);
+    showOfflineToast("Connect to internet to save verification changes.", true);
     return;
   }
 
   const byId = new Map(
     activeQuickVerifyItems.map((item) => [String(item.id), item])
   );
-  const selectedItems = idsToVerify
+  const verifyItems = verifyIds
     .map((id) => byId.get(String(id)))
     .filter(Boolean);
-  const remainingUnverified = Math.max(
-    0,
-    activeQuickVerifyItems.length - idsToVerify.length
-  );
+  const unverifyItems = unverifyIds
+    .map((id) => byId.get(String(id)))
+    .filter(Boolean);
 
-  const MAX = 40;
-  const chipsHtml = selectedItems
-    .slice(0, MAX)
-    .map(
-      (it) => `<span class="confirm-chip">✓ ${escapeHTML(it.Address)}</span>`
-    )
-    .join("");
-  const extraHtml =
-    selectedItems.length > MAX
-      ? `<span class="confirm-chip">+${selectedItems.length - MAX} more</span>`
-      : "";
+  const buildChipsBlock = (label, items, prefix, extraCls = "") => {
+    if (items.length === 0) return "";
+    const MAX = 30;
+    const chips = items
+      .slice(0, MAX)
+      .map(
+        (it) =>
+          `<span class="confirm-chip ${extraCls}">${prefix}${escapeHTML(
+            it.Address
+          )}</span>`
+      )
+      .join("");
+    const extra =
+      items.length > MAX
+        ? `<span class="confirm-chip">+${items.length - MAX} more</span>`
+        : "";
+    return `
+      <div class="confirm-chips-section">
+        <span class="confirm-chips-label">${escapeHTML(label)}</span>
+        <div class="confirm-chips-wrap">${chips}${extra}</div>
+      </div>`;
+  };
 
   const officeName = activeQuickVerifyOffice.office || "Selected Office";
   const officePin = activeQuickVerifyOffice.pin || "N/A";
-  const count = idsToVerify.length;
+  const isUnverifyOnly = verifyIds.length === 0 && unverifyIds.length > 0;
+
+  const calloutHtml =
+    unverifyIds.length > 0
+      ? `<div class="confirm-callout is-warning">⚠️ <strong>Note:</strong> Unverifying removes those addresses from <b>Learn &amp; Quiz</b> and marks them <b>Unverified</b> for all staff until confirmed again.</div>`
+      : `<div class="confirm-callout is-success">✅ Publishes immediately for all staff and unlocks these addresses in Learn &amp; Quiz.</div>`;
 
   const bodyHtml = `
     <div class="confirm-hero-box">
       <div class="confirm-hero-office">🏢 ${escapeHTML(officeName)}</div>
       <div class="confirm-hero-meta">
         <span>📍 PIN: ${escapeHTML(officePin)}</span>
+        <span>•</span>
+        <span>${totalChanges} ${
+    totalChanges === 1 ? "change" : "changes"
+  }</span>
       </div>
     </div>
 
     <div class="confirm-stat-grid">
       <div class="confirm-stat-tile">
         <span>Marking Verified</span>
-        <strong style="color:var(--success-text);">${count} ${
-    count === 1 ? "address" : "addresses"
-  }</strong>
+        <strong style="color:var(--success-text);">+${verifyIds.length}</strong>
       </div>
       <div class="confirm-stat-tile">
-        <span>Left Unverified</span>
-        <strong>${remainingUnverified}</strong>
+        <span>Unverifying</span>
+        <strong style="color:${
+          unverifyIds.length > 0 ? "#dc2626" : "var(--text)"
+        };">-${unverifyIds.length}</strong>
       </div>
     </div>
 
-    <div class="confirm-chips-section">
-      <span class="confirm-chips-label">Addresses to Verify</span>
-      <div class="confirm-chips-wrap">${chipsHtml}${extraHtml}</div>
-    </div>
+    ${buildChipsBlock(
+      `Marking as ✓ Verified (+${verifyItems.length})`,
+      verifyItems,
+      "✓ "
+    )}
+    ${buildChipsBlock(
+      `Undoing Verification (-${unverifyItems.length})`,
+      unverifyItems,
+      "↩ ",
+      "is-dup"
+    )}
 
-    <div class="confirm-callout is-success">
-      ✅ Publishes immediately for all staff and unlocks these addresses in Learn &amp; Quiz.
-    </div>
+    ${calloutHtml}
   `;
 
+  const title = isUnverifyOnly
+    ? "Confirm Undo Verification"
+    : "Confirm Verification Changes";
+  const message = isUnverifyOnly
+    ? "Review the addresses you are reverting to Unverified."
+    : "Review the verification updates before saving.";
+
   showCustomConfirm(
-    "Confirm Bulk Verification",
-    "Verify that these addresses belong to this Delivery Office.",
-    `Verify ${count} ${count === 1 ? "Address" : "Addresses"}`,
+    title,
+    message,
+    `Save ${totalChanges} ${totalChanges === 1 ? "Change" : "Changes"}`,
     () => {
-      executeQuickVerifySave(idsToVerify);
+      executeQuickVerifySave({ verifyIds, unverifyIds });
     },
-    { tone: "verify", bodyHtml }
+    { tone: isUnverifyOnly ? "danger" : "verify", bodyHtml }
   );
 }
 
-async function executeQuickVerifySave(idsToVerify) {
-  if (!idsToVerify || idsToVerify.length === 0) return;
+async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
+  const totalChanges = verifyIds.length + unverifyIds.length;
+  if (totalChanges === 0) return;
 
   const saveBtn = document.getElementById("quick-verify-save-btn");
   const saveBtnContent = document.getElementById(
@@ -4028,27 +4358,41 @@ async function executeQuickVerifySave(idsToVerify) {
 
   saveBtn.classList.add("is-loading");
   saveBtn.disabled = true;
-  saveBtnContent.innerHTML = `<div class="btn-spinner"></div><span>Verifying...</span>`;
+  saveBtnContent.innerHTML = `<div class="btn-spinner"></div><span>Saving...</span>`;
 
-  if (!(await ensureOnline("Connect to internet to verify addresses."))) {
+  if (
+    !(await ensureOnline("Connect to internet to save verification changes."))
+  ) {
     saveBtn.classList.remove("is-loading");
     saveBtn.disabled = false;
-    saveBtnContent.innerHTML = getQuickVerifySaveBtnHTML(idsToVerify.length);
+    saveBtnContent.innerHTML = getQuickVerifySaveBtnHTML(totalChanges);
     return;
   }
 
   try {
-    const numericIds = idsToVerify.map(Number);
     const { data: updatedCount, error } = await supabaseClient.rpc(
-      "verify_post_office_addresses",
-      { target_ids: numericIds }
+      "update_address_verifications",
+      {
+        verify_ids: verifyIds,
+        unverify_ids: unverifyIds,
+      }
     );
     if (error) throw error;
 
-    const verifySet = new Set(idsToVerify.map(String));
+    const verifySet = new Set(verifyIds.map(String));
+    const unverifySet = new Set(unverifyIds.map(String));
+
     cachedPostOffices.forEach((row) => {
-      if (verifySet.has(String(row.id)) && Number(row.priority) === -1) {
+      const idStr = String(row.id);
+      if (verifySet.has(idStr) && Number(row.priority) === -1) {
         row.priority = 0;
+        updateSearchIndexRow(row);
+      } else if (
+        unverifySet.has(idStr) &&
+        Number(row.priority) === 0 &&
+        !detectOfficeType(row.Address)
+      ) {
+        row.priority = -1;
         updateSearchIndexRow(row);
       }
     });
@@ -4058,21 +4402,30 @@ async function executeQuickVerifySave(idsToVerify) {
     refreshDirectoryInPlace();
     if (typeof onLearnDatabaseUpdated === "function") onLearnDatabaseUpdated();
 
-    if (
-      typeof updatedCount === "number" &&
-      updatedCount !== idsToVerify.length
-    ) {
+    if (typeof updatedCount === "number" && updatedCount !== totalChanges) {
       showToast(
-        `✅ Verified ${updatedCount} of ${idsToVerify.length}. Syncing latest state...`,
-        "success"
+        `⚠️ Server updated ${updatedCount} of ${totalChanges}. Syncing latest state...`,
+        "warning"
       );
       await fetchAllPostOffices(true);
-    } else {
+    } else if (verifyIds.length > 0 && unverifyIds.length > 0) {
       showToast(
-        `✅ Verified ${idsToVerify.length} ${
-          idsToVerify.length === 1 ? "address" : "addresses"
+        `✅ Verified ${verifyIds.length} & unverified ${unverifyIds.length} in ${activeQuickVerifyOffice.office}!`,
+        "success"
+      );
+    } else if (verifyIds.length > 0) {
+      showToast(
+        `✅ Verified ${verifyIds.length} ${
+          verifyIds.length === 1 ? "address" : "addresses"
         } in ${activeQuickVerifyOffice.office}!`,
         "success"
+      );
+    } else {
+      showToast(
+        `↩️ Unverified ${unverifyIds.length} ${
+          unverifyIds.length === 1 ? "address" : "addresses"
+        } in ${activeQuickVerifyOffice.office}!`,
+        "info"
       );
     }
 
@@ -4082,7 +4435,7 @@ async function executeQuickVerifySave(idsToVerify) {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
         <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
       </svg>
-      <span>Verified!</span>
+      <span>Saved!</span>
     `;
 
     setTimeout(() => {
@@ -4091,7 +4444,1201 @@ async function executeQuickVerifySave(idsToVerify) {
   } catch (err) {
     saveBtn.classList.remove("is-loading", "is-success");
     saveBtn.disabled = false;
-    saveBtnContent.innerHTML = getQuickVerifySaveBtnHTML(idsToVerify.length);
-    alert("Error verifying addresses: " + err.message);
+    saveBtnContent.innerHTML = getQuickVerifySaveBtnHTML(totalChanges);
+    alert("Error updating verifications: " + err.message);
+  }
+}
+
+// =========================================================
+// CROSS-OFFICE DUPLICATES AUDIT ENGINE & MODAL
+// =========================================================
+
+const DUP_MODAL_PAGE_SIZE = 20;
+
+const dupModalState = {
+  allGroups: [],
+  groupByKeyMap: new Map(),
+  reviewTab: "unresolved", // "unresolved" | "reviewed"
+  typeFilter: "all", // "all" | "exact" | "phonetic" | "unverified" | "office"
+  officeFilter: "",
+  searchQuery: "",
+  visibleLimit: DUP_MODAL_PAGE_SIZE,
+  selectedByKey: new Map(), // matchKey -> Set<idStr>
+  searchTimer: null,
+};
+
+function computeGroupDistanceMetrics(rows) {
+  if (
+    typeof findOfficeCoord !== "function" ||
+    typeof learnHaversineKm !== "function"
+  ) {
+    return { minKm: null, maxKm: null };
+  }
+
+  const coords = [];
+  const seenOffices = new Set();
+  for (let i = 0; i < rows.length; i++) {
+    const offName = String(rows[i].Office || "").trim();
+    const offKey = offName.toLowerCase();
+    if (!offKey || seenOffices.has(offKey)) continue;
+    seenOffices.add(offKey);
+    const c = findOfficeCoord(offName, rows[i].Pin);
+    if (c && typeof c.lat === "number" && typeof c.lon === "number") {
+      coords.push(c);
+    }
+  }
+
+  if (coords.length < 2) return { minKm: null, maxKm: null };
+
+  let minKm = Infinity;
+  let maxKm = 0;
+  for (let i = 0; i < coords.length; i++) {
+    for (let j = i + 1; j < coords.length; j++) {
+      const d = learnHaversineKm(
+        coords[i].lat,
+        coords[i].lon,
+        coords[j].lat,
+        coords[j].lon
+      );
+      if (d < minKm) minKm = d;
+      if (d > maxKm) maxKm = d;
+    }
+  }
+
+  return {
+    minKm: Number.isFinite(minKm) ? minKm : null,
+    maxKm: maxKm > 0 ? maxKm : null,
+  };
+}
+
+function buildCrossOfficeDuplicateGroups() {
+  const buckets = new Map();
+  const rows = Array.isArray(cachedPostOffices) ? cachedPostOffices : [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || !row.Address || !row.Office) continue;
+    const matchKey = postalPhoneticKey(row.Address);
+    if (!matchKey || matchKey.length < 2) continue;
+
+    let bucket = buckets.get(matchKey);
+    if (!bucket) {
+      bucket = [];
+      buckets.set(matchKey, bucket);
+    }
+    bucket.push(row);
+  }
+
+  const groups = [];
+  const byKey = new Map();
+
+  buckets.forEach((groupRows, matchKey) => {
+    const distinctOfficeKeys = new Set();
+    const officeIdSet = new Set();
+    const coreToOffices = new Map();
+
+    for (let i = 0; i < groupRows.length; i++) {
+      const r = groupRows[i];
+      const offName = String(r.Office || "").trim();
+      const offKey = offName.toLowerCase();
+      distinctOfficeKeys.add(offKey);
+
+      const resolvedOffId =
+        Number(r.office_id) ||
+        (typeof getDeliveryOfficeByName === "function"
+          ? Number(getDeliveryOfficeByName(offName)?.id || 0)
+          : 0);
+      if (resolvedOffId > 0) officeIdSet.add(resolvedOffId);
+
+      const core = stripPostalSuffixes(r.Address) || r.Address.toLowerCase();
+      if (!coreToOffices.has(core)) coreToOffices.set(core, new Set());
+      coreToOffices.get(core).add(offKey);
+    }
+
+    if (distinctOfficeKeys.size < 2) return;
+
+    let isExact = false;
+    coreToOffices.forEach((offSet) => {
+      if (offSet.size >= 2) isExact = true;
+    });
+    const matchType = isExact ? "exact" : "phonetic";
+
+    const currentOfficeIds = Array.from(officeIdSet).sort((a, b) => a - b);
+    const resolution =
+      typeof getDuplicateResolutionByKey === "function"
+        ? getDuplicateResolutionByKey(matchKey)
+        : null;
+
+    let isReviewed = false;
+    let isReopened = false;
+    const newOfficeIdSet = new Set();
+
+    if (resolution && Array.isArray(resolution.resolved_office_ids)) {
+      const resolvedSet = new Set(
+        resolution.resolved_office_ids.map((id) => Number(id))
+      );
+      currentOfficeIds.forEach((id) => {
+        if (!resolvedSet.has(id)) newOfficeIdSet.add(id);
+      });
+      if (newOfficeIdSet.size === 0) {
+        isReviewed = true;
+      } else {
+        isReopened = true;
+      }
+    }
+
+    let hasUnverified = false;
+    let hasVerified = false;
+    let hasBO = false;
+    let unverifiedCount = 0;
+
+    const enrichedRows = groupRows.map((r) => {
+      const officeType = detectOfficeType(r.Address);
+      const isUnverified = isUnverifiedRecord(r);
+      const isPriority = Number(r.priority) >= 1;
+      const offId =
+        Number(r.office_id) ||
+        (typeof getDeliveryOfficeByName === "function"
+          ? Number(getDeliveryOfficeByName(r.Office)?.id || 0)
+          : 0);
+      const isNewSinceReview = isReopened && newOfficeIdSet.has(offId);
+
+      if (officeType) hasBO = true;
+      if (isUnverified) {
+        hasUnverified = true;
+        unverifiedCount++;
+      } else {
+        hasVerified = true;
+      }
+
+      return {
+        ...r,
+        _officeId: offId,
+        _officeType: officeType,
+        _isUnverified: isUnverified,
+        _isPriority: isPriority,
+        _effectivePriority: getEffectivePriority(r),
+        _isNewSinceReview: isNewSinceReview,
+      };
+    });
+
+    enrichedRows.sort(
+      (a, b) =>
+        Number(b._isNewSinceReview) - Number(a._isNewSinceReview) ||
+        b._effectivePriority - a._effectivePriority ||
+        String(a.Office || "").localeCompare(String(b.Office || ""))
+    );
+
+    const uniqueNames = [];
+    const seenNameLower = new Set();
+    enrichedRows.forEach((r) => {
+      const a = String(r.Address || "").trim();
+      const l = a.toLowerCase();
+      if (a && !seenNameLower.has(l)) {
+        seenNameLower.add(l);
+        uniqueNames.push(a);
+      }
+    });
+
+    const displayTitle =
+      uniqueNames.length <= 2
+        ? uniqueNames.join(" / ")
+        : `${uniqueNames[0]} / ${uniqueNames[1]} (+${uniqueNames.length - 2})`;
+
+    const { minKm, maxKm } = computeGroupDistanceMetrics(enrichedRows);
+    const isMixedRisk = hasVerified && hasUnverified;
+
+    const groupObj = {
+      matchKey,
+      matchType,
+      displayTitle,
+      rows: enrichedRows,
+      officeCount: distinctOfficeKeys.size,
+      officeIds: currentOfficeIds,
+      officeNamesLower: Array.from(distinctOfficeKeys),
+      hasUnverified,
+      hasVerified,
+      hasBO,
+      unverifiedCount,
+      isMixedRisk,
+      minKm,
+      maxKm,
+      resolution,
+      isReviewed,
+      isReopened,
+      newOfficeCount: newOfficeIdSet.size,
+    };
+
+    groups.push(groupObj);
+    byKey.set(matchKey, groupObj);
+  });
+
+  dupModalState.allGroups = groups;
+  dupModalState.groupByKeyMap = byKey;
+
+  // Prune stale row selections after deletions/edits
+  dupModalState.selectedByKey.forEach((idSet, k) => {
+    const grp = byKey.get(k);
+    if (!grp) {
+      dupModalState.selectedByKey.delete(k);
+      return;
+    }
+    const validIds = new Set(grp.rows.map((r) => String(r.id)));
+    idSet.forEach((idStr) => {
+      if (!validIds.has(idStr)) idSet.delete(idStr);
+    });
+    if (idSet.size === 0) dupModalState.selectedByKey.delete(k);
+  });
+
+  return groups;
+}
+
+function refreshDuplicatesModalIfOpen() {
+  const overlay = document.getElementById("duplicates-modal-overlay");
+  if (!overlay || !overlay.classList.contains("show")) return;
+  populateDuplicatesOfficeSelect();
+  renderCrossOfficeDuplicatesModal(false);
+}
+
+function onDuplicateResolutionsUpdated() {
+  updateDirectoryDuplicatesBadge();
+}
+
+function updateDirectoryDuplicatesBadge() {
+  const pill = document.getElementById("dir-duplicates-count-pill");
+  const btn = document.getElementById("dir-duplicates-btn");
+  if (!pill || !btn) return;
+
+  const groups = buildCrossOfficeDuplicateGroups();
+  const unresolvedCount = groups.filter((g) => !g.isReviewed).length;
+  pill.textContent = String(unresolvedCount);
+  btn.classList.toggle("has-duplicates", unresolvedCount > 0);
+  refreshDuplicatesModalIfOpen();
+}
+
+function populateDuplicatesOfficeSelect() {
+  const select = document.getElementById("dup-office-filter");
+  if (!select) return;
+
+  const officeCounts = new Map();
+  dupModalState.allGroups.forEach((g) => {
+    const seen = new Set();
+    g.rows.forEach((r) => {
+      const off = String(r.Office || "").trim();
+      if (!off || seen.has(off.toLowerCase())) return;
+      seen.add(off.toLowerCase());
+      officeCounts.set(off, (officeCounts.get(off) || 0) + 1);
+    });
+  });
+
+  const sortedOffices = Array.from(officeCounts.keys()).sort((a, b) =>
+    a.localeCompare(b)
+  );
+  if (
+    dupModalState.officeFilter &&
+    !sortedOffices.some(
+      (off) => off.toLowerCase() === dupModalState.officeFilter.toLowerCase()
+    )
+  ) {
+    dupModalState.officeFilter = "";
+  }
+  const currentVal = dupModalState.officeFilter;
+
+  select.innerHTML =
+    `<option value="">All Offices (${sortedOffices.length})</option>` +
+    sortedOffices
+      .map(
+        (off) =>
+          `<option value="${escapeHTML(off)}" ${
+            off.toLowerCase() === currentVal.toLowerCase() ? "selected" : ""
+          }>${escapeHTML(off)} (${officeCounts.get(off)})</option>`
+      )
+      .join("");
+}
+
+function openCrossOfficeDuplicatesModal(preselectOffice = "") {
+  closeAllDirectoryActionTrays();
+
+  dupModalState.reviewTab = "unresolved";
+  dupModalState.typeFilter = "all";
+  dupModalState.officeFilter = String(preselectOffice || "").trim();
+  dupModalState.searchQuery = "";
+  dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
+  dupModalState.selectedByKey.clear();
+
+  const searchInput = document.getElementById("dup-search-input");
+  if (searchInput) searchInput.value = "";
+  document.getElementById("dup-guide-box")?.classList.add("hidden");
+  document.getElementById("dup-guide-toggle-btn")?.classList.remove("active");
+
+  buildCrossOfficeDuplicateGroups();
+  populateDuplicatesOfficeSelect();
+  renderCrossOfficeDuplicatesModal(true);
+
+  const overlay = document.getElementById("duplicates-modal-overlay");
+  overlay?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(18);
+}
+
+function closeCrossOfficeDuplicatesModal() {
+  document.getElementById("duplicates-modal-overlay")?.classList.remove("show");
+  dupModalState.selectedByKey.clear();
+}
+
+function toggleDuplicatesGuide() {
+  const box = document.getElementById("dup-guide-box");
+  const btn = document.getElementById("dup-guide-toggle-btn");
+  if (!box) return;
+  const isNowOpen = !box.classList.toggle("hidden");
+  btn?.classList.toggle("active", isNowOpen);
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+
+function setDuplicatesReviewTab(tab) {
+  dupModalState.reviewTab = tab === "reviewed" ? "reviewed" : "unresolved";
+  dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
+  if (navigator.vibrate) navigator.vibrate(15);
+  renderCrossOfficeDuplicatesModal(true);
+}
+
+function setDuplicatesTypeFilter(filter) {
+  const allowed = ["all", "exact", "phonetic", "unverified", "office"];
+  dupModalState.typeFilter = allowed.includes(filter) ? filter : "all";
+  dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
+  if (navigator.vibrate) navigator.vibrate(15);
+  renderCrossOfficeDuplicatesModal(true);
+}
+
+function setDuplicatesOfficeFilter(officeVal) {
+  dupModalState.officeFilter = String(officeVal || "").trim();
+  dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
+  renderCrossOfficeDuplicatesModal(true);
+}
+
+function handleDuplicatesSearchInput() {
+  clearTimeout(dupModalState.searchTimer);
+  dupModalState.searchTimer = setTimeout(() => {
+    dupModalState.searchQuery = (
+      document.getElementById("dup-search-input")?.value || ""
+    )
+      .trim()
+      .toLowerCase();
+    dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
+    renderCrossOfficeDuplicatesModal(true);
+  }, 160);
+}
+
+function resetDuplicatesModalFilters() {
+  dupModalState.typeFilter = "all";
+  dupModalState.officeFilter = "";
+  dupModalState.searchQuery = "";
+  dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
+  const searchEl = document.getElementById("dup-search-input");
+  const officeEl = document.getElementById("dup-office-filter");
+  if (searchEl) searchEl.value = "";
+  if (officeEl) officeEl.value = "";
+  renderCrossOfficeDuplicatesModal(true);
+}
+
+function loadMoreDuplicateGroups() {
+  dupModalState.visibleLimit += DUP_MODAL_PAGE_SIZE;
+  renderCrossOfficeDuplicatesModal(false);
+}
+
+function toggleDuplicateRowSelection(matchKey, idStr) {
+  const key = String(matchKey || "");
+  const id = String(idStr || "");
+  if (!key || !id) return;
+
+  let set = dupModalState.selectedByKey.get(key);
+  if (!set) {
+    set = new Set();
+    dupModalState.selectedByKey.set(key, set);
+  }
+
+  if (set.has(id)) set.delete(id);
+  else set.add(id);
+
+  if (set.size === 0) dupModalState.selectedByKey.delete(key);
+  if (navigator.vibrate) navigator.vibrate(15);
+  renderCrossOfficeDuplicatesModal(false);
+}
+
+function buildDuplicateGroupCardHTML(group) {
+  const canAdminResolve = Boolean(
+    isCurrentUserAdmin || isCurrentUserSuperadmin
+  );
+  const safeKeyJs = escapeForOnclick(group.matchKey);
+  const selectedSet = dupModalState.selectedByKey.get(group.matchKey);
+  const selectedCount = selectedSet ? selectedSet.size : 0;
+
+  // Distance badge
+  let distBadgeHtml = "";
+  if (typeof group.minKm === "number") {
+    const minRounded = Math.max(1, Math.round(group.minKm));
+    const maxRounded =
+      typeof group.maxKm === "number" ? Math.round(group.maxKm) : minRounded;
+    const rangeTxt =
+      group.officeCount > 2 && maxRounded - minRounded >= 10
+        ? `~${minRounded}–${maxRounded} km`
+        : `~${minRounded} km`;
+
+    if (group.minKm <= 18) {
+      distBadgeHtml = `<span class="dup-pill is-near" title="Adjacent offices — high chance of beat mis-mapping">📍 ${rangeTxt} (Nearby)</span>`;
+    } else if (group.minKm >= 35) {
+      distBadgeHtml = `<span class="dup-pill is-far" title="Far apart — likely distinct same-name villages">🗺️ ${rangeTxt} (Far)</span>`;
+    } else {
+      distBadgeHtml = `<span class="dup-pill is-neutral">📍 ${rangeTxt} apart</span>`;
+    }
+  }
+
+  const matchBadgeHtml =
+    group.matchType === "exact"
+      ? `<span class="dup-pill is-exact">🎯 Exact</span>`
+      : `<span class="dup-pill is-phonetic">🔤 Similar</span>`;
+
+  const officeCountBadge = `<span class="dup-pill is-neutral">🏢 ${group.officeCount} Offices</span>`;
+
+  const extraStateBadge = group.isReopened
+    ? `<span class="dup-pill is-reopened">🔄 Re-opened (+${group.newOfficeCount} new)</span>`
+    : group.isReviewed
+    ? `<span class="dup-pill is-reviewed">${
+        group.resolution?.status === "NOT_DUPLICATE"
+          ? "🙈 Not Duplicate"
+          : "✅ All Valid"
+      }</span>`
+    : group.isMixedRisk
+    ? `<span class="dup-pill is-phonetic">⚠️ Mixed Verified/Unverified</span>`
+    : "";
+
+  const rowsHtml = group.rows
+    .map((r) => {
+      const idStr = String(r.id);
+      const safeIdJs = escapeForOnclick(idStr);
+      const isSelected = Boolean(selectedSet && selectedSet.has(idStr));
+      const isAutoTop = r._officeType === "HO" || r._officeType === "SO";
+
+      const rowTags = [];
+      if (r._isNewSinceReview) {
+        rowTags.push(`<span class="dup-row-tag is-new">NEW</span>`);
+      }
+      if (r._officeType) {
+        rowTags.push(
+          `<span class="dup-row-tag is-bo">📮 ${escapeHTML(
+            r._officeType
+          )}</span>`
+        );
+      }
+      if (r._isPriority) {
+        rowTags.push(`<span class="dup-row-tag is-prio">⚡ Priority</span>`);
+      }
+      if (r._isUnverified) {
+        rowTags.push(
+          `<span class="dup-row-tag is-unverified">⚠️ Unverified</span>`
+        );
+      }
+
+      const verifiedSeal = !r._isUnverified ? getVerifiedBadgeHTML(true) : "";
+
+      const verifyBtn = r._isUnverified
+        ? `<button type="button" class="dup-mini-btn is-verify" onclick="event.stopPropagation(); verifyDuplicateRow('${safeIdJs}')" title="Verify this address">✓</button>`
+        : "";
+
+      const prioBtn = !isAutoTop
+        ? `<button type="button" class="dup-mini-btn ${
+            r._isPriority ? "is-prio-active" : ""
+          }" onclick="event.stopPropagation(); toggleDuplicateRowPriority('${safeIdJs}', this)" title="${
+            r._isPriority ? "Remove Priority" : "Mark as Priority tie-breaker"
+          }">⚡</button>`
+        : "";
+
+      return `
+        <div class="dup-row-item ${r._isUnverified ? "is-unverified" : ""} ${
+        isSelected ? "is-selected" : ""
+      }">
+          <button
+            type="button"
+            class="dup-row-select-btn"
+            onclick="toggleDuplicateRowSelection('${safeKeyJs}', '${safeIdJs}')"
+            title="Select for deletion"
+            aria-label="Select ${escapeHTML(r.Address)} in ${escapeHTML(
+        r.Office
+      )} for deletion"
+            aria-pressed="${isSelected ? "true" : "false"}"
+          >✓</button>
+
+          <div
+            class="dup-row-main"
+            onclick="toggleDuplicateRowSelection('${safeKeyJs}', '${safeIdJs}')"
+          >
+            <div class="dup-row-addr">${escapeHTML(
+              r.Address
+            )}${verifiedSeal}</div>
+            <div class="dup-row-meta">
+              <span>🏢 ${escapeHTML(r.Office)}</span>
+              <span>•</span>
+              <span>📍 ${escapeHTML(r.Pin || "N/A")}</span>
+              ${rowTags.join("")}
+            </div>
+          </div>
+
+          <div class="dup-row-actions">
+            ${verifyBtn}
+            ${prioBtn}
+            <button
+              type="button"
+              class="dup-mini-btn"
+              onclick="event.stopPropagation(); openDuplicateRowEdit('${safeIdJs}')"
+              title="Edit, move office, or disambiguate name"
+            >✏️</button>
+            <button
+              type="button"
+              class="dup-mini-btn"
+              onclick="event.stopPropagation(); viewHistory('${safeIdJs}')"
+              title="View record history & upload batch"
+            >🕒</button>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  let reviewedMetaHtml = "";
+  if (group.isReviewed && group.resolution) {
+    const dt = group.resolution.reviewed_at
+      ? new Date(group.resolution.reviewed_at).toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })
+      : "";
+    const statusDesc =
+      group.resolution.status === "NOT_DUPLICATE"
+        ? "Marked Not a Duplicate"
+        : "Confirmed All Valid Homonyms";
+    reviewedMetaHtml = `
+      <div class="dup-reviewed-meta">
+        ✅ <b>${statusDesc}</b>${dt ? ` • ${escapeHTML(dt)}` : ""}${
+      group.resolution.note
+        ? `<br/>📝 ${escapeHTML(group.resolution.note)}`
+        : ""
+    }
+      </div>`;
+  }
+
+  const footerBtns = [];
+  if (selectedCount > 0) {
+    const delVerb = isCurrentUserAdmin ? "Delete" : "Request Delete";
+    footerBtns.push(
+      `<button type="button" class="dm-btn dm-btn-danger dm-btn-sm" onclick="confirmDeleteDuplicateRows('${safeKeyJs}')">🗑️ ${delVerb} (${selectedCount})</button>`
+    );
+  }
+
+  if (canAdminResolve) {
+    if (!group.isReviewed) {
+      const validLabel =
+        group.unverifiedCount > 0
+          ? `✅ All Valid (+Verify ${group.unverifiedCount})`
+          : "✅ All Valid";
+      footerBtns.push(
+        `<button type="button" class="dm-btn dm-btn-success-soft dm-btn-sm" onclick="confirmResolveDuplicateGroup('${safeKeyJs}', 'VALID_HOMONYM')">${validLabel}</button>`
+      );
+      if (group.matchType === "phonetic") {
+        footerBtns.push(
+          `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="confirmResolveDuplicateGroup('${safeKeyJs}', 'NOT_DUPLICATE')">🙈 Not Duplicate</button>`
+        );
+      }
+    } else {
+      footerBtns.push(
+        `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="confirmUnresolveDuplicateGroup('${safeKeyJs}')">↩️ Undo Review</button>`
+      );
+    }
+  } else if (selectedCount === 0 && !group.isReviewed) {
+    footerBtns.push(
+      `<span style="font-size: 11.5px; color: var(--text-light);">Tap rows to request deletion, or ask an Admin to mark All Valid.</span>`
+    );
+  }
+
+  const cardToneCls = group.isReopened
+    ? "is-reopened"
+    : group.isReviewed
+    ? "is-reviewed"
+    : group.isMixedRisk
+    ? "is-high-risk"
+    : "";
+
+  return `
+    <div class="dup-group-card ${cardToneCls}" data-dup-key="${escapeHTML(
+    group.matchKey
+  )}">
+      <div class="dup-group-head">
+        <div class="dup-group-title-row">
+          <div class="dup-group-title">${escapeHTML(group.displayTitle)}</div>
+        </div>
+        <div class="dup-group-badges">
+          ${matchBadgeHtml}
+          ${officeCountBadge}
+          ${distBadgeHtml}
+          ${extraStateBadge}
+        </div>
+      </div>
+
+      <div class="dup-rows-list">${rowsHtml}</div>
+      ${reviewedMetaHtml}
+      ${
+        footerBtns.length > 0
+          ? `<div class="dup-group-footer">${footerBtns.join("")}</div>`
+          : ""
+      }
+    </div>`;
+}
+
+function renderCrossOfficeDuplicatesModal(resetScroll = false) {
+  const listEl = document.getElementById("dup-groups-list");
+  if (!listEl) return;
+
+  const allGroups = dupModalState.allGroups;
+  const unresolvedAll = allGroups.filter((g) => !g.isReviewed);
+  const reviewedAll = allGroups.filter((g) => g.isReviewed);
+
+  // Sync top subtitle & segmented tabs
+  const subEl = document.getElementById("dup-modal-subtitle");
+  if (subEl) {
+    const exactCnt = unresolvedAll.filter(
+      (g) => g.matchType === "exact"
+    ).length;
+    const simCnt = unresolvedAll.length - exactCnt;
+    subEl.textContent =
+      unresolvedAll.length === 0
+        ? `🎉 All ${allGroups.length} cross-office groups reviewed`
+        : `${unresolvedAll.length} unresolved (${exactCnt} exact, ${simCnt} similar)`;
+  }
+
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setTxt("dup-tab-unresolved-count", unresolvedAll.length);
+  setTxt("dup-tab-reviewed-count", reviewedAll.length);
+
+  const isRevTab = dupModalState.reviewTab === "reviewed";
+  document
+    .getElementById("dup-status-tabs")
+    ?.classList.toggle("is-reviewed", isRevTab);
+  document
+    .getElementById("dup-tab-unresolved")
+    ?.classList.toggle("active", !isRevTab);
+  document
+    .getElementById("dup-tab-reviewed")
+    ?.classList.toggle("active", isRevTab);
+
+  // Filter by review tab, office dropdown, and search input
+  const tabPool = isRevTab ? reviewedAll : unresolvedAll;
+  const offFilterLower = dupModalState.officeFilter.toLowerCase();
+  const q = dupModalState.searchQuery;
+  const qPhon = q.length >= 2 ? postalPhoneticKey(q) : "";
+
+  const baseMatched = tabPool.filter((g) => {
+    if (offFilterLower && !g.officeNamesLower.includes(offFilterLower)) {
+      return false;
+    }
+    if (!q) return true;
+    if (g.displayTitle.toLowerCase().includes(q)) return true;
+    if (qPhon && g.matchKey.includes(qPhon)) return true;
+    return g.rows.some(
+      (r) =>
+        String(r.Address || "")
+          .toLowerCase()
+          .includes(q) ||
+        String(r.Office || "")
+          .toLowerCase()
+          .includes(q) ||
+        String(r.Pin || "").includes(q)
+    );
+  });
+
+  // Update chip counts for current tab + search/office scope
+  let exactCount = 0;
+  let phoneticCount = 0;
+  let unverifiedCount = 0;
+  let boCount = 0;
+  for (let i = 0; i < baseMatched.length; i++) {
+    const g = baseMatched[i];
+    if (g.matchType === "exact") exactCount++;
+    else phoneticCount++;
+    if (g.hasUnverified) unverifiedCount++;
+    if (g.hasBO) boCount++;
+  }
+
+  setTxt("dup-count-all", baseMatched.length);
+  setTxt("dup-count-exact", exactCount);
+  setTxt("dup-count-phonetic", phoneticCount);
+  setTxt("dup-count-unverified", unverifiedCount);
+  setTxt("dup-count-office", boCount);
+
+  const fType = dupModalState.typeFilter;
+  ["all", "exact", "phonetic", "unverified", "office"].forEach((k) => {
+    document
+      .getElementById(`dup-chip-${k}`)
+      ?.classList.toggle("active", fType === k);
+  });
+
+  // Apply type filter chip
+  const filtered = baseMatched.filter((g) => {
+    if (fType === "exact") return g.matchType === "exact";
+    if (fType === "phonetic") return g.matchType === "phonetic";
+    if (fType === "unverified") return g.hasUnverified;
+    if (fType === "office") return g.hasBO;
+    return true;
+  });
+
+  // Sort: Unresolved prioritizes Re-opened -> Mixed Risk -> Unverified -> Exact -> Nearby
+  if (isRevTab) {
+    filtered.sort((a, b) => {
+      const ta = a.resolution?.reviewed_at
+        ? Date.parse(a.resolution.reviewed_at)
+        : 0;
+      const tb = b.resolution?.reviewed_at
+        ? Date.parse(b.resolution.reviewed_at)
+        : 0;
+      return tb - ta || a.displayTitle.localeCompare(b.displayTitle);
+    });
+  } else {
+    filtered.sort(
+      (a, b) =>
+        Number(b.isReopened) - Number(a.isReopened) ||
+        Number(b.isMixedRisk) - Number(a.isMixedRisk) ||
+        Number(b.hasUnverified) - Number(a.hasUnverified) ||
+        Number(b.matchType === "exact") - Number(a.matchType === "exact") ||
+        (a.minKm ?? 9999) - (b.minKm ?? 9999) ||
+        b.rows.length - a.rows.length ||
+        a.displayTitle.localeCompare(b.displayTitle)
+    );
+  }
+
+  const prevScroll = listEl.scrollTop;
+
+  if (filtered.length === 0) {
+    const hasFilter = Boolean(fType !== "all" || offFilterLower || q);
+    const emptyMsg = hasFilter
+      ? "No duplicate groups match your current filters."
+      : isRevTab
+      ? "No reviewed duplicate groups yet."
+      : "🎉 No unresolved cross-office duplicates found!";
+    listEl.innerHTML = `
+      <div class="list-empty" style="margin: 0; padding: 28px 14px; gap: 10px;">
+        <span>${emptyMsg}</span>
+        ${
+          hasFilter
+            ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="resetDuplicatesModalFilters()">Reset Filters</button>`
+            : ""
+        }
+      </div>`;
+    return;
+  }
+
+  const slice = filtered.slice(0, dupModalState.visibleLimit);
+  const remaining = filtered.length - slice.length;
+
+  let html = slice.map(buildDuplicateGroupCardHTML).join("");
+  if (remaining > 0) {
+    html += `
+      <div class="dup-load-more-wrap">
+        <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="loadMoreDuplicateGroups()">
+          Load More (${remaining} remaining)
+        </button>
+      </div>`;
+  }
+
+  listEl.innerHTML = html;
+  listEl.scrollTop = resetScroll ? 0 : prevScroll;
+}
+
+// --- DUPLICATES MODAL ROW ACTIONS (EDIT, VERIFY, PRIORITY, DELETE) ---
+function verifyDuplicateRow(idStr) {
+  verifySingleRecord(idStr);
+}
+
+function toggleDuplicateRowPriority(idStr) {
+  toggleRecordPriority(idStr, null);
+}
+
+function openDuplicateRowEdit(idStr) {
+  const rec = (cachedPostOffices || []).find(
+    (r) => String(r.id) === String(idStr)
+  );
+  if (!rec) {
+    return showToast("⚠️ Record not found in local cache.", "warning");
+  }
+  updateRecord(rec.id, rec.Address, rec.Office, rec.Pin || "");
+}
+
+function confirmDeleteDuplicateRows(matchKey) {
+  const group = dupModalState.groupByKeyMap.get(String(matchKey));
+  const selectedSet = dupModalState.selectedByKey.get(String(matchKey));
+  if (!group || !selectedSet || selectedSet.size === 0) return;
+
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to save changes.", true);
+    return;
+  }
+
+  const selectedRows = group.rows.filter((r) => selectedSet.has(String(r.id)));
+  if (selectedRows.length === 0) return;
+
+  let boCount = 0;
+  let prioCount = 0;
+  let verifiedCount = 0;
+  selectedRows.forEach((r) => {
+    if (r._officeType) boCount++;
+    else if (r._isPriority) prioCount++;
+    else if (!r._isUnverified) verifiedCount++;
+  });
+
+  const warnParts = [];
+  if (boCount > 0) warnParts.push(`${boCount} Office/BO`);
+  if (prioCount > 0) warnParts.push(`${prioCount} Priority`);
+  if (verifiedCount > 0) warnParts.push(`${verifiedCount} Verified`);
+
+  const remainingRows = group.rows.length - selectedRows.length;
+  const chipsHtml = selectedRows
+    .map(
+      (r) =>
+        `<span class="confirm-chip is-dup">🗑️ ${escapeHTML(
+          r.Address
+        )} (${escapeHTML(r.Office)})</span>`
+    )
+    .join("");
+
+  const safetyCallout =
+    warnParts.length > 0
+      ? `<div class="confirm-callout is-warning">⚠️ Selection includes <b>${escapeHTML(
+          warnParts.join(", ")
+        )}</b>. Double-check before removing.</div>`
+      : "";
+
+  const outcomeCallout =
+    remainingRows === 0
+      ? `<div class="confirm-callout is-warning">⚠️ This deletes <b>all ${
+          selectedRows.length
+        } entries</b> of "${escapeHTML(
+          group.displayTitle
+        )}" across every office.</div>`
+      : `<div class="confirm-callout is-info">ℹ️ ${remainingRows} ${
+          remainingRows === 1 ? "office entry" : "office entries"
+        } will remain after this action.</div>`;
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">👯 ${escapeHTML(
+        group.displayTitle
+      )}</div>
+      <div class="confirm-hero-meta">
+        <span>Removing ${selectedRows.length} of ${
+    group.rows.length
+  } entries</span>
+      </div>
+    </div>
+    ${safetyCallout}
+    ${outcomeCallout}
+    <div class="confirm-chips-section">
+      <span class="confirm-chips-label">Selected for Deletion</span>
+      <div class="confirm-chips-wrap">${chipsHtml}</div>
+    </div>
+    ${buildUploadDestinationHTML(false)}
+  `;
+
+  const count = selectedRows.length;
+  const title = isCurrentUserAdmin
+    ? `Delete ${count} Duplicate ${count === 1 ? "Entry" : "Entries"}?`
+    : `Request Deletion of ${count} ${count === 1 ? "Entry" : "Entries"}?`;
+  const btnText = isCurrentUserAdmin ? "Delete Instantly" : "Submit Requests";
+
+  showCustomConfirm(
+    title,
+    "Confirm the wrong office mappings you want to remove.",
+    btnText,
+    () => {
+      executeDeleteDuplicateRows(
+        group.matchKey,
+        selectedRows.map((r) => r.id)
+      );
+    },
+    { tone: "danger", bodyHtml }
+  );
+}
+
+async function executeDeleteDuplicateRows(matchKey, idsToDelete) {
+  if (!idsToDelete || idsToDelete.length === 0) return;
+  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+
+  const {
+    data: { session },
+  } = await supabaseClient.auth.getSession();
+
+  if (!session || !session.user) {
+    closeCrossOfficeDuplicatesModal();
+    checkUserSession();
+    return alert("Your session has expired. Please sign in again.");
+  }
+
+  const payloads = idsToDelete.map((id) => ({
+    post_office_id: id,
+    action_type: "DELETE",
+    proposed_data: {},
+    requested_by: session.user.id,
+  }));
+
+  try {
+    if (isCurrentUserAdmin) {
+      const { error } = await supabaseClient.rpc("admin_direct_submit", {
+        request_payloads: payloads,
+      });
+      if (error) throw error;
+
+      dupModalState.selectedByKey.delete(String(matchKey));
+      idsToDelete.forEach((id) => removeLocalPostOffice(id));
+      invalidateApprovalsCache();
+      updateDirectoryDuplicatesBadge();
+
+      showToast(
+        `🗑️ Deleted ${idsToDelete.length} wrong ${
+          idsToDelete.length === 1 ? "mapping" : "mappings"
+        }!`,
+        "success"
+      );
+    } else {
+      const { error } = await supabaseClient
+        .from("edit_requests")
+        .insert(payloads);
+      if (error) throw error;
+
+      dupModalState.selectedByKey.delete(String(matchKey));
+      invalidateApprovalsCache();
+      renderCrossOfficeDuplicatesModal(false);
+
+      showToast(
+        `📝 ${idsToDelete.length} deletion ${
+          idsToDelete.length === 1 ? "request" : "requests"
+        } submitted for approval!`,
+        "success"
+      );
+    }
+  } catch (err) {
+    alert("Error deleting duplicate entries: " + err.message);
+  }
+}
+
+// --- ADMIN DUPLICATE GROUP RESOLVE & UNDO ---
+function confirmResolveDuplicateGroup(matchKey, status) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
+    return showToast("🚫 Only Admins can mark groups as reviewed.", "warning");
+  }
+
+  const group = dupModalState.groupByKeyMap.get(String(matchKey));
+  if (!group) return;
+
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to save review.", true);
+    return;
+  }
+
+  const isHomonym = status === "VALID_HOMONYM";
+  const chipsHtml = group.rows
+    .map(
+      (r) =>
+        `<span class="confirm-chip ${
+          r._officeType ? "is-office" : ""
+        }">🏢 ${escapeHTML(r.Office)} — ${escapeHTML(r.Address)}</span>`
+    )
+    .join("");
+
+  const autoVerifyCallout =
+    isHomonym && group.unverifiedCount > 0
+      ? `<div class="confirm-callout is-success">✅ <strong>Auto-Verify:</strong> ${
+          group.unverifiedCount
+        } unverified ${
+          group.unverifiedCount === 1 ? "address" : "addresses"
+        } in this group will also be marked <b>Verified</b> immediately.</div>`
+      : "";
+
+  const selfHealCallout = `<div class="confirm-callout is-info">🛡️ If this name is later added to any <b>new</b> office, this group will automatically re-open for review.</div>`;
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">${isHomonym ? "✅" : "🙈"} ${escapeHTML(
+    group.displayTitle
+  )}</div>
+      <div class="confirm-hero-meta">
+        <span>${group.officeCount} Offices</span>
+        ${
+          typeof group.minKm === "number"
+            ? `<span>•</span><span>~${Math.max(
+                1,
+                Math.round(group.minKm)
+              )} km min spread</span>`
+            : ""
+        }
+      </div>
+    </div>
+    ${autoVerifyCallout}
+    ${selfHealCallout}
+    <div class="confirm-chips-section">
+      <span class="confirm-chips-label">Offices in This Group</span>
+      <div class="confirm-chips-wrap">${chipsHtml}</div>
+    </div>
+    <div class="input-group" style="margin-bottom: 0;">
+      <label for="dup-resolve-note-input" style="font-size: 11.5px; margin-bottom: 5px;">Admin Note (Optional)</label>
+      <input
+        type="text"
+        id="dup-resolve-note-input"
+        maxlength="200"
+        placeholder="${
+          isHomonym
+            ? "e.g. Verified separate Gram Panchayats"
+            : "e.g. Distinct village names"
+        }"
+        autocomplete="off"
+        style="padding: 10px 12px; font-size: 13px;"
+      />
+    </div>
+  `;
+
+  let noteDraft = "";
+  const title = isHomonym
+    ? "Mark All Valid Homonyms?"
+    : "Mark as Not a Duplicate?";
+  const message = isHomonym
+    ? "Confirm that all listed offices legitimately serve a village/locality by this name."
+    : "Confirm these similar-sounding names are completely different places.";
+  const btnText = isHomonym
+    ? group.unverifiedCount > 0
+      ? `Mark Valid & Verify (${group.unverifiedCount})`
+      : "Confirm All Valid"
+    : "Mark Not Duplicate";
+
+  showCustomConfirm(
+    title,
+    message,
+    btnText,
+    () => {
+      executeResolveDuplicateGroup(group.matchKey, status, noteDraft);
+    },
+    {
+      tone: isHomonym ? "verify" : "primary",
+      bodyHtml,
+      onReady: ({ bodyEl }) => {
+        const noteInput = bodyEl?.querySelector("#dup-resolve-note-input");
+        if (noteInput) {
+          noteInput.addEventListener("input", () => {
+            noteDraft = noteInput.value.trim();
+          });
+        }
+      },
+    }
+  );
+}
+
+async function executeResolveDuplicateGroup(matchKey, status, note = "") {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) return;
+  if (!(await ensureOnline("Connect to internet to save review."))) return;
+
+  const group = dupModalState.groupByKeyMap.get(String(matchKey));
+  if (!group) return;
+
+  try {
+    const { data, error } = await supabaseClient.rpc(
+      "resolve_cross_office_duplicate",
+      {
+        p_match_key: group.matchKey,
+        p_match_type: group.matchType,
+        p_status: status,
+        p_office_ids: group.officeIds,
+        p_note: note || null,
+      }
+    );
+    if (error) throw error;
+
+    if (
+      data?.resolution &&
+      typeof upsertLocalDuplicateResolution === "function"
+    ) {
+      upsertLocalDuplicateResolution(data.resolution);
+    }
+
+    const verifiedIds = Array.isArray(data?.verified_ids)
+      ? data.verified_ids.map(String)
+      : [];
+    if (verifiedIds.length > 0) {
+      const verifiedSet = new Set(verifiedIds);
+      cachedPostOffices.forEach((row) => {
+        if (verifiedSet.has(String(row.id)) && Number(row.priority) === -1) {
+          row.priority = 0;
+          updateSearchIndexRow(row);
+        }
+      });
+      persistPostOfficeCache();
+      refreshSearchInPlace();
+      refreshDirectoryInPlace();
+      if (typeof onLearnDatabaseUpdated === "function") {
+        onLearnDatabaseUpdated();
+      }
+    }
+
+    dupModalState.selectedByKey.delete(group.matchKey);
+    updateDirectoryDuplicatesBadge();
+
+    if (status === "VALID_HOMONYM") {
+      const vCnt = Number(data?.verified_count || 0);
+      showToast(
+        vCnt > 0
+          ? `✅ Marked All Valid & verified ${vCnt} ${
+              vCnt === 1 ? "address" : "addresses"
+            }!`
+          : "✅ Group confirmed as All Valid!",
+        "success"
+      );
+    } else {
+      showToast("🙈 Marked as Not a Duplicate.", "info");
+    }
+  } catch (err) {
+    alert("Failed to save review: " + err.message);
+  }
+}
+
+function confirmUnresolveDuplicateGroup(matchKey) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
+    return showToast("🚫 Only Admins can undo reviews.", "warning");
+  }
+
+  const group = dupModalState.groupByKeyMap.get(String(matchKey));
+  if (!group) return;
+
+  showCustomConfirm(
+    "Undo Duplicate Review?",
+    `Move "${group.displayTitle}" back to the Unresolved list? (Already-verified addresses will remain verified.)`,
+    "Undo Review",
+    () => executeUnresolveDuplicateGroup(group.matchKey),
+    { tone: "primary" }
+  );
+}
+
+async function executeUnresolveDuplicateGroup(matchKey) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) return;
+  if (!(await ensureOnline("Connect to internet to undo review."))) return;
+
+  try {
+    const { error } = await supabaseClient.rpc(
+      "unresolve_cross_office_duplicate",
+      { p_match_key: String(matchKey) }
+    );
+    if (error) throw error;
+
+    if (typeof removeLocalDuplicateResolution === "function") {
+      removeLocalDuplicateResolution(matchKey);
+    }
+    updateDirectoryDuplicatesBadge();
+    showToast("↩️ Review undone — moved back to Unresolved.", "info");
+  } catch (err) {
+    alert("Failed to undo review: " + err.message);
   }
 }

@@ -2478,23 +2478,38 @@
             </div>
 
             <div class="dir-toolbar-row">
-              <div class="view-mode-switch" id="dir-view-mode-switch">
-                <div class="view-mode-slider" aria-hidden="true"></div>
+              <div class="dir-toolbar-left">
+                <div class="view-mode-switch" id="dir-view-mode-switch">
+                  <div class="view-mode-slider" aria-hidden="true"></div>
+                  <button
+                    type="button"
+                    class="toolbar-btn active"
+                    id="dir-view-cards-btn"
+                    onclick="setDirectoryViewMode('cards')"
+                  >
+                    Cards
+                  </button>
+                  <button
+                    type="button"
+                    class="toolbar-btn"
+                    id="dir-view-table-btn"
+                    onclick="setDirectoryViewMode('table')"
+                  >
+                    Table
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  class="toolbar-btn active"
-                  id="dir-view-cards-btn"
-                  onclick="setDirectoryViewMode('cards')"
+                  id="dir-duplicates-btn"
+                  class="dir-duplicates-btn"
+                  onclick="openCrossOfficeDuplicatesModal()"
+                  title="Audit addresses appearing in multiple offices"
                 >
-                  Cards
-                </button>
-                <button
-                  type="button"
-                  class="toolbar-btn"
-                  id="dir-view-table-btn"
-                  onclick="setDirectoryViewMode('table')"
-                >
-                  Table
+                  <span>👯 Duplicates</span>
+                  <span class="dir-chip-count" id="dir-duplicates-count-pill"
+                    >0</span
+                  >
                 </button>
               </div>
               <div class="dir-toolbar-meta">
@@ -7543,11 +7558,12 @@
         </div>
 
         <div class="verify-modal-note edit-modal-field">
-          ✅ Select confirmed addresses to mark them <strong>Verified</strong>
-          for all staff and unlock them in Learn &amp; Quiz.
+          ✅ Tap unverified addresses to mark them
+          <strong>Verified</strong> (unlocks Learn &amp; Quiz), or tap
+          <strong>Show All</strong> to undo a mistaken verification.
         </div>
 
-        <!-- Filter Unverified Addresses Inside Modal -->
+        <!-- Filter Addresses Inside Modal -->
         <div class="input-group edit-modal-field" style="margin-bottom: 10px">
           <div class="profile-input-wrapper">
             <svg
@@ -7572,26 +7588,109 @@
           </div>
         </div>
 
+        <!-- Category Filter Chips (Shown when Show All is ON) -->
+        <div
+          id="quick-verify-category-bar"
+          class="dir-filter-bar qd-filter-bar edit-modal-field hidden"
+        >
+          <div
+            id="quick-verify-category-chips"
+            class="dir-filter-chips"
+            role="group"
+            aria-label="Filter addresses by category"
+          >
+            <button
+              type="button"
+              id="qv-chip-all"
+              class="dir-filter-chip active"
+              onpointerdown="event.preventDefault()"
+              onclick="toggleQuickVerifyFilterChip('all')"
+            >
+              <span>All</span>
+              <span class="dir-chip-count" id="qv-count-all">0</span>
+            </button>
+
+            <button
+              type="button"
+              id="qv-chip-unverified"
+              class="dir-filter-chip is-unverified"
+              onpointerdown="event.preventDefault()"
+              onclick="toggleQuickVerifyFilterChip('unverified')"
+            >
+              <span>⚠️ Unverified</span>
+              <span class="dir-chip-count" id="qv-count-unverified">0</span>
+            </button>
+
+            <button
+              type="button"
+              id="qv-chip-regular"
+              class="dir-filter-chip is-regular"
+              onpointerdown="event.preventDefault()"
+              onclick="toggleQuickVerifyFilterChip('regular')"
+            >
+              <span>✓ Verified</span>
+              <span class="dir-chip-count" id="qv-count-regular">0</span>
+            </button>
+
+            <button
+              type="button"
+              id="qv-chip-priority"
+              class="dir-filter-chip is-priority"
+              onpointerdown="event.preventDefault()"
+              onclick="toggleQuickVerifyFilterChip('priority')"
+            >
+              <span>⚡ Priority</span>
+              <span class="dir-chip-count" id="qv-count-priority">0</span>
+            </button>
+
+            <button
+              type="button"
+              id="qv-chip-office"
+              class="dir-filter-chip is-office"
+              onpointerdown="event.preventDefault()"
+              onclick="toggleQuickVerifyFilterChip('office')"
+            >
+              <span>📮 Offices</span>
+              <span class="dir-chip-count" id="qv-count-office">0</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Selection Toolbar -->
         <div class="quick-delete-toolbar edit-modal-field">
           <strong
             id="quick-verify-count"
             style="font-size: 12.5px; color: var(--text-light)"
           >
-            0 selected
+            0 verified
           </strong>
-          <button
-            type="button"
-            id="quick-verify-select-all-btn"
-            class="toolbar-btn"
-            style="color: var(--primary); padding: 4px 8px; font-size: 12px"
-            onclick="toggleSelectAllQuickVerify()"
+          <div
+            style="display: flex; align-items: center; gap: 6px; flex-shrink: 0"
           >
-            Select All
-          </button>
+            <button
+              type="button"
+              id="quick-verify-show-all-btn"
+              class="toolbar-btn"
+              style="color: var(--primary); padding: 4px 8px; font-size: 12px"
+              onpointerdown="event.preventDefault()"
+              onclick="toggleQuickVerifyShowAll()"
+            >
+              Show All
+            </button>
+            <button
+              type="button"
+              id="quick-verify-select-all-btn"
+              class="toolbar-btn"
+              style="color: var(--primary); padding: 4px 8px; font-size: 12px"
+              onpointerdown="event.preventDefault()"
+              onclick="toggleSelectAllQuickVerify()"
+            >
+              Verify All
+            </button>
+          </div>
         </div>
 
-        <!-- Tap-to-Select Unverified Address Chips -->
+        <!-- Tap-to-Toggle Address Chips -->
         <div
           id="quick-verify-chips-container"
           class="quick-delete-chips-wrap edit-modal-field"
@@ -7623,13 +7722,226 @@
               >
                 <polyline points="20 6 9 17 4 12"></polyline>
               </svg>
-              <span>Verify Selected</span>
+              <span>Save Changes</span>
             </span>
           </button>
         </div>
       </div>
     </div>
+    <!-- DIRECTORY CROSS-OFFICE DUPLICATES AUDIT MODAL -->
+    <div
+      id="duplicates-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeCrossOfficeDuplicatesModal();"
+    >
+      <div class="modal-card edit-modal-card dup-modal-card">
+        <div class="dm-header" style="margin-bottom: 12px">
+          <div class="dm-header-left">
+            <div class="dm-icon-badge dup-modal-icon">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.1"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="8" y="8" width="13" height="13" rx="2"></rect>
+                <path
+                  d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"
+                ></path>
+              </svg>
+            </div>
+            <div style="min-width: 0">
+              <h3 class="modal-title" style="margin: 0; font-size: 18.5px">
+                Cross-Office Duplicates
+              </h3>
+              <span
+                id="dup-modal-subtitle"
+                style="
+                  display: block;
+                  font-size: 12px;
+                  color: var(--text-light);
+                  font-weight: 600;
+                "
+              >
+                Scanning directory...
+              </span>
+            </div>
+          </div>
 
+          <div
+            style="display: flex; align-items: center; gap: 6px; flex-shrink: 0"
+          >
+            <button
+              type="button"
+              id="dup-guide-toggle-btn"
+              class="dm-close-btn dup-info-toggle-btn"
+              onclick="toggleDuplicatesGuide()"
+              title="How to resolve cross-office duplicates"
+              aria-label="Toggle resolution guide"
+            >
+              ?
+            </button>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeCrossOfficeDuplicatesModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- Collapsible Resolution Guide -->
+        <div id="dup-guide-box" class="dup-guide-box hidden">
+          <strong
+            >Why duplicates appear across offices &amp; how to fix them:</strong
+          >
+          <ul>
+            <li>
+              <b>✅ All Valid (Homonyms):</b> Real same-name villages exist in
+              different blocks (often 30+ km apart). Admins can mark
+              <em>All Valid</em> — any ⚠️ Unverified rows in the group are
+              automatically verified.
+            </li>
+            <li>
+              <b>🗑️ Partial / All Wrong:</b> Select wrong office mappings and
+              delete them (Admins delete immediately; Staff submit to
+              Approvals).
+            </li>
+            <li>
+              <b>✏️ Edit / Move / Disambiguate:</b> Tap <em>Edit</em> on any row
+              to move it to the right office or add a qualifier like
+              <em>(Kalan)</em> / <em>BO</em>.
+            </li>
+            <li>
+              <b>⚡ Priority Tie-Breaker:</b> If both are valid but one receives
+              most mail, tap <em>⚡</em> so it ranks first in Search.
+            </li>
+            <li>
+              <b>🔤 Similar (Phonetic):</b> Catches Hindi/English spelling
+              variants. If two names are distinct places, Admins can mark
+              <em>Not Duplicate</em>.
+            </li>
+          </ul>
+        </div>
+
+        <!-- Unresolved / Reviewed Segmented Tabs -->
+        <div
+          class="auth-segmented-tabs dup-status-tabs"
+          id="dup-status-tabs"
+          role="tablist"
+          aria-label="Duplicate review status"
+        >
+          <div class="auth-tab-slider" aria-hidden="true"></div>
+          <button
+            type="button"
+            class="tab-btn active"
+            id="dup-tab-unresolved"
+            role="tab"
+            aria-selected="true"
+            onclick="setDuplicatesReviewTab('unresolved')"
+          >
+            Unresolved (<span id="dup-tab-unresolved-count">0</span>)
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            id="dup-tab-reviewed"
+            role="tab"
+            aria-selected="false"
+            onclick="setDuplicatesReviewTab('reviewed')"
+          >
+            Reviewed (<span id="dup-tab-reviewed-count">0</span>)
+          </button>
+        </div>
+
+        <!-- Search + Single-Office Scope Filter -->
+        <div class="dup-controls-row">
+          <div class="search-input-wrapper dup-search-wrap">
+            <span style="margin-left: 6px; font-size: 14px">🔍</span>
+            <input
+              type="search"
+              id="dup-search-input"
+              placeholder="Search address, office, PIN..."
+              oninput="handleDuplicatesSearchInput()"
+              autocomplete="off"
+            />
+          </div>
+          <select
+            id="dup-office-filter"
+            class="dup-office-select"
+            onchange="setDuplicatesOfficeFilter(this.value)"
+            aria-label="Filter by Delivery Office"
+          >
+            <option value="">All Offices</option>
+          </select>
+        </div>
+
+        <!-- Match Type & Triage Filter Chips -->
+        <div class="dir-filter-bar qd-filter-bar" style="margin-bottom: 10px">
+          <div
+            id="dup-filter-chips"
+            class="dir-filter-chips"
+            role="group"
+            aria-label="Filter duplicate groups"
+          >
+            <button
+              type="button"
+              id="dup-chip-all"
+              class="dir-filter-chip active"
+              onclick="setDuplicatesTypeFilter('all')"
+            >
+              <span>All</span>
+              <span class="dir-chip-count" id="dup-count-all">0</span>
+            </button>
+            <button
+              type="button"
+              id="dup-chip-exact"
+              class="dir-filter-chip is-danger"
+              onclick="setDuplicatesTypeFilter('exact')"
+            >
+              <span>🎯 Exact</span>
+              <span class="dir-chip-count" id="dup-count-exact">0</span>
+            </button>
+            <button
+              type="button"
+              id="dup-chip-phonetic"
+              class="dir-filter-chip is-priority"
+              onclick="setDuplicatesTypeFilter('phonetic')"
+            >
+              <span>🔤 Similar</span>
+              <span class="dir-chip-count" id="dup-count-phonetic">0</span>
+            </button>
+            <button
+              type="button"
+              id="dup-chip-unverified"
+              class="dir-filter-chip is-unverified"
+              onclick="setDuplicatesTypeFilter('unverified')"
+            >
+              <span>⚠️ Unverified</span>
+              <span class="dir-chip-count" id="dup-count-unverified">0</span>
+            </button>
+            <button
+              type="button"
+              id="dup-chip-office"
+              class="dir-filter-chip is-office"
+              onclick="setDuplicatesTypeFilter('office')"
+            >
+              <span>📮 Has BO</span>
+              <span class="dir-chip-count" id="dup-count-office">0</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable Duplicate Groups Container -->
+        <div id="dup-groups-list" class="dup-groups-list"></div>
+      </div>
+    </div>
     <!-- ADMIN FEEDBACK TRIAGE & OFFICIAL RESPONSE MODAL -->
     <div
       id="feedback-admin-modal-overlay"

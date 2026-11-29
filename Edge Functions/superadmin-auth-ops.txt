@@ -269,6 +269,10 @@ Deno.serve(async (req) => {
         .from("app_settings")
         .update({ updated_by: null })
         .eq("updated_by", targetUserId);
+      await adminClient
+        .from("duplicate_resolutions")
+        .update({ reviewed_by: null })
+        .eq("reviewed_by", targetUserId);
 
       await adminClient
         .from("request_approvals")
