@@ -505,7 +505,38 @@ async function forceLogoutBlockedUser(reasonMsg, alertMeta = null) {
   if (reasonMsg) showAlert(reasonMsg, "error");
 }
 
-async function signOutApp() {
+function signOutApp() {
+  const isOffline = !navigator.onLine;
+  const userName =
+    document.getElementById("user-name-display")?.textContent?.trim() || "";
+  const userEmail =
+    document.getElementById("user-email-display")?.textContent?.trim() || "";
+
+  const bodyHtml = isOffline
+    ? `
+      <div class="confirm-callout is-warning">
+        📴 <strong>You are currently offline.</strong> If you sign out now, you will need an active internet connection to sign back in.
+      </div>`
+    : userEmail
+    ? `
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office">👤 ${escapeHTML(
+          userName || "Signed-in Account"
+        )}</div>
+        <div class="confirm-hero-meta">${escapeHTML(userEmail)}</div>
+      </div>`
+    : "";
+
+  showCustomConfirm(
+    "Sign Out of DakMitra?",
+    "You will need to sign in again to access the app.",
+    "Sign Out",
+    () => executeSignOutApp(),
+    { tone: "danger", bodyHtml }
+  );
+}
+
+async function executeSignOutApp() {
   teardownRealtimeSync();
   try {
     if (navigator.onLine) {
@@ -528,6 +559,7 @@ async function signOutApp() {
     keysToRemove.forEach((k) => localStorage.removeItem(k));
   } catch (_) {}
 
+  if (typeof approvalsItemsById !== "undefined") approvalsItemsById.clear();
   clearSessionCachesAndState();
   closeSidebar();
   checkUserSession();

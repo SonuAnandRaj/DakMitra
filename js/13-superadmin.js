@@ -268,7 +268,46 @@ async function saveSuperadminCmsChanges() {
     return showToast("ℹ️ No CMS changes to save.", "info");
   }
 
+  const wasMaintEnabled = Boolean(appConfig.maintenance_mode?.enabled);
+  if (maint.enabled && !wasMaintEnabled) {
+    const bodyHtml = `
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office">🛠️ Maintenance Mode Turning ON</div>
+        <div class="confirm-hero-meta">
+          <span>${updates.length} live CMS ${
+      updates.length === 1 ? "change" : "changes"
+    } queued</span>
+        </div>
+      </div>
+      <div class="confirm-stat-grid">
+        <div class="confirm-stat-tile is-full">
+          <span>Message Shown to Users</span>
+          <strong style="font-size:12.5px;">${escapeHTML(
+            maint.message
+          )}</strong>
+        </div>
+      </div>
+      <div class="confirm-callout is-warning">
+        ⚠️ <strong>Immediate Lockout:</strong> All Staff &amp; Admins will be locked out until you turn Maintenance Mode back OFF. Your Superadmin access stays unlocked.
+      </div>
+    `;
+
+    showCustomConfirm(
+      "Enable Maintenance Mode?",
+      "Confirm before locking non-superadmin users out of DakMitra.",
+      "Enable & Save Live",
+      () => executeSuperadminCmsSave(updates),
+      { tone: "danger", bodyHtml }
+    );
+    return;
+  }
+
+  await executeSuperadminCmsSave(updates);
+}
+
+async function executeSuperadminCmsSave(updates) {
   const btn = document.getElementById("sa-cms-save-btn");
+  if (btn?.classList.contains("is-loading")) return;
   setButtonState(btn, "loading", "Saving...");
 
   const results = await Promise.all(

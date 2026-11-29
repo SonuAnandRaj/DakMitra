@@ -7787,8 +7787,13 @@
 
     <!-- CUSTOM CONFIRM MODAL -->
     <div id="confirm-modal-overlay" class="modal-overlay">
-      <div class="modal-card delete-modal-card" style="padding: 28px 24px 24px">
+      <div
+        id="confirm-modal-card"
+        class="modal-card delete-modal-card"
+        style="padding: 28px 24px 24px"
+      >
         <div
+          id="confirm-modal-icon"
           class="dm-icon-badge danger"
           style="margin: 0 auto 14px; width: 50px; height: 50px"
         >
@@ -7811,9 +7816,11 @@
         </div>
         <h3 id="confirm-modal-title" class="modal-title">Confirm Action</h3>
         <p id="confirm-modal-message" class="modal-message">Are you sure?</p>
+        <div id="confirm-modal-body" class="confirm-summary-body hidden"></div>
         <div class="modal-actions">
           <button
             type="button"
+            id="confirm-modal-cancel"
             class="dm-btn dm-btn-secondary"
             style="flex: 0.45"
             onclick="closeConfirmModal()"

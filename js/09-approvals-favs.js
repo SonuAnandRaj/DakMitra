@@ -1211,7 +1211,24 @@ function switchApprovalTab(tab, forceLoad = false) {
 }
 
 // --- CARD RENDERER ---
+const approvalsItemsById = new Map();
+
 function buildApprovalCardHTML(req, searchQuery) {
+  if (
+    req &&
+    req.status === "PENDING" &&
+    req.id !== undefined &&
+    req.id !== null
+  ) {
+    const reqKey = String(req.id);
+    if (approvalsItemsById.has(reqKey)) {
+      approvalsItemsById.delete(reqKey);
+    } else if (approvalsItemsById.size >= 150) {
+      const oldestKey = approvalsItemsById.keys().next().value;
+      approvalsItemsById.delete(oldestKey);
+    }
+    approvalsItemsById.set(reqKey, req);
+  }
   const formatApprovalField = (
     oldVal,
     newVal,
@@ -1712,7 +1729,150 @@ function setupApprovalsObserver() {
   if (sentinel) approvalsObserver.observe(sentinel);
 }
 
-async function approveRequest(reqId) {
+function approveRequest(reqId) {
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to save changes.", true);
+    return;
+  }
+
+  const req = approvalsItemsById.get(String(reqId)) || null;
+  const actionType = req?.action_type || "";
+  const isDelete = actionType === "DELETE";
+  const threshold = getCommunityVoteThreshold();
+  const currentVotes = Number(req?.vote_count || 0);
+  const nextVotes = currentVotes + 1;
+  const isFinalCommunityVote = !isCurrentUserAdmin && nextVotes >= threshold;
+
+  const renderDiffLine = (icon, oldVal, newVal) => {
+    const o = String(oldVal ?? "").trim() || "N/A";
+    const n = String(newVal ?? "").trim() || "N/A";
+    if (o !== n) {
+      return `<div class="confirm-diff-row">${icon} <span style="text-decoration:line-through; color:var(--text-light);">${escapeHTML(
+        o
+      )}</span> ➡️ <b>${escapeHTML(n)}</b></div>`;
+    }
+    return `<div class="confirm-diff-row">${icon} ${escapeHTML(n)}</div>`;
+  };
+
+  let detailsHtml = "";
+  if (req) {
+    const prop = req.proposed_data || {};
+    const orig = req.original_data || {};
+
+    if (actionType === "ADD") {
+      const isPrio = Number(prop.priority) >= 1;
+      detailsHtml = `
+        <div class="confirm-hero-box">
+          <div class="confirm-hero-office">➕ ${escapeHTML(
+            prop.Address || prop.address || "Unknown"
+          )}</div>
+          <div class="confirm-hero-meta">
+            <span>🏢 ${escapeHTML(
+              prop.Office || prop.office || "Unknown"
+            )}</span>
+            <span>•</span>
+            <span>📍 ${escapeHTML(prop.Pin ?? prop.pin ?? "N/A")}</span>
+            ${
+              isPrio
+                ? `<span class="confirm-pill is-priority">⚡ Priority</span>`
+                : ""
+            }
+          </div>
+        </div>`;
+    } else if (actionType === "EDIT") {
+      const oldD = req.original_data || {
+        Address: req.po_address,
+        Office: req.po_office,
+        Pin: req.po_pin,
+      };
+      detailsHtml = `
+        <div class="confirm-hero-box">
+          ${renderDiffLine(
+            "📮",
+            oldD.Address || oldD.address,
+            prop.Address || prop.address
+          )}
+          ${renderDiffLine(
+            "🏢",
+            oldD.Office || oldD.office,
+            prop.Office || prop.office
+          )}
+          ${renderDiffLine("📍", oldD.Pin ?? oldD.pin, prop.Pin ?? prop.pin)}
+        </div>`;
+    } else if (isDelete) {
+      detailsHtml = `
+        <div class="confirm-hero-box">
+          <div class="confirm-hero-office" style="text-decoration:line-through; color:#dc2626;">🗑️ ${escapeHTML(
+            req.po_address || orig.Address || "Unknown"
+          )}</div>
+          <div class="confirm-hero-meta">
+            <span>🏢 ${escapeHTML(
+              req.po_office || orig.Office || "Unknown"
+            )}</span>
+            <span>•</span>
+            <span>📍 ${escapeHTML(req.po_pin ?? orig.Pin ?? "N/A")}</span>
+          </div>
+        </div>`;
+    }
+
+    detailsHtml += `
+      <div class="confirm-stat-grid">
+        <div class="confirm-stat-tile">
+          <span>Requested By</span>
+          <strong>${escapeHTML(req.requester_name || "Unknown User")}</strong>
+        </div>
+        <div class="confirm-stat-tile">
+          <span>Community Votes</span>
+          <strong>${currentVotes} / ${threshold}</strong>
+        </div>
+      </div>`;
+  }
+
+  const effectHtml = isCurrentUserAdmin
+    ? `<div class="confirm-callout ${isDelete ? "is-warning" : "is-success"}">
+         🛡️ <strong>Admin Approval:</strong> This ${
+           isDelete ? "deletion" : "change"
+         } will be applied immediately to the live database.
+       </div>`
+    : isFinalCommunityVote
+    ? `<div class="confirm-callout ${isDelete ? "is-warning" : "is-success"}">
+         ⚡ <strong>Final Vote (${nextVotes}/${threshold}):</strong> Your approval reaches the threshold and merges this ${
+        isDelete ? "deletion" : "change"
+      } immediately.
+       </div>`
+    : `<div class="confirm-callout is-info">
+         🗳️ <strong>Community Vote:</strong> Your vote brings this request to <b>${nextVotes} / ${threshold}</b>.
+       </div>`;
+
+  const title = isCurrentUserAdmin
+    ? isDelete
+      ? "Admin: Approve Deletion?"
+      : "Admin: Approve & Apply?"
+    : isDelete
+    ? "Vote to Approve Deletion?"
+    : "Confirm Approval Vote?";
+
+  const btnText = isCurrentUserAdmin
+    ? isDelete
+      ? "Approve Delete"
+      : "Approve & Apply"
+    : isFinalCommunityVote
+    ? "Cast Final Vote"
+    : "Cast Vote";
+
+  showCustomConfirm(
+    title,
+    "Review the request details before confirming.",
+    btnText,
+    () => executeApproveRequest(reqId),
+    {
+      tone: isDelete ? "danger" : "verify",
+      bodyHtml: detailsHtml + effectHtml,
+    }
+  );
+}
+
+async function executeApproveRequest(reqId) {
   if (!(await ensureOnline("Connect to internet to save changes."))) return;
   const card = document.getElementById("approval-card-" + reqId);
   if (card) card.style.display = "none";

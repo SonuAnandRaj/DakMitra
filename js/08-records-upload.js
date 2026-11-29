@@ -72,9 +72,17 @@ function applyLocalRecordEdit(id, newAddress, officeRec) {
   });
 }
 
-async function saveInlineEditRecord() {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+function saveInlineEditRecord() {
+  const saveBtn = document.getElementById("inline-edit-save-btn");
+  if (saveBtn?.classList.contains("is-loading")) return;
   if (!activeInlineEditRecord) return;
+
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to save changes.", true);
+    return;
+  }
+
+  closeAllDropdowns();
 
   const newAddress = document
     .getElementById("inline-edit-address")
@@ -116,6 +124,73 @@ async function saveInlineEditRecord() {
     return showToast("No changes made.");
   }
 
+  const recordSnapshot = { ...activeInlineEditRecord };
+  const analysis = analyzeUploadEntries(
+    [{ address: newAddress, office: newOffice, pin: newPin, priority: 0 }],
+    { excludeId: recordSnapshot.id }
+  );
+  const sameDupItem = analysis.sameOfficeDupItems[0] || null;
+  const liveRow = (cachedPostOffices || []).find(
+    (r) => String(r.id) === String(recordSnapshot.id)
+  );
+  const willVerifyOnSave = isUnverifiedRecord(liveRow);
+
+  const renderDiffRow = (icon, oldVal, newVal) => {
+    const o = String(oldVal || "N/A");
+    const n = String(newVal || "N/A");
+    if (o !== n) {
+      return `<div class="confirm-diff-row">${icon} <span style="text-decoration:line-through; color:var(--text-light);">${escapeHTML(
+        o
+      )}</span> ➡️ <b>${escapeHTML(n)}</b></div>`;
+    }
+    return `<div class="confirm-diff-row">${icon} ${escapeHTML(n)}</div>`;
+  };
+
+  const sameDupWarningHtml = sameDupItem
+    ? `<div class="confirm-callout is-warning">
+         ⚠️ <strong>Similar entry already exists in ${escapeHTML(
+           newOffice
+         )}:</strong> "${escapeHTML(
+        sameDupItem.sameOfficeMatchName
+      )}". Double-check to avoid creating a duplicate.
+       </div>`
+    : "";
+
+  const verifyNoteHtml = willVerifyOnSave
+    ? `<div class="confirm-callout is-info">✅ Saving this edit will also mark this record as <b>Verified</b>.</div>`
+    : "";
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      ${renderDiffRow("📮", recordSnapshot.oldAddress, newAddress)}
+      ${renderDiffRow("🏢", recordSnapshot.oldOffice, newOffice)}
+      ${renderDiffRow("📍", recordSnapshot.oldPin || "N/A", newPin || "N/A")}
+    </div>
+
+    ${sameDupWarningHtml}
+    ${buildCrossOfficeWarningHTML(analysis)}
+    ${verifyNoteHtml}
+    ${buildUploadDestinationHTML(false)}
+  `;
+
+  showCustomConfirm(
+    isCurrentUserAdmin ? "Confirm Record Edit" : "Submit Record Edit?",
+    "Review the changes below before saving.",
+    isCurrentUserAdmin ? "Save Changes" : "Submit Edit",
+    () => {
+      executeInlineEditSave({ recordSnapshot, newAddress, officeRec });
+    },
+    { tone: "primary", bodyHtml }
+  );
+}
+
+async function executeInlineEditSave({
+  recordSnapshot,
+  newAddress,
+  officeRec,
+}) {
+  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+
   const {
     data: { session },
   } = await supabaseClient.auth.getSession();
@@ -130,7 +205,8 @@ async function saveInlineEditRecord() {
   const saveBtnContent = document.getElementById(
     "inline-edit-save-btn-content"
   );
-  const editedId = activeInlineEditRecord.id;
+  const editedId = recordSnapshot.id;
+  const newOffice = officeRec.office_name;
 
   saveBtn.classList.add("is-loading");
   saveBtn.disabled = true;
@@ -149,9 +225,9 @@ async function saveInlineEditRecord() {
       Pin: officeRec.pin,
     },
     original_data: {
-      Address: activeInlineEditRecord.oldAddress,
-      Office: activeInlineEditRecord.oldOffice,
-      Pin: activeInlineEditRecord.oldPin || null,
+      Address: recordSnapshot.oldAddress,
+      Office: recordSnapshot.oldOffice,
+      Pin: recordSnapshot.oldPin || null,
     },
     requested_by: session.user.id,
   };
@@ -221,8 +297,14 @@ function highlightUpdatedRecord(id) {
 }
 
 document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
   if (
-    e.key === "Escape" &&
+    document.getElementById("confirm-modal-overlay")?.classList.contains("show")
+  ) {
+    closeConfirmModal();
+    return;
+  }
+  if (
     document
       .getElementById("edit-record-modal-overlay")
       ?.classList.contains("show")
@@ -808,54 +890,59 @@ function addInputRow() {
 }
 
 async function submitMultipleRecords() {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
-  const rows = document.querySelectorAll(".manual-entry-row");
-  const requests = [];
-  const adminDirectEdits = [];
+  const btn = document.getElementById("submit-multiple-btn");
+  if (btn?.classList.contains("is-loading")) return;
 
-  const {
-    data: { session },
-  } = await supabaseClient.auth.getSession();
-
-  if (!session || !session.user) {
-    checkUserSession();
-    return alert("Your session has expired. Please sign in again.");
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to save changes.", true);
+    return;
   }
 
+  const rows = document.querySelectorAll(".manual-entry-row");
+  const parsedEntries = [];
+  const seenKeys = new Set();
   let skippedParentOffice = 0;
+  let incompleteRows = 0;
+  let inFormDupCount = 0;
   const unknownOffices = [];
 
   rows.forEach((row) => {
-    const address = row.querySelector(".manual-address").value.trim();
-    const office = row.querySelector(".manual-office").value.trim();
+    const address = row.querySelector(".manual-address")?.value.trim() || "";
+    const office = row.querySelector(".manual-office")?.value.trim() || "";
 
-    if (address && office) {
-      const officeRec =
-        typeof getDeliveryOfficeByName === "function"
-          ? getDeliveryOfficeByName(office)
-          : null;
-      if (!officeRec) {
-        if (!unknownOffices.includes(office)) unknownOffices.push(office);
-        return;
-      }
-      if (isSelfParentOfficeRow(address, officeRec.office_name)) {
-        skippedParentOffice++;
-        return;
-      }
-      const reqData = {
-        action_type: "ADD",
-        proposed_data: {
-          Address: address,
-          office_id: officeRec.id,
-          Office: officeRec.office_name,
-          Pin: officeRec.pin,
-        },
-        requested_by: session.user.id,
-      };
-
-      if (isCurrentUserAdmin) adminDirectEdits.push(reqData);
-      else requests.push(reqData);
+    if (!address && !office) return;
+    if (!address || !office) {
+      incompleteRows++;
+      return;
     }
+
+    const officeRec =
+      typeof getDeliveryOfficeByName === "function"
+        ? getDeliveryOfficeByName(office)
+        : null;
+    if (!officeRec) {
+      if (!unknownOffices.includes(office)) unknownOffices.push(office);
+      return;
+    }
+    if (isSelfParentOfficeRow(address, officeRec.office_name)) {
+      skippedParentOffice++;
+      return;
+    }
+
+    const dedupKey = `${officeRec.id}|${address.toLowerCase()}`;
+    if (seenKeys.has(dedupKey)) {
+      inFormDupCount++;
+      return;
+    }
+    seenKeys.add(dedupKey);
+
+    parsedEntries.push({
+      address,
+      office: officeRec.office_name,
+      pin: String(officeRec.pin ?? ""),
+      officeRec,
+      priority: 0,
+    });
   });
 
   if (unknownOffices.length > 0) {
@@ -867,13 +954,226 @@ async function submitMultipleRecords() {
     );
   }
 
-  if (requests.length === 0 && adminDirectEdits.length === 0) {
+  if (parsedEntries.length === 0) {
     return showToast(
       skippedParentOffice > 0
         ? "ℹ️ Parent HO/SO staff is managed from the Directory office header (👥 Staff)."
         : "Please fill in at least one complete row."
     );
   }
+
+  const analysis = analyzeUploadEntries(parsedEntries);
+  const distinctOffices = [];
+  const officeSeen = new Set();
+  analysis.items.forEach((it) => {
+    if (!officeSeen.has(it.office)) {
+      officeSeen.add(it.office);
+      distinctOffices.push({ office: it.office, pin: it.pin });
+    }
+  });
+
+  const isSingleOffice = distinctOffices.length === 1;
+  const heroTitle = isSingleOffice
+    ? `🏢 ${escapeHTML(distinctOffices[0].office)}`
+    : `🏢 ${distinctOffices.length} Delivery Offices`;
+  const heroMeta = isSingleOffice
+    ? `📍 PIN: ${escapeHTML(distinctOffices[0].pin || "N/A")}`
+    : distinctOffices
+        .slice(0, 3)
+        .map((o) => escapeHTML(o.office))
+        .join(" • ") +
+      (distinctOffices.length > 3
+        ? ` +${distinctOffices.length - 3} more`
+        : "");
+
+  const dupCount = analysis.sameOfficeDupItems.length;
+  const newCount = analysis.newItems.length;
+  const upgradeCount = analysis.upgradeItems.length;
+  const defaultSkipDups = dupCount > 0 && newCount > 0 && upgradeCount === 0;
+
+  const notes = [];
+  if (incompleteRows > 0) {
+    notes.push(
+      `${incompleteRows} incomplete ${
+        incompleteRows === 1 ? "row" : "rows"
+      } ignored`
+    );
+  }
+  if (inFormDupCount > 0) {
+    notes.push(
+      `${inFormDupCount} duplicate ${
+        inFormDupCount === 1 ? "row" : "rows"
+      } merged`
+    );
+  }
+  if (skippedParentOffice > 0) {
+    notes.push(
+      `${skippedParentOffice} parent HO/SO ${
+        skippedParentOffice === 1 ? "row" : "rows"
+      } skipped`
+    );
+  }
+
+  const dupStatusText =
+    dupCount === 0
+      ? `✅ All ${newCount} ${newCount === 1 ? "record is" : "records are"} new`
+      : upgradeCount > 0
+      ? `${newCount} new • ${dupCount} already exist (${upgradeCount} will upgrade)`
+      : `${newCount} new • ${dupCount} already exist in DB`;
+
+  const skipToggleHtml =
+    dupCount > 0
+      ? `
+      <div class="dm-toggle-row">
+        <div style="min-width:0;">
+          <strong style="display:block; font-size:12.5px; color:var(--text);">
+            Skip ${dupCount} already-existing ${
+          dupCount === 1 ? "record" : "records"
+        }
+          </strong>
+          <span style="display:block; font-size:11.5px; color:var(--text-light); margin-top:2px;">
+            Submit only the ${newCount} new ${
+          newCount === 1 ? "record" : "records"
+        }.
+          </span>
+        </div>
+        <label class="dm-toggle-switch" title="Skip existing duplicates">
+          <input type="checkbox" id="confirm-skip-dups-toggle" ${
+            defaultSkipDups ? "checked" : ""
+          } />
+          <span class="dm-toggle-slider"></span>
+        </label>
+      </div>`
+      : "";
+
+  const previewChipsHtml = analysis.items
+    .map((it) => {
+      const cls = [
+        "confirm-chip",
+        it.isSameOfficeDup ? "is-dup" : "",
+        it.officeType ? "is-office" : "",
+        it.isSameOfficeDup && defaultSkipDups ? "is-skipped" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const icon = it.isSameOfficeDup ? "⚠️ " : it.officeType ? "📮 " : "";
+      const label = isSingleOffice
+        ? it.address
+        : `${it.address} (${it.office})`;
+      return `<span class="${cls}" data-confirm-dup="${
+        it.isSameOfficeDup ? "1" : "0"
+      }">${icon}${escapeHTML(label)}</span>`;
+    })
+    .join("");
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">${heroTitle}</div>
+      <div class="confirm-hero-meta">${heroMeta}</div>
+    </div>
+
+    <div class="confirm-stat-grid">
+      <div class="confirm-stat-tile">
+        <span>Records</span>
+        <strong id="confirm-upload-count-val">${
+          defaultSkipDups ? newCount : analysis.totalCount
+        } ready</strong>
+      </div>
+      <div class="confirm-stat-tile">
+        <span>Upload Type</span>
+        <div style="margin-top:2px;"><span class="confirm-pill is-regular">✓ Regular (Verified)</span></div>
+      </div>
+      <div class="confirm-stat-tile is-full">
+        <span>Duplicate Check</span>
+        <strong style="font-size:12.5px;">${dupStatusText}</strong>
+      </div>
+    </div>
+
+    ${
+      notes.length > 0
+        ? `<div class="confirm-callout is-info">ℹ️ ${escapeHTML(
+            notes.join(" • ")
+          )}</div>`
+        : ""
+    }
+    ${buildCrossOfficeWarningHTML(analysis)}
+    ${skipToggleHtml}
+
+    <div class="confirm-chips-section">
+      <span class="confirm-chips-label">Records Preview</span>
+      <div class="confirm-chips-wrap">${previewChipsHtml}</div>
+    </div>
+
+    ${buildUploadDestinationHTML(false)}
+  `;
+
+  let skipDuplicates = defaultSkipDups;
+  const actionVerb = isCurrentUserAdmin ? "Add" : "Submit";
+  const formatLabel = (count) =>
+    count <= 0
+      ? "0 New Records"
+      : `${actionVerb} ${count} ${count === 1 ? "Record" : "Records"}`;
+
+  showCustomConfirm(
+    "Confirm Manual Upload",
+    "Review the records and target offices before submitting.",
+    formatLabel(skipDuplicates ? newCount : analysis.totalCount),
+    () => {
+      const finalItems = skipDuplicates ? analysis.newItems : analysis.items;
+      if (finalItems.length === 0) return;
+      executeMultipleRecordsSubmit(finalItems);
+    },
+    {
+      tone: "primary",
+      bodyHtml,
+      onReady: ({ bodyEl, submitBtn }) => {
+        const toggle = bodyEl?.querySelector("#confirm-skip-dups-toggle");
+        const countValEl = bodyEl?.querySelector("#confirm-upload-count-val");
+
+        const syncState = () => {
+          skipDuplicates = Boolean(toggle?.checked);
+          const activeCount = skipDuplicates ? newCount : analysis.totalCount;
+          if (countValEl) countValEl.textContent = `${activeCount} ready`;
+          if (submitBtn) {
+            submitBtn.disabled = activeCount <= 0;
+            submitBtn.textContent = formatLabel(activeCount);
+          }
+          bodyEl
+            ?.querySelectorAll('[data-confirm-dup="1"]')
+            .forEach((chip) =>
+              chip.classList.toggle("is-skipped", skipDuplicates)
+            );
+        };
+
+        if (toggle) toggle.addEventListener("change", syncState);
+        syncState();
+      },
+    }
+  );
+}
+
+async function executeMultipleRecordsSubmit(finalItems) {
+  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+
+  const {
+    data: { session },
+  } = await supabaseClient.auth.getSession();
+
+  if (!session || !session.user) {
+    checkUserSession();
+    return alert("Your session has expired. Please sign in again.");
+  }
+
+  const payloads = finalItems.map((it) => ({
+    action_type: "ADD",
+    proposed_data: {
+      Address: it.address,
+      office_id: it.officeRec.id,
+      Office: it.officeRec.office_name,
+      Pin: it.officeRec.pin,
+    },
+    requested_by: session.user.id,
+  }));
 
   const btn = document.getElementById("submit-multiple-btn");
   delete btn.dataset.originalHtml;
@@ -882,17 +1182,25 @@ async function submitMultipleRecords() {
   try {
     if (isCurrentUserAdmin) {
       const { error } = await supabaseClient.rpc("admin_direct_submit", {
-        request_payloads: adminDirectEdits,
+        request_payloads: payloads,
       });
       if (error) throw error;
-      showToast("✅ Admin: Changes applied instantly!");
+      showToast(
+        `✅ Admin: Added ${payloads.length} ${
+          payloads.length === 1 ? "record" : "records"
+        } instantly!`
+      );
       await fetchAllPostOffices(true);
     } else {
       const { error } = await supabaseClient
         .from("edit_requests")
-        .insert(requests);
+        .insert(payloads);
       if (error) throw error;
-      showToast("✅ Change requests submitted for approval!");
+      showToast(
+        `✅ ${payloads.length} ${
+          payloads.length === 1 ? "request" : "requests"
+        } submitted for approval!`
+      );
     }
 
     invalidateApprovalsCache();
@@ -1048,11 +1356,18 @@ function clearBulkAddresses() {
 }
 
 async function submitBulkSameOffice() {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+  const btn = document.getElementById("submit-bulk-btn");
+  if (btn?.classList.contains("is-loading")) return;
+
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to save changes.", true);
+    return;
+  }
 
   const officeInput = document
     .getElementById("bulk-office-input")
     ?.value.trim();
+  const rawText = document.getElementById("bulk-addresses-input")?.value || "";
   const rawAddresses = parseBulkAddresses();
 
   if (!officeInput) {
@@ -1084,6 +1399,38 @@ async function submitBulkSameOffice() {
     );
   }
 
+  const batchDesc =
+    document.getElementById("bulk-batch-description")?.value.trim() || "";
+  const selectedPriority = bulkAddPriority;
+
+  confirmBulkSameOfficeUpload({
+    office,
+    pin: String(officeRec.pin ?? ""),
+    priority: selectedPriority,
+    addresses,
+    rawCount: countRawDelimitedEntries(rawText),
+    skippedSelfParentCount: rawAddresses.length - addresses.length,
+    batchDesc,
+    onConfirm: (finalAddresses) => {
+      if (!finalAddresses || finalAddresses.length === 0) return;
+      executeBulkSameOfficeSubmit({
+        officeRec,
+        addresses: finalAddresses,
+        priority: selectedPriority,
+        batchDesc,
+      });
+    },
+  });
+}
+
+async function executeBulkSameOfficeSubmit({
+  officeRec,
+  addresses,
+  priority,
+  batchDesc,
+}) {
+  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+
   const {
     data: { session },
   } = await supabaseClient.auth.getSession();
@@ -1093,9 +1440,9 @@ async function submitBulkSameOffice() {
     return alert("Your session has expired. Please sign in again.");
   }
 
-  const batchDesc =
-    document.getElementById("bulk-batch-description")?.value.trim() || "";
-  const prioText = bulkAddPriority === 1 ? "Priority " : "";
+  const office = officeRec.office_name;
+  const prioText = priority === 1 ? "Priority " : "";
+  const addrWord = addresses.length === 1 ? "address" : "addresses";
   const btn = document.getElementById("submit-bulk-btn");
   delete btn.dataset.originalHtml;
   setButtonState(btn, "loading", `Submitting ${addresses.length}...`);
@@ -1116,7 +1463,7 @@ async function submitBulkSameOffice() {
         office_id: officeRec.id,
         Office: office,
         Pin: officeRec.pin,
-        priority: bulkAddPriority,
+        priority,
         upload_method: "bulk_same_office",
         batch_id: batch.id,
         ...(batch.description ? { batch_description: batch.description } : {}),
@@ -1130,7 +1477,7 @@ async function submitBulkSameOffice() {
       });
       if (error) throw error;
       showToast(
-        `✅ Admin: Added ${addresses.length} ${prioText}addresses (${batch.id})!`
+        `✅ Admin: Added ${addresses.length} ${prioText}${addrWord} (${batch.id})!`
       );
       await fetchAllPostOffices(true);
     } else {
@@ -1139,7 +1486,7 @@ async function submitBulkSameOffice() {
         .insert(payloads);
       if (error) throw error;
       showToast(
-        `✅ ${addresses.length} ${prioText}addresses submitted (${batch.id})!`
+        `✅ ${addresses.length} ${prioText}${addrWord} submitted (${batch.id})!`
       );
     }
 
@@ -1432,17 +1779,25 @@ function clearExcelFileSelection() {
 }
 
 async function uploadExcel() {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
-  await ensureXLSXLoaded();
-  const fileInput = document.getElementById("excel-file");
-  const file = fileInput.files[0];
   const uploadBtn = document.getElementById("upload-excel-btn");
+  if (uploadBtn?.classList.contains("is-loading")) return;
+
+  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+
+  const fileInput = document.getElementById("excel-file");
+  const file = fileInput?.files?.[0];
   if (!file) return alert("Please select an Excel file first.");
 
-  setButtonState(uploadBtn, "loading", "Uploading...");
+  setButtonState(uploadBtn, "loading", "Reading file...");
+  try {
+    await ensureXLSXLoaded();
+  } catch (err) {
+    setButtonState(uploadBtn, "idle");
+    return alert(err.message || "Failed to load Excel library.");
+  }
 
   const reader = new FileReader();
-  reader.onload = async function (e) {
+  reader.onload = function (e) {
     try {
       const data = new Uint8Array(e.target.result);
       const workbook = XLSX.read(data, { type: "array" });
@@ -1453,16 +1808,6 @@ async function uploadExcel() {
         alert("The Excel file is empty.");
         setButtonState(uploadBtn, "idle");
         return;
-      }
-
-      const {
-        data: { session },
-      } = await supabaseClient.auth.getSession();
-
-      if (!session || !session.user) {
-        setButtonState(uploadBtn, "idle");
-        checkUserSession();
-        return alert("Your session has expired. Please sign in again.");
       }
 
       const markVerified = Boolean(
@@ -1480,14 +1825,20 @@ async function uploadExcel() {
         return foundKey !== undefined ? rowObj[foundKey] : "";
       };
 
-      const formattedData = [];
+      const dedupMap = new Map();
       const unknownOffices = new Set();
+      let skippedBlankRows = 0;
+      let skippedParentRows = 0;
+      let inSheetDupRows = 0;
 
       for (let i = 0; i < jsonData.length; i++) {
         const row = jsonData[i];
         const address = String(getSheetCell(row, "Address") ?? "").trim();
         const office = String(getSheetCell(row, "Office") ?? "").trim();
-        if (!address || !office) continue;
+        if (!address || !office) {
+          skippedBlankRows++;
+          continue;
+        }
 
         const officeRec =
           typeof getDeliveryOfficeByName === "function"
@@ -1497,7 +1848,10 @@ async function uploadExcel() {
           unknownOffices.add(office);
           continue;
         }
-        if (isSelfParentOfficeRow(address, officeRec.office_name)) continue;
+        if (isSelfParentOfficeRow(address, officeRec.office_name)) {
+          skippedParentRows++;
+          continue;
+        }
 
         const rawPrio = String(getSheetCell(row, "Priority") ?? "")
           .trim()
@@ -1519,81 +1873,284 @@ async function uploadExcel() {
           priorityVal = -1;
         }
 
-        formattedData.push({
-          Address: address,
-          office_id: officeRec.id,
+        const dedupKey = `${officeRec.id}|${address.toLowerCase()}`;
+        if (dedupMap.has(dedupKey)) {
+          inSheetDupRows++;
+          const prev = dedupMap.get(dedupKey);
+          if (priorityVal > prev.priority) prev.priority = priorityVal;
+          continue;
+        }
+
+        dedupMap.set(dedupKey, {
+          address,
+          office: officeRec.office_name,
+          pin: String(officeRec.pin ?? ""),
+          officeRec,
           priority: priorityVal,
-          user_id: session.user.id,
-          last_modified_by: session.user.id,
-          last_approved_by: session.user.id,
-          upload_method: "excel_bulk",
-          is_deleted: false,
         });
       }
+
+      setButtonState(uploadBtn, "idle");
 
       if (unknownOffices.size > 0) {
         const list = Array.from(unknownOffices).slice(0, 8).join(", ");
         alert(
           `Upload blocked: Unknown Delivery Office(s) found in sheet:\n${list}\n\nPlease fix the office names (or add the office in delivery_offices first) and retry.`
         );
-        setButtonState(uploadBtn, "idle");
         return;
       }
 
-      if (formattedData.length === 0) {
+      const parsedEntries = Array.from(dedupMap.values());
+      if (parsedEntries.length === 0) {
         showToast("ℹ️ No valid Address + Office rows found to upload.");
-        setButtonState(uploadBtn, "idle");
         return;
       }
 
-      const batch = await createUploadBatchRecord({
-        uploadType: "excel_bulk",
-        description: batchDesc,
-        fileName: file.name || null,
-        rowCount: formattedData.length,
-        userId: session.user.id,
+      const analysis = analyzeUploadEntries(parsedEntries);
+      const uniqueOffices = Array.from(
+        new Set(analysis.items.map((it) => it.office))
+      );
+
+      let prioCount = 0;
+      let verifiedCount = 0;
+      let unverifiedCount = 0;
+      analysis.items.forEach((it) => {
+        if (it.priority === 1) prioCount++;
+        else if (it.priority === 0) verifiedCount++;
+        else unverifiedCount++;
       });
 
-      formattedData.forEach((r) => {
-        r.batch_id = batch.id;
-      });
-
-      const CHUNK_SIZE = 500;
-      let uploadedCount = 0;
-      for (let start = 0; start < formattedData.length; start += CHUNK_SIZE) {
-        const chunk = formattedData.slice(start, start + CHUNK_SIZE);
-        setButtonState(
-          uploadBtn,
-          "loading",
-          `Uploading ${Math.min(
-            start + chunk.length,
-            formattedData.length
-          )} / ${formattedData.length}...`
+      const tierPills = [];
+      if (prioCount > 0) {
+        tierPills.push(
+          `<span class="confirm-pill is-priority">⚡ ${prioCount} Priority</span>`
         );
-        const { error } = await supabaseClient
-          .from("post_offices")
-          .insert(chunk);
-        if (error) {
-          alert(`Upload failed after ${uploadedCount} rows: ${error.message}`);
-          if (uploadedCount > 0) await fetchAllPostOffices(true);
-          setButtonState(uploadBtn, "idle");
-          return;
-        }
-        uploadedCount += chunk.length;
+      }
+      if (verifiedCount > 0) {
+        tierPills.push(
+          `<span class="confirm-pill is-regular">✓ ${verifiedCount} Verified</span>`
+        );
+      }
+      if (unverifiedCount > 0) {
+        tierPills.push(
+          `<span class="confirm-pill is-unverified">⚠️ ${unverifiedCount} Unverified</span>`
+        );
       }
 
-      setButtonState(uploadBtn, "success", "Uploaded!");
-      showToast(`✅ Uploaded ${uploadedCount} rows (${batch.id})!`);
-      fileInput.value = "";
-      clearExcelFileSelection();
-      const excelDescEl = document.getElementById("excel-batch-description");
-      if (excelDescEl) excelDescEl.value = "";
-      const verifyChkEl = document.getElementById("excel-mark-verified");
-      if (verifyChkEl) verifyChkEl.checked = false;
-      await fetchAllPostOffices(true);
-      setTimeout(() => {
-        setButtonState(uploadBtn, "idle");
-      }, 2000);
+      const dupCount = analysis.sameOfficeDupItems.length;
+      const newCount = analysis.newItems.length;
+      const upgradeCount = analysis.upgradeItems.length;
+      const defaultSkipDups =
+        dupCount > 0 && newCount > 0 && upgradeCount === 0;
+
+      const sheetNotes = [];
+      if (skippedBlankRows > 0) {
+        sheetNotes.push(`${skippedBlankRows} blank/incomplete skipped`);
+      }
+      if (inSheetDupRows > 0) {
+        sheetNotes.push(`${inSheetDupRows} duplicate sheet rows merged`);
+      }
+      if (skippedParentRows > 0) {
+        sheetNotes.push(`${skippedParentRows} parent HO/SO rows skipped`);
+      }
+
+      const dupStatusText =
+        dupCount === 0
+          ? `✅ All ${newCount} rows are new to the database`
+          : upgradeCount > 0
+          ? `${newCount} new • ${dupCount} already in DB (${upgradeCount} will upgrade)`
+          : `${newCount} new • ${dupCount} already exist in DB`;
+
+      const skipToggleHtml =
+        dupCount > 0
+          ? `
+          <div class="dm-toggle-row">
+            <div style="min-width:0;">
+              <strong style="display:block; font-size:12.5px; color:var(--text);">
+                Skip ${dupCount} already-existing ${
+              dupCount === 1 ? "row" : "rows"
+            }
+              </strong>
+              <span style="display:block; font-size:11.5px; color:var(--text-light); margin-top:2px;">
+                ${
+                  upgradeCount > 0
+                    ? `Turning this ON also skips upgrading ${upgradeCount} existing ${
+                        upgradeCount === 1 ? "entry" : "entries"
+                      }.`
+                    : `Insert only the ${newCount} new ${
+                        newCount === 1 ? "row" : "rows"
+                      }.`
+                }
+              </span>
+            </div>
+            <label class="dm-toggle-switch" title="Skip existing duplicates">
+              <input type="checkbox" id="confirm-skip-dups-toggle" ${
+                defaultSkipDups ? "checked" : ""
+              } />
+              <span class="dm-toggle-slider"></span>
+            </label>
+          </div>`
+          : "";
+
+      const PREVIEW_LIMIT = 40;
+      const previewChipsHtml = analysis.items
+        .slice(0, PREVIEW_LIMIT)
+        .map((it) => {
+          const cls = [
+            "confirm-chip",
+            it.isSameOfficeDup ? "is-dup" : "",
+            it.officeType ? "is-office" : "",
+            it.isSameOfficeDup && defaultSkipDups ? "is-skipped" : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          const icon = it.isSameOfficeDup
+            ? "⚠️ "
+            : it.officeType
+            ? "📮 "
+            : it.priority === 1
+            ? "⚡ "
+            : "";
+          const label =
+            uniqueOffices.length === 1
+              ? it.address
+              : `${it.address} (${it.office})`;
+          return `<span class="${cls}" data-confirm-dup="${
+            it.isSameOfficeDup ? "1" : "0"
+          }">${icon}${escapeHTML(label)}</span>`;
+        })
+        .join("");
+      const extraChipsHtml =
+        analysis.totalCount > PREVIEW_LIMIT
+          ? `<span class="confirm-chip">+${
+              analysis.totalCount - PREVIEW_LIMIT
+            } more</span>`
+          : "";
+
+      const officeSummary =
+        uniqueOffices.length === 1
+          ? `🏢 ${escapeHTML(uniqueOffices[0])}`
+          : `🏢 ${uniqueOffices.length} Delivery Offices (${uniqueOffices
+              .slice(0, 2)
+              .map(escapeHTML)
+              .join(", ")}${
+              uniqueOffices.length > 2
+                ? ` +${uniqueOffices.length - 2} more`
+                : ""
+            })`;
+
+      const batchNoteHtml = batchDesc
+        ? `<strong>📝 ${escapeHTML(batchDesc)}</strong>`
+        : `<strong style="color:var(--text-light); font-weight:600;">No batch note added</strong>`;
+
+      const bodyHtml = `
+        <div class="confirm-hero-box">
+          <div class="confirm-hero-office">📄 ${escapeHTML(file.name)}</div>
+          <div class="confirm-hero-meta">${officeSummary}</div>
+        </div>
+
+        <div class="confirm-stat-grid">
+          <div class="confirm-stat-tile">
+            <span>Rows to Upload</span>
+            <strong id="confirm-upload-count-val">${
+              defaultSkipDups ? newCount : analysis.totalCount
+            } ready</strong>
+            <div style="font-size:11px; color:var(--text-light); margin-top:2px;">of ${
+              jsonData.length
+            } sheet rows</div>
+          </div>
+          <div class="confirm-stat-tile">
+            <span>Offices Covered</span>
+            <strong>${uniqueOffices.length} ${
+        uniqueOffices.length === 1 ? "office" : "offices"
+      }</strong>
+          </div>
+          <div class="confirm-stat-tile is-full">
+            <span>Row Tiers</span>
+            <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:4px;">${tierPills.join(
+              ""
+            )}</div>
+          </div>
+          <div class="confirm-stat-tile is-full">
+            <span>Duplicate Check (Same Office)</span>
+            <strong style="font-size:12.5px;">${dupStatusText}</strong>
+          </div>
+          <div class="confirm-stat-tile is-full">
+            <span>Batch Description</span>
+            ${batchNoteHtml}
+          </div>
+        </div>
+
+        ${
+          sheetNotes.length > 0
+            ? `<div class="confirm-callout is-info">ℹ️ ${escapeHTML(
+                sheetNotes.join(" • ")
+              )}</div>`
+            : ""
+        }
+        ${buildCrossOfficeWarningHTML(analysis)}
+        ${skipToggleHtml}
+
+        <div class="confirm-chips-section">
+          <span class="confirm-chips-label">Sample Preview</span>
+          <div class="confirm-chips-wrap">${previewChipsHtml}${extraChipsHtml}</div>
+        </div>
+
+        ${buildUploadDestinationHTML(true)}
+      `;
+
+      let skipDuplicates = defaultSkipDups;
+      const formatLabel = (count) =>
+        count <= 0
+          ? "0 New Rows"
+          : `Upload ${count} ${count === 1 ? "Row" : "Rows"}`;
+
+      showCustomConfirm(
+        "Confirm Excel Bulk Upload",
+        "Review spreadsheet stats and row tiers before importing.",
+        formatLabel(skipDuplicates ? newCount : analysis.totalCount),
+        () => {
+          const finalEntries = skipDuplicates
+            ? analysis.newItems
+            : analysis.items;
+          if (finalEntries.length === 0) return;
+          executeExcelUpload({
+            entries: finalEntries,
+            fileName: file.name || null,
+            batchDesc,
+          });
+        },
+        {
+          tone: "primary",
+          bodyHtml,
+          onReady: ({ bodyEl, submitBtn }) => {
+            const toggle = bodyEl?.querySelector("#confirm-skip-dups-toggle");
+            const countValEl = bodyEl?.querySelector(
+              "#confirm-upload-count-val"
+            );
+
+            const syncState = () => {
+              skipDuplicates = Boolean(toggle?.checked);
+              const activeCount = skipDuplicates
+                ? newCount
+                : analysis.totalCount;
+              if (countValEl) countValEl.textContent = `${activeCount} ready`;
+              if (submitBtn) {
+                submitBtn.disabled = activeCount <= 0;
+                submitBtn.textContent = formatLabel(activeCount);
+              }
+              bodyEl
+                ?.querySelectorAll('[data-confirm-dup="1"]')
+                .forEach((chip) =>
+                  chip.classList.toggle("is-skipped", skipDuplicates)
+                );
+            };
+
+            if (toggle) toggle.addEventListener("change", syncState);
+            syncState();
+          },
+        }
+      );
     } catch (err) {
       console.error(err);
       alert("Error reading Excel file.");
@@ -1605,6 +2162,83 @@ async function uploadExcel() {
     setButtonState(uploadBtn, "idle");
   };
   reader.readAsArrayBuffer(file);
+}
+
+async function executeExcelUpload({ entries, fileName, batchDesc }) {
+  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+
+  const uploadBtn = document.getElementById("upload-excel-btn");
+  const fileInput = document.getElementById("excel-file");
+  setButtonState(uploadBtn, "loading", "Uploading...");
+
+  try {
+    const {
+      data: { session },
+    } = await supabaseClient.auth.getSession();
+
+    if (!session || !session.user) {
+      setButtonState(uploadBtn, "idle");
+      checkUserSession();
+      return alert("Your session has expired. Please sign in again.");
+    }
+
+    const batch = await createUploadBatchRecord({
+      uploadType: "excel_bulk",
+      description: batchDesc,
+      fileName,
+      rowCount: entries.length,
+      userId: session.user.id,
+    });
+
+    const formattedData = entries.map((it) => ({
+      Address: it.address,
+      office_id: it.officeRec.id,
+      priority: it.priority,
+      user_id: session.user.id,
+      last_modified_by: session.user.id,
+      last_approved_by: session.user.id,
+      upload_method: "excel_bulk",
+      batch_id: batch.id,
+      is_deleted: false,
+    }));
+
+    const CHUNK_SIZE = 500;
+    let uploadedCount = 0;
+    for (let start = 0; start < formattedData.length; start += CHUNK_SIZE) {
+      const chunk = formattedData.slice(start, start + CHUNK_SIZE);
+      setButtonState(
+        uploadBtn,
+        "loading",
+        `Uploading ${Math.min(start + chunk.length, formattedData.length)} / ${
+          formattedData.length
+        }...`
+      );
+      const { error } = await supabaseClient.from("post_offices").insert(chunk);
+      if (error) {
+        alert(`Upload failed after ${uploadedCount} rows: ${error.message}`);
+        if (uploadedCount > 0) await fetchAllPostOffices(true);
+        setButtonState(uploadBtn, "idle");
+        return;
+      }
+      uploadedCount += chunk.length;
+    }
+
+    setButtonState(uploadBtn, "success", "Uploaded!");
+    showToast(`✅ Uploaded ${uploadedCount} rows (${batch.id})!`);
+    if (fileInput) fileInput.value = "";
+    clearExcelFileSelection();
+    const excelDescEl = document.getElementById("excel-batch-description");
+    if (excelDescEl) excelDescEl.value = "";
+    const verifyChkEl = document.getElementById("excel-mark-verified");
+    if (verifyChkEl) verifyChkEl.checked = false;
+    await fetchAllPostOffices(true);
+    setTimeout(() => {
+      setButtonState(uploadBtn, "idle");
+    }, 2000);
+  } catch (err) {
+    alert("Error uploading Excel data: " + err.message);
+    setButtonState(uploadBtn, "idle");
+  }
 }
 
 async function downloadSampleExcel() {

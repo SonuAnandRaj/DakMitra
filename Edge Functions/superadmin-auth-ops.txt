@@ -245,6 +245,30 @@ Deno.serve(async (req) => {
         .from("profiles")
         .update({ approved_by: null })
         .eq("approved_by", targetUserId);
+      await adminClient
+        .from("upload_batches")
+        .update({ created_by: null })
+        .eq("created_by", targetUserId);
+      await adminClient
+        .from("auth_alerts")
+        .update({ user_id: null })
+        .eq("user_id", targetUserId);
+      await adminClient
+        .from("auth_alerts")
+        .update({ resolved_by: null })
+        .eq("resolved_by", targetUserId);
+      await adminClient
+        .from("delivery_offices")
+        .update({ updated_by: null })
+        .eq("updated_by", targetUserId);
+      await adminClient
+        .from("branch_office_staff")
+        .update({ updated_by: null })
+        .eq("updated_by", targetUserId);
+      await adminClient
+        .from("app_settings")
+        .update({ updated_by: null })
+        .eq("updated_by", targetUserId);
 
       await adminClient
         .from("request_approvals")

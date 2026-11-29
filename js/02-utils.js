@@ -265,24 +265,125 @@ function getFavoriteBtnStyles(isFav, isTable = false) {
 }
 
 // --- CUSTOM CONFIRM & ALERT MODALS ---
-function showCustomConfirm(title, message, confirmText, onConfirmCallback) {
-  document.getElementById("confirm-modal-title").textContent = title;
-  document.getElementById("confirm-modal-message").textContent = message;
+const CONFIRM_TONE_PRESETS = {
+  danger: {
+    cardCls: "delete-modal-card",
+    iconCls: "danger",
+    btnCls: "dm-btn-danger",
+    iconSvg: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`,
+  },
+  primary: {
+    cardCls: "",
+    iconCls: "",
+    btnCls: "dm-btn-primary",
+    iconSvg: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>`,
+  },
+  priority: {
+    cardCls: "priority-modal-card",
+    iconCls: "priority",
+    btnCls: "dm-btn-priority",
+    iconSvg: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`,
+  },
+  verify: {
+    cardCls: "verify-modal-card",
+    iconCls: "verify",
+    btnCls: "dm-btn-success",
+    iconSvg: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
+  },
+};
+
+function showCustomConfirm(
+  title,
+  message,
+  confirmText,
+  onConfirmCallback,
+  options = {}
+) {
+  if (
+    document.activeElement &&
+    typeof document.activeElement.blur === "function"
+  ) {
+    document.activeElement.blur();
+  }
+
+  const tone = CONFIRM_TONE_PRESETS[options.tone] ? options.tone : "danger";
+  const preset = CONFIRM_TONE_PRESETS[tone];
+  const hasRichBody = Boolean(options.bodyHtml);
+
+  const overlayEl = document.getElementById("confirm-modal-overlay");
+  const cardEl = document.getElementById("confirm-modal-card");
+  const iconEl = document.getElementById("confirm-modal-icon");
+  const titleEl = document.getElementById("confirm-modal-title");
+  const msgEl = document.getElementById("confirm-modal-message");
+  const bodyEl = document.getElementById("confirm-modal-body");
+  const cancelBtn = document.getElementById("confirm-modal-cancel");
   const submitBtn = document.getElementById("confirm-modal-submit");
-  submitBtn.textContent = confirmText;
+
+  if (cardEl) {
+    cardEl.className = [
+      "modal-card",
+      preset.cardCls,
+      hasRichBody ? "is-rich" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  if (iconEl) {
+    iconEl.className = ["dm-icon-badge", preset.iconCls]
+      .filter(Boolean)
+      .join(" ");
+    iconEl.innerHTML = options.iconSvg || preset.iconSvg;
+  }
+
+  if (titleEl) titleEl.textContent = title || "Confirm Action";
+
+  if (msgEl) {
+    const cleanMsg = String(message || "").trim();
+    msgEl.textContent = cleanMsg;
+    msgEl.classList.toggle("hidden", !cleanMsg);
+  }
+
+  if (bodyEl) {
+    if (hasRichBody) {
+      bodyEl.innerHTML = options.bodyHtml;
+      bodyEl.classList.remove("hidden");
+      bodyEl.scrollTop = 0;
+    } else {
+      bodyEl.innerHTML = "";
+      bodyEl.classList.add("hidden");
+    }
+  }
+
+  if (cancelBtn) {
+    cancelBtn.textContent = options.cancelText || "Cancel";
+  }
 
   const newSubmitBtn = submitBtn.cloneNode(true);
+  newSubmitBtn.className = `dm-btn ${preset.btnCls}`;
+  newSubmitBtn.style.flex = "1";
+  newSubmitBtn.disabled = false;
+  newSubmitBtn.textContent = confirmText || "Confirm";
   submitBtn.parentNode.replaceChild(newSubmitBtn, submitBtn);
 
   newSubmitBtn.addEventListener("click", () => {
+    if (newSubmitBtn.disabled) return;
     closeConfirmModal();
-    onConfirmCallback();
+    if (typeof onConfirmCallback === "function") {
+      onConfirmCallback();
+    }
   });
-  document.getElementById("confirm-modal-overlay").classList.add("show");
+
+  if (typeof options.onReady === "function") {
+    options.onReady({ bodyEl, submitBtn: newSubmitBtn, overlayEl });
+  }
+
+  overlayEl?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(18);
 }
 
 function closeConfirmModal() {
-  document.getElementById("confirm-modal-overlay").classList.remove("show");
+  document.getElementById("confirm-modal-overlay")?.classList.remove("show");
 }
 
 function showCustomAlert(title, message, icon = "⚠️") {
@@ -603,4 +704,485 @@ function renderBulkAddressPreview({
 
   box?.classList.remove("hidden");
   return { count: addresses.length, dupCount };
+}
+
+// --- SHARED PRE-UPLOAD ANALYZER & RICH CONFIRMATION HELPERS ---
+function countRawDelimitedEntries(rawText) {
+  return String(rawText || "")
+    .split(/[\n,]+| {2,}/)
+    .map((s) => s.trim())
+    .filter(Boolean).length;
+}
+
+function analyzeUploadEntries(entries, options = {}) {
+  const excludeIdStr =
+    options.excludeId !== undefined && options.excludeId !== null
+      ? String(options.excludeId)
+      : null;
+
+  const byOfficeExact = new Map();
+  const byOfficePhonetic = new Map();
+  const byOfficeCount = new Map();
+  const globalByExact = new Map();
+  const globalByPhonetic = new Map();
+
+  const dbRows = Array.isArray(cachedPostOffices) ? cachedPostOffices : [];
+  for (let i = 0; i < dbRows.length; i++) {
+    const r = dbRows[i];
+    if (!r) continue;
+    if (excludeIdStr && String(r.id) === excludeIdStr) continue;
+
+    const offName = String(r.Office || "").trim();
+    const offLower = offName.toLowerCase();
+    const addrRaw = String(r.Address || "").trim();
+    const addrLower = addrRaw.toLowerCase();
+    if (!offLower || !addrLower) continue;
+
+    byOfficeCount.set(offLower, (byOfficeCount.get(offLower) || 0) + 1);
+
+    if (!byOfficeExact.has(offLower)) byOfficeExact.set(offLower, new Map());
+    if (!byOfficeExact.get(offLower).has(addrLower)) {
+      byOfficeExact.get(offLower).set(addrLower, r);
+    }
+
+    const pKey = postalPhoneticKey(addrRaw);
+    if (pKey) {
+      if (!byOfficePhonetic.has(offLower)) {
+        byOfficePhonetic.set(offLower, new Map());
+      }
+      if (!byOfficePhonetic.get(offLower).has(pKey)) {
+        byOfficePhonetic.get(offLower).set(pKey, r);
+      }
+    }
+
+    if (!globalByExact.has(addrLower)) globalByExact.set(addrLower, new Map());
+    if (!globalByExact.get(addrLower).has(offLower)) {
+      globalByExact
+        .get(addrLower)
+        .set(offLower, { office: offName, pin: r.Pin || "", address: addrRaw });
+    }
+
+    if (pKey) {
+      if (!globalByPhonetic.has(pKey)) globalByPhonetic.set(pKey, new Map());
+      if (!globalByPhonetic.get(pKey).has(offLower)) {
+        globalByPhonetic.get(pKey).set(offLower, {
+          office: offName,
+          pin: r.Pin || "",
+          address: addrRaw,
+        });
+      }
+    }
+  }
+
+  const items = [];
+  const newItems = [];
+  const sameOfficeDupItems = [];
+  const upgradeItems = [];
+  const pureDupItems = [];
+  const crossOfficeItems = [];
+  const crossOfficeMap = new Map();
+  let boCount = 0;
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const addr = String(entry.address || "").trim();
+    const office = String(entry.office || "").trim();
+    const offLower = office.toLowerCase();
+    const addrLower = addr.toLowerCase();
+    const pKey = postalPhoneticKey(addr);
+    const officeType = detectOfficeType(addr);
+    if (officeType) boCount++;
+
+    const rawPrio = Number(entry.priority ?? 0);
+    const effectivePrio = rawPrio === -1 && officeType ? 0 : rawPrio;
+
+    const sameRow =
+      byOfficeExact.get(offLower)?.get(addrLower) ||
+      (pKey ? byOfficePhonetic.get(offLower)?.get(pKey) : null) ||
+      null;
+
+    let isSameOfficeDup = false;
+    let willUpgrade = false;
+    let willUpgradePriority = false;
+    let willUpgradeName = false;
+    let sameOfficeMatchName = null;
+    const otherOffices = [];
+
+    if (sameRow) {
+      isSameOfficeDup = true;
+      sameOfficeMatchName = sameRow.Address;
+      const existingPrio = Number(sameRow.priority ?? 0);
+      const existingIsOffice = Boolean(detectOfficeType(sameRow.Address));
+      willUpgradeName = !existingIsOffice && Boolean(officeType);
+      willUpgradePriority = effectivePrio > existingPrio;
+      willUpgrade = willUpgradeName || willUpgradePriority;
+    } else {
+      const seenOther = new Set();
+      const collect = (mapObj) => {
+        if (!mapObj) return;
+        mapObj.forEach((info, oLower) => {
+          if (oLower === offLower || seenOther.has(oLower)) return;
+          seenOther.add(oLower);
+          otherOffices.push(info);
+        });
+      };
+      collect(globalByExact.get(addrLower));
+      if (pKey) collect(globalByPhonetic.get(pKey));
+
+      if (otherOffices.length > 0) {
+        otherOffices.forEach((o) => {
+          const k = o.office.toLowerCase();
+          if (!crossOfficeMap.has(k)) {
+            crossOfficeMap.set(k, {
+              office: o.office,
+              pin: o.pin,
+              samples: [],
+            });
+          }
+          const grp = crossOfficeMap.get(k);
+          if (!grp.samples.includes(addr)) grp.samples.push(addr);
+        });
+      }
+    }
+
+    const analyzed = {
+      ...entry,
+      address: addr,
+      office,
+      officeType,
+      effectivePrio,
+      isSameOfficeDup,
+      willUpgrade,
+      willUpgradePriority,
+      willUpgradeName,
+      sameOfficeMatchName,
+      otherOffices,
+    };
+
+    items.push(analyzed);
+    if (isSameOfficeDup) {
+      sameOfficeDupItems.push(analyzed);
+      if (willUpgrade) upgradeItems.push(analyzed);
+      else pureDupItems.push(analyzed);
+    } else {
+      newItems.push(analyzed);
+      if (otherOffices.length > 0) crossOfficeItems.push(analyzed);
+    }
+  }
+
+  const crossOfficeGroups = Array.from(crossOfficeMap.values()).sort(
+    (a, b) => b.samples.length - a.samples.length
+  );
+
+  return {
+    items,
+    totalCount: items.length,
+    newItems,
+    sameOfficeDupItems,
+    upgradeItems,
+    pureDupItems,
+    boCount,
+    villageCount: items.length - boCount,
+    crossOfficeItems,
+    crossOfficeGroups,
+    byOfficeCount,
+  };
+}
+
+function buildCrossOfficeWarningHTML(analysis) {
+  if (!analysis || analysis.crossOfficeItems.length === 0) return "";
+
+  const totalMatches = analysis.crossOfficeItems.length;
+  const topGroups = analysis.crossOfficeGroups
+    .slice(0, 3)
+    .map((g) => {
+      const sampleStr = g.samples.slice(0, 3).map(escapeHTML).join(", ");
+      const extra = g.samples.length > 3 ? ` +${g.samples.length - 3}` : "";
+      return `<b>${escapeHTML(g.office)}</b>${
+        g.pin ? ` (${escapeHTML(g.pin)})` : ""
+      }: ${sampleStr}${extra}`;
+    })
+    .join("<br>");
+
+  const moreOffices =
+    analysis.crossOfficeGroups.length > 3
+      ? `<br><span style="opacity:0.85;">+${
+          analysis.crossOfficeGroups.length - 3
+        } more office(s)</span>`
+      : "";
+
+  return `
+    <div class="confirm-callout is-warning">
+      <strong>⚠️ Possible Wrong Office (${totalMatches} ${
+    totalMatches === 1 ? "match" : "matches"
+  } in other offices)</strong>
+      <div style="margin-top:4px;">${topGroups}${moreOffices}</div>
+    </div>`;
+}
+
+function buildUploadDestinationHTML(isDirectOnly = false) {
+  if (isDirectOnly || isCurrentUserAdmin) {
+    return `
+      <div class="confirm-callout is-success">
+        🛡️ <strong>Admin Direct:</strong> Publishes immediately to the live database for all staff.
+      </div>`;
+  }
+  const votes =
+    typeof getCommunityVoteThreshold === "function"
+      ? getCommunityVoteThreshold()
+      : 5;
+  return `
+    <div class="confirm-callout is-info">
+      🗳️ <strong>Community Review:</strong> Goes to <b>Approvals</b> (publishes after ${votes} colleague votes or an Admin approval).
+    </div>`;
+}
+
+function confirmBulkSameOfficeUpload({
+  office,
+  pin,
+  priority = 0,
+  addresses = [],
+  rawCount = null,
+  skippedSelfParentCount = 0,
+  batchDesc = "",
+  onConfirm,
+}) {
+  const isPriority = Number(priority) === 1;
+  const analysis = analyzeUploadEntries(
+    addresses.map((addr) => ({ address: addr, office, pin, priority }))
+  );
+
+  const currentOfficeCount =
+    analysis.byOfficeCount.get(String(office || "").toLowerCase()) || 0;
+  const inPasteDups =
+    typeof rawCount === "number"
+      ? Math.max(0, rawCount - addresses.length - skippedSelfParentCount)
+      : 0;
+
+  const typePillHtml = isPriority
+    ? `<span class="confirm-pill is-priority">⚡ Priority</span>`
+    : `<span class="confirm-pill is-regular">✓ Regular (Verified)</span>`;
+
+  const breakdownParts = [];
+  if (analysis.boCount > 0) {
+    breakdownParts.push(
+      `${analysis.boCount} ${
+        analysis.boCount === 1 ? "Office/BO" : "Offices/BOs"
+      }`
+    );
+  }
+  if (analysis.villageCount > 0) {
+    breakdownParts.push(
+      `${analysis.villageCount} ${
+        analysis.villageCount === 1 ? "village" : "villages"
+      }`
+    );
+  }
+
+  const dupCount = analysis.sameOfficeDupItems.length;
+  const newCount = analysis.newItems.length;
+  const upgradeCount = analysis.upgradeItems.length;
+  const defaultSkipDups = dupCount > 0 && newCount > 0 && upgradeCount === 0;
+
+  const autoCleanNotes = [];
+  if (inPasteDups > 0) {
+    autoCleanNotes.push(
+      `${inPasteDups} repeated ${
+        inPasteDups === 1 ? "entry" : "entries"
+      } in pasted list merged`
+    );
+  }
+  if (skippedSelfParentCount > 0) {
+    autoCleanNotes.push(
+      `${skippedSelfParentCount} parent HO/SO ${
+        skippedSelfParentCount === 1 ? "row" : "rows"
+      } skipped`
+    );
+  }
+
+  const dupStatusText =
+    dupCount === 0
+      ? `✅ All ${newCount} are new to this office`
+      : upgradeCount > 0
+      ? `${newCount} new • ${dupCount} already in office (${upgradeCount} will upgrade)`
+      : `${newCount} new • ${dupCount} already exist in office`;
+
+  const skipToggleHtml =
+    dupCount > 0
+      ? `
+      <div class="dm-toggle-row">
+        <div style="min-width:0;">
+          <strong style="display:block; font-size:12.5px; color:var(--text);">
+            Skip ${dupCount} already-existing ${
+          dupCount === 1 ? "address" : "addresses"
+        }
+          </strong>
+          <span style="display:block; font-size:11.5px; color:var(--text-light); margin-top:2px;">
+            ${
+              upgradeCount > 0
+                ? `Note: Turning this ON also skips upgrading ${upgradeCount} existing ${
+                    upgradeCount === 1 ? "entry" : "entries"
+                  }.`
+                : `Upload only the ${newCount} new ${
+                    newCount === 1 ? "address" : "addresses"
+                  }.`
+            }
+          </span>
+        </div>
+        <label class="dm-toggle-switch" title="Skip existing duplicates">
+          <input type="checkbox" id="confirm-skip-dups-toggle" ${
+            defaultSkipDups ? "checked" : ""
+          } />
+          <span class="dm-toggle-slider"></span>
+        </label>
+      </div>`
+      : "";
+
+  const PREVIEW_LIMIT = 50;
+  const previewChipsHtml = analysis.items
+    .slice(0, PREVIEW_LIMIT)
+    .map((it) => {
+      const cls = [
+        "confirm-chip",
+        it.isSameOfficeDup ? "is-dup" : "",
+        it.officeType ? "is-office" : "",
+        it.isSameOfficeDup && defaultSkipDups ? "is-skipped" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const icon = it.isSameOfficeDup
+        ? "⚠️ "
+        : it.officeType
+        ? "📮 "
+        : isPriority
+        ? "⚡ "
+        : "";
+      return `<span class="${cls}" data-confirm-dup="${
+        it.isSameOfficeDup ? "1" : "0"
+      }">${icon}${escapeHTML(it.address)}</span>`;
+    })
+    .join("");
+  const extraChipsHtml =
+    analysis.totalCount > PREVIEW_LIMIT
+      ? `<span class="confirm-chip">+${
+          analysis.totalCount - PREVIEW_LIMIT
+        } more</span>`
+      : "";
+
+  const batchNoteHtml = batchDesc
+    ? `<strong>📝 ${escapeHTML(batchDesc)}</strong>`
+    : `<strong style="color:var(--text-light); font-weight:600;">No batch note added</strong>`;
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">🏢 ${escapeHTML(office)}</div>
+      <div class="confirm-hero-meta">
+        <span>📍 PIN: ${escapeHTML(pin || "N/A")}</span>
+        <span>•</span>
+        <span>Currently ${currentOfficeCount} ${
+    currentOfficeCount === 1 ? "address" : "addresses"
+  }</span>
+      </div>
+    </div>
+
+    <div class="confirm-stat-grid">
+      <div class="confirm-stat-tile">
+        <span>Addresses</span>
+        <strong id="confirm-upload-count-val">${
+          defaultSkipDups ? newCount : analysis.totalCount
+        } ready</strong>
+        ${
+          breakdownParts.length
+            ? `<div style="font-size:11px; color:var(--text-light); margin-top:2px;">${breakdownParts.join(
+                " • "
+              )}</div>`
+            : ""
+        }
+      </div>
+      <div class="confirm-stat-tile">
+        <span>Upload Type</span>
+        <div style="margin-top:2px;">${typePillHtml}</div>
+      </div>
+      <div class="confirm-stat-tile is-full">
+        <span>Duplicate Check (Same Office)</span>
+        <strong style="font-size:12.5px;">${dupStatusText}</strong>
+      </div>
+      <div class="confirm-stat-tile is-full">
+        <span>Batch Description</span>
+        ${batchNoteHtml}
+      </div>
+    </div>
+
+    ${
+      autoCleanNotes.length > 0
+        ? `<div class="confirm-callout is-info">ℹ️ ${escapeHTML(
+            autoCleanNotes.join(" • ")
+          )}</div>`
+        : ""
+    }
+    ${buildCrossOfficeWarningHTML(analysis)}
+    ${skipToggleHtml}
+
+    <div class="confirm-chips-section">
+      <span class="confirm-chips-label">Addresses Preview</span>
+      <div class="confirm-chips-wrap">${previewChipsHtml}${extraChipsHtml}</div>
+    </div>
+
+    ${buildUploadDestinationHTML(false)}
+  `;
+
+  let skipDuplicates = defaultSkipDups;
+  const actionVerb = isCurrentUserAdmin ? "Add" : "Submit";
+  const formatSubmitLabel = (count) =>
+    count <= 0
+      ? "0 New Addresses"
+      : `${actionVerb} ${count} ${count === 1 ? "Address" : "Addresses"}${
+          isPriority ? " ⚡" : ""
+        }`;
+
+  const initialCount = skipDuplicates ? newCount : analysis.totalCount;
+
+  showCustomConfirm(
+    `Confirm ${isPriority ? "Priority " : ""}Upload`,
+    "Review the target office, type, and address stats before proceeding.",
+    formatSubmitLabel(initialCount),
+    () => {
+      const finalAddresses = skipDuplicates
+        ? analysis.newItems.map((it) => it.address)
+        : analysis.items.map((it) => it.address);
+      if (typeof onConfirm === "function") {
+        onConfirm(finalAddresses, { skipDuplicates, analysis });
+      }
+    },
+    {
+      tone: isPriority ? "priority" : "primary",
+      bodyHtml,
+      onReady: ({ bodyEl, submitBtn }) => {
+        const toggle = bodyEl?.querySelector("#confirm-skip-dups-toggle");
+        const countValEl = bodyEl?.querySelector("#confirm-upload-count-val");
+
+        const syncState = () => {
+          skipDuplicates = Boolean(toggle?.checked);
+          const activeCount = skipDuplicates ? newCount : analysis.totalCount;
+          if (countValEl) {
+            countValEl.textContent = `${activeCount} ready`;
+          }
+          if (submitBtn) {
+            submitBtn.disabled = activeCount <= 0;
+            submitBtn.textContent = formatSubmitLabel(activeCount);
+          }
+          bodyEl
+            ?.querySelectorAll('[data-confirm-dup="1"]')
+            .forEach((chip) =>
+              chip.classList.toggle("is-skipped", skipDuplicates)
+            );
+        };
+
+        if (toggle) {
+          toggle.addEventListener("change", syncState);
+        }
+        syncState();
+      },
+    }
+  );
 }

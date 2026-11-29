@@ -2221,21 +2221,72 @@ function clearQuickAddAddresses() {
 }
 
 async function submitQuickAddModal() {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+  const saveBtn = document.getElementById("quick-add-save-btn");
+  if (saveBtn?.classList.contains("is-loading")) return;
 
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to save changes.", true);
+    return;
+  }
+
+  const rawText =
+    document.getElementById("quick-add-addresses-input")?.value || "";
   const rawAddresses = parseQuickAddAddresses();
   if (rawAddresses.length === 0) {
     return showToast("⚠️ Please enter at least one address.");
   }
 
+  const officeRec =
+    typeof getDeliveryOfficeByName === "function"
+      ? getDeliveryOfficeByName(activeQuickAddOffice.office)
+      : null;
+  if (!officeRec) {
+    return showToast(
+      `⚠️ Unknown Delivery Office "${activeQuickAddOffice.office}". Please sync and try again.`,
+      "warning"
+    );
+  }
+
   const addresses = rawAddresses.filter(
-    (addr) => !isSelfParentOfficeRow(addr, activeQuickAddOffice.office)
+    (addr) => !isSelfParentOfficeRow(addr, officeRec.office_name)
   );
   if (addresses.length === 0) {
     return showToast(
       "ℹ️ Parent office staff is managed directly from the office header (👥 Staff)."
     );
   }
+
+  const batchDesc =
+    document.getElementById("quick-add-batch-description")?.value.trim() || "";
+  const selectedPriority = activeQuickAddPriority;
+
+  confirmBulkSameOfficeUpload({
+    office: officeRec.office_name,
+    pin: String(officeRec.pin ?? activeQuickAddOffice.pin ?? ""),
+    priority: selectedPriority,
+    addresses,
+    rawCount: countRawDelimitedEntries(rawText),
+    skippedSelfParentCount: rawAddresses.length - addresses.length,
+    batchDesc,
+    onConfirm: (finalAddresses) => {
+      if (!finalAddresses || finalAddresses.length === 0) return;
+      executeQuickAddSubmit({
+        officeRec,
+        addresses: finalAddresses,
+        priority: selectedPriority,
+        batchDesc,
+      });
+    },
+  });
+}
+
+async function executeQuickAddSubmit({
+  officeRec,
+  addresses,
+  priority,
+  batchDesc,
+}) {
+  if (!(await ensureOnline("Connect to internet to save changes."))) return;
 
   const {
     data: { session },
@@ -2257,28 +2308,16 @@ async function submitQuickAddModal() {
       <span>Saving...</span>
     `;
 
-  const batchDesc =
-    document.getElementById("quick-add-batch-description")?.value.trim() || "";
-  const prioText = activeQuickAddPriority === 1 ? "Priority " : "";
+  const prioText = priority === 1 ? "Priority " : "";
 
   try {
     const batch = await createUploadBatchRecord({
       uploadType: "quick_add",
       description: batchDesc,
-      targetOffice: activeQuickAddOffice.office,
+      targetOffice: officeRec.office_name,
       rowCount: addresses.length,
       userId: session.user.id,
     });
-
-    const officeRec =
-      typeof getDeliveryOfficeByName === "function"
-        ? getDeliveryOfficeByName(activeQuickAddOffice.office)
-        : null;
-    if (!officeRec) {
-      throw new Error(
-        `Unknown Delivery Office "${activeQuickAddOffice.office}". Please sync and try again.`
-      );
-    }
 
     const payloads = addresses.map((addr) => ({
       action_type: "ADD",
@@ -2287,7 +2326,7 @@ async function submitQuickAddModal() {
         office_id: officeRec.id,
         Office: officeRec.office_name,
         Pin: officeRec.pin,
-        priority: activeQuickAddPriority,
+        priority,
         upload_method: "quick_add",
         batch_id: batch.id,
         ...(batch.description ? { batch_description: batch.description } : {}),
@@ -2346,7 +2385,9 @@ async function submitQuickAddModal() {
   } catch (err) {
     saveBtn.classList.remove("is-loading", "is-success");
     saveBtn.disabled = false;
-    saveBtnContent.innerHTML = getQuickAddBtnDefaultHTML(addresses.length);
+    saveBtnContent.innerHTML = getQuickAddBtnDefaultHTML(
+      parseQuickAddAddresses().length
+    );
     alert("Error adding addresses: " + err.message);
   }
 }
@@ -3509,9 +3550,107 @@ function updateQuickPriorityUI() {
   }
 }
 
-// In saveQuickPriorityModal() — lock button BEFORE ensureOnline() and verify v_updated
-async function saveQuickPriorityModal() {
+function saveQuickPriorityModal() {
+  const saveBtn = document.getElementById("quick-priority-save-btn");
+  if (saveBtn?.classList.contains("is-loading")) return;
+
   const { promoteIds, demoteIds, totalChanges } = getQuickPriorityDelta();
+  if (totalChanges === 0) return;
+
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to save priority changes.", true);
+    return;
+  }
+
+  const byId = new Map(
+    activeQuickPriorityItems.map((item) => [String(item.id), item])
+  );
+  const promotedItems = promoteIds
+    .map((id) => byId.get(String(id)))
+    .filter(Boolean);
+  const demotedItems = demoteIds
+    .map((id) => byId.get(String(id)))
+    .filter(Boolean);
+
+  const buildChipsBlock = (label, items, prefix, extraCls = "") => {
+    if (items.length === 0) return "";
+    const MAX = 30;
+    const chips = items
+      .slice(0, MAX)
+      .map(
+        (it) =>
+          `<span class="confirm-chip ${extraCls}">${prefix}${escapeHTML(
+            it.Address
+          )}</span>`
+      )
+      .join("");
+    const extra =
+      items.length > MAX
+        ? `<span class="confirm-chip">+${items.length - MAX} more</span>`
+        : "";
+    return `
+      <div class="confirm-chips-section">
+        <span class="confirm-chips-label">${escapeHTML(label)}</span>
+        <div class="confirm-chips-wrap">${chips}${extra}</div>
+      </div>`;
+  };
+
+  const officeName = activeQuickPriorityOffice.office || "Selected Office";
+  const officePin = activeQuickPriorityOffice.pin || "N/A";
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">🏢 ${escapeHTML(officeName)}</div>
+      <div class="confirm-hero-meta">
+        <span>📍 PIN: ${escapeHTML(officePin)}</span>
+        <span>•</span>
+        <span>${totalChanges} ${
+    totalChanges === 1 ? "change" : "changes"
+  }</span>
+      </div>
+    </div>
+
+    <div class="confirm-stat-grid">
+      <div class="confirm-stat-tile">
+        <span>Added to Priority</span>
+        <strong style="color:#d97706;">+${promoteIds.length}</strong>
+      </div>
+      <div class="confirm-stat-tile">
+        <span>Removed from Priority</span>
+        <strong>-${demoteIds.length}</strong>
+      </div>
+    </div>
+
+    ${buildChipsBlock(
+      `Marking as ⚡ Priority (+${promotedItems.length})`,
+      promotedItems,
+      "⚡ ",
+      "is-dup"
+    )}
+    ${buildChipsBlock(
+      `Removing from Priority (-${demotedItems.length})`,
+      demotedItems,
+      "• "
+    )}
+
+    <div class="confirm-callout is-info">
+      🌐 <strong>Shared Update:</strong> Priority ranking updates immediately for all DakMitra staff.
+    </div>
+  `;
+
+  showCustomConfirm(
+    "Confirm Priority Changes",
+    "Review the priority updates before saving.",
+    `Save ${totalChanges} ${totalChanges === 1 ? "Change" : "Changes"}`,
+    () => {
+      executeQuickPrioritySave({ promoteIds, demoteIds });
+    },
+    { tone: "priority", bodyHtml }
+  );
+}
+
+async function executeQuickPrioritySave({ promoteIds, demoteIds }) {
+  const totalChanges = promoteIds.length + demoteIds.length;
   if (totalChanges === 0) return;
 
   const saveBtn = document.getElementById("quick-priority-save-btn");
@@ -3798,9 +3937,89 @@ function updateQuickVerifyUI(visibleItemsOverride = null) {
   }
 }
 
-async function saveQuickVerifyModal() {
+function saveQuickVerifyModal() {
+  const saveBtn = document.getElementById("quick-verify-save-btn");
+  if (saveBtn?.classList.contains("is-loading")) return;
+
   const idsToVerify = Array.from(activeQuickVerifySelectedIds);
   if (idsToVerify.length === 0) return;
+
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to verify addresses.", true);
+    return;
+  }
+
+  const byId = new Map(
+    activeQuickVerifyItems.map((item) => [String(item.id), item])
+  );
+  const selectedItems = idsToVerify
+    .map((id) => byId.get(String(id)))
+    .filter(Boolean);
+  const remainingUnverified = Math.max(
+    0,
+    activeQuickVerifyItems.length - idsToVerify.length
+  );
+
+  const MAX = 40;
+  const chipsHtml = selectedItems
+    .slice(0, MAX)
+    .map(
+      (it) => `<span class="confirm-chip">✓ ${escapeHTML(it.Address)}</span>`
+    )
+    .join("");
+  const extraHtml =
+    selectedItems.length > MAX
+      ? `<span class="confirm-chip">+${selectedItems.length - MAX} more</span>`
+      : "";
+
+  const officeName = activeQuickVerifyOffice.office || "Selected Office";
+  const officePin = activeQuickVerifyOffice.pin || "N/A";
+  const count = idsToVerify.length;
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">🏢 ${escapeHTML(officeName)}</div>
+      <div class="confirm-hero-meta">
+        <span>📍 PIN: ${escapeHTML(officePin)}</span>
+      </div>
+    </div>
+
+    <div class="confirm-stat-grid">
+      <div class="confirm-stat-tile">
+        <span>Marking Verified</span>
+        <strong style="color:var(--success-text);">${count} ${
+    count === 1 ? "address" : "addresses"
+  }</strong>
+      </div>
+      <div class="confirm-stat-tile">
+        <span>Left Unverified</span>
+        <strong>${remainingUnverified}</strong>
+      </div>
+    </div>
+
+    <div class="confirm-chips-section">
+      <span class="confirm-chips-label">Addresses to Verify</span>
+      <div class="confirm-chips-wrap">${chipsHtml}${extraHtml}</div>
+    </div>
+
+    <div class="confirm-callout is-success">
+      ✅ Publishes immediately for all staff and unlocks these addresses in Learn &amp; Quiz.
+    </div>
+  `;
+
+  showCustomConfirm(
+    "Confirm Bulk Verification",
+    "Verify that these addresses belong to this Delivery Office.",
+    `Verify ${count} ${count === 1 ? "Address" : "Addresses"}`,
+    () => {
+      executeQuickVerifySave(idsToVerify);
+    },
+    { tone: "verify", bodyHtml }
+  );
+}
+
+async function executeQuickVerifySave(idsToVerify) {
+  if (!idsToVerify || idsToVerify.length === 0) return;
 
   const saveBtn = document.getElementById("quick-verify-save-btn");
   const saveBtnContent = document.getElementById(
