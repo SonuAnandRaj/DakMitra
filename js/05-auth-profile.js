@@ -437,6 +437,7 @@ function clearSessionCachesAndState() {
   localStorage.removeItem("dakmitra_learning_leaderboard_cache");
   localStorage.removeItem("dakmitra_approvals_cache_pending");
   localStorage.removeItem("dakmitra_approvals_cache_resolved");
+  localStorage.removeItem("dakmitra_last_seen_ping_ts");
 
   if (typeof invalidateApprovalsCache === "function") {
     invalidateApprovalsCache();
@@ -622,6 +623,41 @@ async function signInWithDevice() {
   }
 }
 
+// --- SILENT LAST-SEEN ACTIVITY PING (15-MIN THROTTLE) ---
+const LAST_SEEN_PING_KEY = "dakmitra_last_seen_ping_ts";
+const LAST_SEEN_THROTTLE_MS = 15 * 60 * 1000;
+let lastSeenPingInFlight = false;
+
+async function pingUserLastSeen(force = false) {
+  try {
+    if (lastSeenPingInFlight || !navigator.onLine) return;
+    if (typeof supabaseClient === "undefined" || !supabaseClient) return;
+    if (!currentUserId) return;
+
+    const now = Date.now();
+    if (!force) {
+      const lastTs = Number(localStorage.getItem(LAST_SEEN_PING_KEY) || 0);
+      if (lastTs && now - lastTs < LAST_SEEN_THROTTLE_MS) return;
+    }
+
+    lastSeenPingInFlight = true;
+    const { error } = await supabaseClient.rpc("touch_last_seen");
+    if (!error) {
+      localStorage.setItem(LAST_SEEN_PING_KEY, String(Date.now()));
+    }
+  } catch (_) {
+    // Silent fail — never interrupt user experience
+  } finally {
+    lastSeenPingInFlight = false;
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    pingUserLastSeen(false);
+  }
+});
+
 // --- PROFILE RENDER & EDIT ---
 function renderUserProfileUI(profileData, userEmail) {
   const name = profileData?.name || userEmail.split("@")[0] || "User";
@@ -668,6 +704,8 @@ function renderUserProfileUI(profileData, userEmail) {
     sidebarAvatar.textContent = initial;
     pageAvatar.textContent = initial;
   }
+
+  pingUserLastSeen(false);
 }
 
 async function saveProfileDetails() {
@@ -951,7 +989,6 @@ function computeCropBounds() {
   const baseW = swapped ? cropState.natH : cropState.natW;
   const baseH = swapped ? cropState.natW : cropState.natH;
 
-  cropState.minScale = Math.max(cropSize / baseW, cropSize / baseH);
   const coverSize = cropSize + 2;
   cropState.minScale = Math.max(coverSize / baseW, coverSize / baseH);
   cropState.maxScale = cropState.minScale * 4.5;

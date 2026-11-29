@@ -5985,6 +5985,14 @@
                 </div>
                 <button
                   type="button"
+                  id="sa-bulk-mode-btn"
+                  class="dm-btn dm-btn-secondary dm-btn-sm sa-select-mode-btn"
+                  onclick="toggleSuperadminBulkMode()"
+                >
+                  ☑️ Select
+                </button>
+                <button
+                  type="button"
                   class="dm-btn dm-btn-secondary dm-btn-sm"
                   onclick="loadSuperadminUsers(true)"
                   title="Refresh Users"
@@ -6002,6 +6010,15 @@
                 >
                   <span>All</span>
                   <span class="dir-chip-count" id="sa-ucount-all">0</span>
+                </button>
+                <button
+                  type="button"
+                  class="dir-filter-chip is-regular"
+                  data-sa-ufilter="logged_in"
+                  onclick="setSuperadminUserFilter('logged_in')"
+                >
+                  <span>🟢 Logged In</span>
+                  <span class="dir-chip-count" id="sa-ucount-loggedin">0</span>
                 </button>
                 <button
                   type="button"
@@ -6031,8 +6048,85 @@
                   <span class="dir-chip-count" id="sa-ucount-blocked">0</span>
                 </button>
               </div>
-
+              <div id="sa-bulk-select-bar" class="sa-bulk-select-bar hidden">
+                <span id="sa-bulk-count-label" class="sa-bulk-count-label"
+                  >0 selected</span
+                >
+                <div class="sa-bulk-select-actions">
+                  <button
+                    type="button"
+                    class="sa-bulk-link-btn"
+                    onclick="selectAllFilteredSuperadminUsers()"
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    class="sa-bulk-link-btn"
+                    onclick="clearSuperadminBulkSelection()"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
               <div id="sa-users-list"></div>
+              <div
+                id="sa-bulk-action-bar"
+                class="sa-bulk-action-bar hidden"
+                role="region"
+                aria-label="Bulk user actions"
+              >
+                <div class="sa-bulk-bar-head">
+                  <span id="sa-bulk-bar-count" class="sa-bulk-bar-count"
+                    >0 selected</span
+                  >
+                  <button
+                    type="button"
+                    class="sa-bulk-bar-close"
+                    onclick="toggleSuperadminBulkMode(false)"
+                    aria-label="Exit select mode"
+                  >
+                    Done
+                  </button>
+                </div>
+                <div class="sa-bulk-bar-btns">
+                  <button
+                    type="button"
+                    class="dm-btn dm-btn-secondary dm-btn-sm"
+                    onclick="saRunBulkAction('RESET_DEVICE')"
+                  >
+                    📱 Reset Device
+                  </button>
+                  <button
+                    type="button"
+                    class="dm-btn dm-btn-primary dm-btn-sm"
+                    onclick="saRunBulkAction('APPROVE')"
+                  >
+                    ✅ Approve
+                  </button>
+                  <button
+                    type="button"
+                    class="dm-btn dm-btn-secondary dm-btn-sm"
+                    onclick="saRunBulkAction('HIDE_DIRECTORY')"
+                  >
+                    🙈 Hide
+                  </button>
+                  <button
+                    type="button"
+                    class="dm-btn dm-btn-secondary dm-btn-sm"
+                    onclick="saRunBulkAction('SHOW_DIRECTORY')"
+                  >
+                    👁️ Show
+                  </button>
+                  <button
+                    type="button"
+                    class="dm-btn dm-btn-danger-soft dm-btn-sm"
+                    onclick="saRunBulkAction('SUSPEND')"
+                  >
+                    🚫 Suspend
+                  </button>
+                </div>
+              </div>
             </div>
 
             <!-- TAB 3: VISUAL DATABASE EXPLORER -->

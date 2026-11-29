@@ -6,6 +6,9 @@ const saState = {
   users: [],
   userFilter: "all",
   expandedUserId: null,
+  bulkMode: false,
+  selectedUserIds: new Set(),
+  lastFilteredUserIds: [],
   alerts: [],
   alertFilter: "open",
   openAlertsCount: 0,
@@ -31,7 +34,11 @@ function resetSuperadminState() {
   saState.users = [];
   saState.userFilter = "all";
   saState.expandedUserId = null;
+  saState.bulkMode = false;
+  saState.selectedUserIds.clear();
+  saState.lastFilteredUserIds = [];
   saState.alerts = [];
+  syncSuperadminBulkUI();
   saState.alertFilter = "open";
   saState.openAlertsCount = 0;
   saState.alertNotifiedAttempts.clear();
@@ -63,6 +70,7 @@ function renderSuperadminView() {
 
 function switchSuperadminTab(tab) {
   saState.activeTab = tab;
+  if (tab !== "users" && saState.bulkMode) toggleSuperadminBulkMode(false);
   ["controls", "users", "alerts", "database", "audit"].forEach((t) => {
     document
       .getElementById(`sa-tab-${t}`)
@@ -349,7 +357,31 @@ const SA_ICON_PHONE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const SA_ICON_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
 const SA_ICON_MAIL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>`;
 const SA_ICON_LOCK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`;
+const SA_ICON_UNLOCK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>`;
 const SA_ICON_EYE_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
+const SA_ICON_CLOCK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`;
+
+function formatSaRelativeTime(isoStr) {
+  if (!isoStr) return "Never";
+  const ts = new Date(isoStr).getTime();
+  if (!Number.isFinite(ts)) return "Never";
+
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay === 1) return "Yesterday";
+  if (diffDay < 7) return `${diffDay}d ago`;
+
+  return new Date(ts).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: diffDay > 300 ? "numeric" : undefined,
+  });
+}
 
 const SA_STATUS_LABELS = {
   APPROVED: "Approved",
@@ -378,7 +410,8 @@ function toggleSuperadminUserCard(userId) {
 }
 
 async function saToggleDirectoryVisibility(userId, hide, userName) {
-  if (!ensureOnline()) return;
+  if (!(await ensureOnline("Connect to internet to update visibility.")))
+    return;
 
   try {
     const { error } = await supabaseClient.rpc(
@@ -396,11 +429,171 @@ async function saToggleDirectoryVisibility(userId, hide, userName) {
         : `👁️ ${userName} is now visible in Employees tab.`,
       "success"
     );
-    await loadSuperadminUsers();
+    await loadSuperadminUsers(true);
   } catch (err) {
     console.error("Directory visibility toggle error:", err);
     showToast(`❌ ${err?.message || "Failed to update visibility."}`, "error");
   }
+}
+
+function syncSuperadminBulkUI() {
+  const modeBtn = document.getElementById("sa-bulk-mode-btn");
+  const selectBar = document.getElementById("sa-bulk-select-bar");
+  const countLabel = document.getElementById("sa-bulk-count-label");
+  const actionBar = document.getElementById("sa-bulk-action-bar");
+  const barCount = document.getElementById("sa-bulk-bar-count");
+  const listEl = document.getElementById("sa-users-list");
+
+  const isOn = Boolean(saState.bulkMode);
+  const count = saState.selectedUserIds.size;
+
+  if (modeBtn) {
+    modeBtn.classList.toggle("is-active", isOn);
+    modeBtn.textContent = isOn ? "✕ Cancel" : "☑️ Select";
+  }
+  selectBar?.classList.toggle("hidden", !isOn);
+  if (countLabel) countLabel.textContent = `${count} selected`;
+
+  const showFloatingBar = isOn && count > 0;
+  actionBar?.classList.toggle("hidden", !showFloatingBar);
+  if (barCount) barCount.textContent = `${count} selected`;
+  listEl?.classList.toggle("is-bulk-active", showFloatingBar);
+}
+
+function toggleSuperadminBulkMode(forceState = null) {
+  const next = typeof forceState === "boolean" ? forceState : !saState.bulkMode;
+  saState.bulkMode = next;
+  if (next) {
+    saState.expandedUserId = null;
+  } else {
+    saState.selectedUserIds.clear();
+  }
+  renderSuperadminUsersList();
+  if (navigator.vibrate) navigator.vibrate(14);
+}
+
+function toggleSuperadminUserSelection(userId) {
+  const uid = String(userId || "");
+  if (!uid || !saState.bulkMode) return;
+
+  if (saState.selectedUserIds.has(uid)) {
+    saState.selectedUserIds.delete(uid);
+  } else {
+    saState.selectedUserIds.add(uid);
+  }
+
+  const card = document.querySelector(
+    `#sa-users-list .sa-user-item[data-sa-uid="${CSS.escape(uid)}"]`
+  );
+  if (card) {
+    card.classList.toggle("is-selected", saState.selectedUserIds.has(uid));
+  }
+  syncSuperadminBulkUI();
+  if (navigator.vibrate) navigator.vibrate(12);
+}
+
+function selectAllFilteredSuperadminUsers() {
+  if (!saState.bulkMode) return;
+  saState.lastFilteredUserIds.forEach((id) => saState.selectedUserIds.add(id));
+  document
+    .querySelectorAll("#sa-users-list .sa-user-item[data-sa-uid]")
+    .forEach((card) => {
+      const uid = card.getAttribute("data-sa-uid");
+      if (uid && saState.selectedUserIds.has(uid)) {
+        card.classList.add("is-selected");
+      }
+    });
+  syncSuperadminBulkUI();
+}
+
+function clearSuperadminBulkSelection() {
+  saState.selectedUserIds.clear();
+  document
+    .querySelectorAll("#sa-users-list .sa-user-item.is-selected")
+    .forEach((card) => card.classList.remove("is-selected"));
+  syncSuperadminBulkUI();
+}
+
+async function saRunBulkAction(action) {
+  if (!(await ensureOnline("Connect to internet to run bulk actions."))) return;
+  const ids = Array.from(saState.selectedUserIds);
+  if (ids.length === 0) return;
+
+  const actionMeta = {
+    RESET_DEVICE: {
+      title: "Reset Device Lock?",
+      msg: `Reset device lock for ${ids.length} selected user(s)? Test accounts with NO_LOCK will remain unlocked.`,
+      btn: "Reset Devices",
+      done: "device lock(s) reset",
+    },
+    APPROVE: {
+      title: "Approve Selected Users?",
+      msg: `Approve ${ids.length} selected user(s)? Already approved users will be skipped.`,
+      btn: "Approve All",
+      done: "user(s) approved",
+    },
+    HIDE_DIRECTORY: {
+      title: "Hide in Employees Tab?",
+      msg: `Hide ${ids.length} selected user(s) from the Employees directory?`,
+      btn: "Hide Selected",
+      done: "user(s) hidden from Employees",
+    },
+    SHOW_DIRECTORY: {
+      title: "Show in Employees Tab?",
+      msg: `Make ${ids.length} selected user(s) visible in the Employees directory?`,
+      btn: "Show Selected",
+      done: "user(s) shown in Employees",
+    },
+    SUSPEND: {
+      title: "Suspend Selected Users?",
+      msg: `Suspend ${ids.length} selected user(s)? They will be blocked from using DakMitra.`,
+      btn: "Suspend All",
+      done: "user(s) suspended",
+    },
+  };
+
+  const meta = actionMeta[action];
+  if (!meta) return;
+
+  const executeBulk = async (note = null) => {
+    try {
+      const { data: affectedCount, error } = await supabaseClient.rpc(
+        "superadmin_bulk_user_action",
+        {
+          p_user_ids: ids,
+          p_action: action,
+          p_note: note,
+        }
+      );
+      if (error) throw error;
+
+      const count = Number(affectedCount || 0);
+      showToast(
+        count > 0
+          ? `✅ ${count} ${meta.done}.`
+          : "ℹ️ No selected users needed changes.",
+        count > 0 ? "success" : "info"
+      );
+      toggleSuperadminBulkMode(false);
+      await loadSuperadminUsers(true);
+    } catch (err) {
+      console.error("Bulk user action error:", err);
+      showToast(`❌ ${err?.message || "Bulk action failed."}`, "error");
+    }
+  };
+
+  if (action === "SUSPEND") {
+    const note = prompt(
+      `Suspend ${ids.length} selected user(s)?\nOptional reason note (leave blank for none):`
+    );
+    if (note === null) return;
+    await executeBulk(note.trim() || null);
+    return;
+  }
+
+  showCustomConfirm(meta.title, meta.msg, meta.btn, () => {
+    executeBulk(null);
+  });
 }
 
 function renderSuperadminUsersList() {
@@ -420,11 +613,13 @@ function renderSuperadminUsersList() {
   });
 
   // Update live filter chip counters
+  let loggedInCount = 0;
   let pendingCount = 0;
   let adminCount = 0;
   let blockedCount = 0;
   for (let i = 0; i < textMatched.length; i++) {
     const u = textMatched[i];
+    if (u.is_logged_in) loggedInCount++;
     if (u.approval_status === "PENDING") pendingCount++;
     if (u.is_admin || u.is_superadmin) adminCount++;
     if (u.approval_status === "REJECTED" || u.approval_status === "SUSPENDED") {
@@ -437,11 +632,15 @@ function renderSuperadminUsersList() {
     if (el) el.textContent = String(val);
   };
   setTxt("sa-ucount-all", textMatched.length);
+  setTxt("sa-ucount-loggedin", loggedInCount);
   setTxt("sa-ucount-pending", pendingCount);
   setTxt("sa-ucount-admins", adminCount);
   setTxt("sa-ucount-blocked", blockedCount);
 
   const filtered = textMatched.filter((u) => {
+    if (saState.userFilter === "logged_in" && !u.is_logged_in) {
+      return false;
+    }
     if (saState.userFilter === "pending" && u.approval_status !== "PENDING") {
       return false;
     }
@@ -457,8 +656,13 @@ function renderSuperadminUsersList() {
     return true;
   });
 
+  saState.lastFilteredUserIds = filtered
+    .filter((u) => !u.is_superadmin)
+    .map((u) => String(u.id));
+
   if (filtered.length === 0) {
     listEl.innerHTML = `<div class="list-empty">No matching users found.</div>`;
+    syncSuperadminBulkUI();
     return;
   }
 
@@ -471,10 +675,11 @@ function renderSuperadminUsersList() {
       const initial =
         (u.name || u.email || "U").trim().charAt(0).toUpperCase() || "U";
       const status = String(u.approval_status || "APPROVED").toUpperCase();
+      const isApproved = status === "APPROVED";
       const isPending = status === "PENDING";
       const isBlocked = status === "REJECTED" || status === "SUSPENDED";
       const hasActions = !u.is_superadmin;
-      const isExpanded = hasActions && saState.expandedUserId === uidRaw;
+      const isExpanded = saState.expandedUserId === uidRaw;
 
       const cardToneCls = isPending
         ? "is-pending"
@@ -495,6 +700,14 @@ function renderSuperadminUsersList() {
         ? getAdminBadgeHTML()
         : "";
 
+      // Collapsed activity line (prefer last_seen_at, fallback to last_sign_in_at)
+      let activityText = "Never signed in";
+      if (u.last_seen_at) {
+        activityText = `Active ${formatSaRelativeTime(u.last_seen_at)}`;
+      } else if (u.last_sign_in_at) {
+        activityText = `Signed in ${formatSaRelativeTime(u.last_sign_in_at)}`;
+      }
+
       const infoItems = [
         `<span class="sa-user-info-item">${SA_ICON_ID}<span>${escapeHTML(
           u.employee_id || "No ID"
@@ -508,15 +721,29 @@ function renderSuperadminUsersList() {
         );
       }
 
+      const isNoLock = u.device_id === "NO_LOCK";
+      const isDeviceLocked = Boolean(u.device_id && !isNoLock);
+      const isUnlockedRegular =
+        !u.is_superadmin && !isNoLock && !isDeviceLocked;
+
+      // Collapsed card: session status + exceptions only
       const statePills = [
-        u.email_confirmed_at
-          ? `<span class="sa-meta-tag is-verified">${SA_ICON_CHECK}<span>Email</span></span>`
-          : `<span class="sa-meta-tag is-unverified">${SA_ICON_MAIL}<span>Unverified</span></span>`,
+        u.is_logged_in
+          ? `<span class="sa-meta-tag is-logged-in"><span>Logged In</span></span>`
+          : `<span class="sa-meta-tag is-logged-out"><span>Logged Out</span></span>`,
       ];
-      const isDeviceLocked = Boolean(u.device_id && u.device_id !== "NO_LOCK");
-      if (isDeviceLocked) {
+      if (!u.email_confirmed_at) {
         statePills.push(
-          `<span class="sa-meta-tag is-locked">${SA_ICON_LOCK}<span>Locked</span></span>`
+          `<span class="sa-meta-tag is-unverified">${SA_ICON_MAIL}<span>Unverified</span></span>`
+        );
+      }
+      if (isUnlockedRegular) {
+        statePills.push(
+          `<span class="sa-meta-tag is-unverified">${SA_ICON_UNLOCK}<span>Unlocked</span></span>`
+        );
+      } else if (isNoLock) {
+        statePills.push(
+          `<span class="sa-meta-tag is-hidden">${SA_ICON_UNLOCK}<span>No Lock</span></span>`
         );
       }
       if (u.hide_in_directory) {
@@ -525,11 +752,21 @@ function renderSuperadminUsersList() {
         );
       }
 
-      const subParts = [u.designation || "Employee"];
-      if (u.email) subParts.push(u.email);
+      // Expanded drawer: full Security pills side-by-side
+      const drawerEmailPill = u.email_confirmed_at
+        ? `<span class="sa-meta-tag is-verified">${SA_ICON_CHECK}<span>Email</span></span>`
+        : `<span class="sa-meta-tag is-unverified">${SA_ICON_MAIL}<span>Unverified</span></span>`;
+
+      const drawerDevicePill = isNoLock
+        ? `<span class="sa-meta-tag is-hidden">${SA_ICON_UNLOCK}<span>Bypassed (NO_LOCK)</span></span>`
+        : u.is_superadmin
+        ? `<span class="sa-meta-tag is-hidden">${SA_ICON_UNLOCK}<span>Bypassed</span></span>`
+        : isDeviceLocked
+        ? `<span class="sa-meta-tag is-locked">${SA_ICON_LOCK}<span>Locked</span></span>`
+        : `<span class="sa-meta-tag is-unverified">${SA_ICON_UNLOCK}<span>Unlocked</span></span>`;
 
       let pendingBarHtml = "";
-      let drawerHtml = "";
+      let actionGroupsHtml = "";
 
       if (hasActions) {
         if (isPending) {
@@ -566,7 +803,7 @@ function renderSuperadminUsersList() {
         }
 
         const dangerBtns = [];
-        if (status === "APPROVED") {
+        if (isApproved) {
           dangerBtns.push(
             `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="saPromptUserStatus('${uid}', 'SUSPENDED', '${uname}')">🚫 Suspend</button>`
           );
@@ -575,8 +812,7 @@ function renderSuperadminUsersList() {
           `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="saDeleteUserAccount('${uid}', '${uname}')">🗑️ Delete</button>`
         );
 
-        drawerHtml = `
-          <div class="sa-user-drawer">
+        actionGroupsHtml = `
             <div class="sa-action-group">
               <span class="sa-action-group-label">Role &amp; Security</span>
               <div class="sa-action-grid">${manageBtns.join("")}</div>
@@ -584,60 +820,128 @@ function renderSuperadminUsersList() {
             <div class="sa-action-group is-danger">
               <span class="sa-action-group-label">Danger Zone</span>
               <div class="sa-action-grid">${dangerBtns.join("")}</div>
-            </div>
-          </div>`;
+            </div>`;
       }
 
-      const headAttrs = hasActions
-        ? `class="sa-user-head is-clickable" role="button" tabindex="0" aria-expanded="${
-            isExpanded ? "true" : "false"
-          }" onclick="toggleSuperadminUserCard('${uid}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSuperadminUserCard('${uid}');}"`
-        : `class="sa-user-head"`;
-
-      return `
-        <div class="sa-user-card sa-user-item ${cardToneCls} ${
-        isExpanded ? "is-expanded" : ""
-      }" data-sa-uid="${escapeHTML(uidRaw)}">
-          <div ${headAttrs}>
-            <div class="sa-user-avatar" aria-hidden="true">${escapeHTML(
-              initial
-            )}</div>
-            <div class="sa-user-main">
-              <div class="sa-user-top-row">
-                <div class="sa-user-identity">
-                  <span class="sa-user-name">${escapeHTML(displayName)}</span>
-                  ${roleBadge}
-                </div>
-                <div class="sa-user-head-right">
-                  <span class="sa-status-pill ${statusPillCls}">${escapeHTML(
+      const drawerHtml = `
+          <div class="sa-user-drawer">
+            <div class="sa-drawer-details">
+              <div class="sa-drawer-detail-row">
+                <span class="sa-drawer-detail-label">Account Status</span>
+                <span class="sa-status-pill ${statusPillCls}">${escapeHTML(
         statusLabel
       )}</span>
+              </div>
+              <div class="sa-drawer-detail-row">
+                <span class="sa-drawer-detail-label">Security</span>
+                <div class="sa-user-state-pills" style="justify-content: flex-end;">
+                  ${drawerEmailPill}
+                  ${drawerDevicePill}
+                </div>
+              </div>
+              <div class="sa-drawer-detail-row">
+                <span class="sa-drawer-detail-label">Designation</span>
+                <span class="sa-drawer-detail-val">${escapeHTML(
+                  u.designation || "Employee"
+                )}</span>
+              </div>
+              <div class="sa-drawer-detail-row">
+                <span class="sa-drawer-detail-label">Email</span>
+                <span class="sa-drawer-detail-val">${escapeHTML(
+                  u.email || "Not Set"
+                )}</span>
+              </div>
+              <div class="sa-drawer-detail-row">
+                <span class="sa-drawer-detail-label">Last Sign-In</span>
+                <span class="sa-drawer-detail-val">${escapeHTML(
+                  formatSaRelativeTime(u.last_sign_in_at)
+                )}</span>
+              </div>
+            </div>
+            ${actionGroupsHtml}
+          </div>`;
+
+      const inBulk = Boolean(saState.bulkMode);
+      const canSelect = inBulk && !u.is_superadmin;
+      const isSelected = canSelect && saState.selectedUserIds.has(uidRaw);
+
+      const cardClasses = [
+        "sa-user-card",
+        "sa-user-item",
+        cardToneCls,
+        !inBulk && isExpanded ? "is-expanded" : "",
+        isSelected ? "is-selected" : "",
+        inBulk && u.is_superadmin ? "is-bulk-disabled" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const headAttrs = inBulk
+        ? canSelect
+          ? `class="sa-user-head is-clickable" role="checkbox" tabindex="0" aria-checked="${
+              isSelected ? "true" : "false"
+            }" onclick="toggleSuperadminUserSelection('${uid}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSuperadminUserSelection('${uid}');}"`
+          : `class="sa-user-head"`
+        : `class="sa-user-head is-clickable" role="button" tabindex="0" aria-expanded="${
+            isExpanded ? "true" : "false"
+          }" onclick="toggleSuperadminUserCard('${uid}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSuperadminUserCard('${uid}');}"`;
+
+      const rightControlHtml = inBulk
+        ? canSelect
+          ? `<span class="sa-bulk-check" aria-hidden="true">${SA_ICON_CHECK}</span>`
+          : ""
+        : `<span class="sa-user-chevron" aria-hidden="true">▾</span>`;
+
+      return `
+            <div class="${cardClasses}" data-sa-uid="${escapeHTML(uidRaw)}">
+              <div ${headAttrs}>
+                <div class="sa-user-avatar" aria-hidden="true">${escapeHTML(
+                  initial
+                )}</div>
+                <div class="sa-user-main">
+                  <div class="sa-user-top-row">
+                    <div class="sa-user-identity">
+                      <span class="sa-user-name">${escapeHTML(
+                        displayName
+                      )}</span>
+                      ${roleBadge}
+                    </div>
+                    <div class="sa-user-head-right">
+                      ${
+                        !isApproved
+                          ? `<span class="sa-status-pill ${statusPillCls}">${escapeHTML(
+                              statusLabel
+                            )}</span>`
+                          : ""
+                      }
+                      ${rightControlHtml}
+                    </div>
+                  </div>
+                  <div class="sa-user-activity">${SA_ICON_CLOCK}<span>${escapeHTML(
+        activityText
+      )}</span></div>
+                  <div class="sa-user-meta-row">
+                    <div class="sa-user-info-items">${infoItems.join("")}</div>
+                    <div class="sa-user-state-pills">${statePills.join(
+                      ""
+                    )}</div>
+                  </div>
                   ${
-                    hasActions
-                      ? `<span class="sa-user-chevron" aria-hidden="true">▾</span>`
+                    u.status_note
+                      ? `<div class="sa-user-note">Note: ${escapeHTML(
+                          u.status_note
+                        )}</div>`
                       : ""
                   }
                 </div>
               </div>
-              <div class="sa-user-sub">${escapeHTML(subParts.join(" • "))}</div>
-              <div class="sa-user-meta-row">
-                <div class="sa-user-info-items">${infoItems.join("")}</div>
-                <div class="sa-user-state-pills">${statePills.join("")}</div>
-              </div>
-              ${
-                u.status_note
-                  ? `<div class="sa-user-note">Note: ${escapeHTML(
-                      u.status_note
-                    )}</div>`
-                  : ""
-              }
-            </div>
-          </div>
-          ${pendingBarHtml}
-          ${drawerHtml}
-        </div>`;
+              ${inBulk ? "" : pendingBarHtml}
+              ${inBulk ? "" : drawerHtml}
+            </div>`;
     })
     .join("");
+
+  syncSuperadminBulkUI();
 }
 
 async function invokeSuperadminAuthOp(payload) {
