@@ -4716,6 +4716,8 @@ function updateDirectoryDuplicatesBadge() {
   refreshDuplicatesModalIfOpen();
 }
 
+let dupOfficePanelOpen = false;
+
 function getDuplicatesOfficeCountsMap() {
   const officeCounts = new Map();
   dupModalState.allGroups.forEach((g) => {
@@ -4730,9 +4732,55 @@ function getDuplicatesOfficeCountsMap() {
   return officeCounts;
 }
 
+function renderDuplicatesOfficeList() {
+  const listEl = document.getElementById("dup-office-list");
+  if (!listEl) return;
+
+  const q = (document.getElementById("dup-office-filter")?.value || "")
+    .trim()
+    .toLowerCase();
+  const officeCounts = getDuplicatesOfficeCountsMap();
+  const activeLower = dupModalState.officeFilter.toLowerCase();
+
+  const matched = Array.from(officeCounts.entries())
+    .filter(([off]) => !q || off.toLowerCase().includes(q))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+
+  if (matched.length === 0) {
+    listEl.innerHTML = `<div style="text-align: center; padding: 12px 8px; font-size: 12.5px; color: var(--text-light);">No matching offices found.</div>`;
+    return;
+  }
+
+  const allBtnHtml = !q
+    ? `<button
+         type="button"
+         class="dup-office-option ${!activeLower ? "is-selected" : ""}"
+         onclick="selectDuplicatesOffice('')"
+       >
+         <span class="dup-office-option-name">🌐 All Offices</span>
+         <span class="dup-office-option-count">${officeCounts.size}</span>
+       </button>`
+    : "";
+
+  const itemsHtml = matched
+    .map(([off, cnt]) => {
+      const isSel = off.toLowerCase() === activeLower;
+      return `
+        <button
+          type="button"
+          class="dup-office-option ${isSel ? "is-selected" : ""}"
+          onclick="selectDuplicatesOffice('${escapeForOnclick(off)}')"
+        >
+          <span class="dup-office-option-name">🏢 ${escapeHTML(off)}</span>
+          <span class="dup-office-option-count">${cnt}</span>
+        </button>`;
+    })
+    .join("");
+
+  listEl.innerHTML = allBtnHtml + itemsHtml;
+}
+
 function syncDuplicatesOfficeFilterUI() {
-  const input = document.getElementById("dup-office-filter");
-  const clearBtn = document.getElementById("clear-dup-office-btn");
   const officeCounts = getDuplicatesOfficeCountsMap();
   const hasFilter = Boolean(dupModalState.officeFilter);
 
@@ -4746,115 +4794,76 @@ function syncDuplicatesOfficeFilterUI() {
   }
 
   const activeFilter = dupModalState.officeFilter;
-  if (input) {
-    input.placeholder =
-      officeCounts.size > 0
-        ? `All Offices (${officeCounts.size})`
-        : "All Offices";
-    if (document.activeElement !== input) {
-      input.value = activeFilter || "";
-    }
+  const labelEl = document.getElementById("dup-office-picker-label");
+  const pickerBtn = document.getElementById("dup-office-picker-btn");
+  const triggerBtn = pickerBtn?.querySelector(".dup-office-picker-main");
+  const clearBtn = document.getElementById("clear-dup-office-btn");
+  const panelEl = document.getElementById("dup-office-panel");
+
+  if (labelEl) {
+    labelEl.textContent = activeFilter
+      ? `Filtered: ${activeFilter}`
+      : officeCounts.size > 0
+      ? `All Offices (${officeCounts.size})`
+      : "All Offices";
   }
-  clearBtn?.classList.toggle(
-    "hidden",
-    !activeFilter && !(input && input.value.length > 0)
+
+  pickerBtn?.classList.toggle("has-filter", Boolean(activeFilter));
+  pickerBtn?.classList.toggle("is-open", dupOfficePanelOpen);
+  triggerBtn?.setAttribute(
+    "aria-expanded",
+    dupOfficePanelOpen ? "true" : "false"
   );
+  clearBtn?.classList.toggle("hidden", !activeFilter);
+  panelEl?.classList.toggle("hidden", !dupOfficePanelOpen);
+
+  if (dupOfficePanelOpen) {
+    renderDuplicatesOfficeList();
+  }
 }
 
-function handleDuplicatesOfficeInput(inputEl) {
-  if (typeof cancelCloseDropdowns === "function") cancelCloseDropdowns();
-  const dropdown = document.getElementById("dup-office-filter-dropdown");
-  const clearBtn = document.getElementById("clear-dup-office-btn");
-  const rawVal = inputEl ? inputEl.value : "";
-  const trimmed = rawVal.trim();
+function toggleDuplicatesOfficePanel(forceOpen = null) {
+  const nextOpen =
+    typeof forceOpen === "boolean" ? forceOpen : !dupOfficePanelOpen;
+  dupOfficePanelOpen = nextOpen;
 
-  clearBtn?.classList.toggle(
-    "hidden",
-    rawVal.length === 0 && !dupModalState.officeFilter
-  );
-
-  if (trimmed.toLowerCase() !== dupModalState.officeFilter.toLowerCase()) {
-    dupModalState.officeFilter = trimmed;
-    dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
-    renderCrossOfficeDuplicatesModal(true, false);
+  const filterInput = document.getElementById("dup-office-filter");
+  if (nextOpen && filterInput) {
+    filterInput.value = "";
   }
 
-  if (!dropdown) return;
+  if (navigator.vibrate) navigator.vibrate(14);
+  syncDuplicatesOfficeFilterUI();
 
-  const officeCounts = getDuplicatesOfficeCountsMap();
-  const q = trimmed.toLowerCase();
-  const matched = Array.from(officeCounts.entries())
-    .filter(([off]) => !q || off.toLowerCase().includes(q))
-    .sort((a, b) => a[0].localeCompare(b[0]));
-
-  if (matched.length === 0) {
-    dropdown.classList.remove("show");
-    return;
+  if (nextOpen && filterInput) {
+    setTimeout(() => filterInput.focus(), 60);
   }
+}
 
-  const allOptionHtml = !q
-    ? `<div class="autocomplete-item" onpointerdown="event.preventDefault(); if(typeof cancelCloseDropdowns==='function') cancelCloseDropdowns();" onclick="clearDuplicatesOfficeFilter(false)">
-         <div class="ac-item-main">
-           <span class="ac-item-icon">🌐</span>
-           <span class="ac-item-name">All Offices</span>
-         </div>
-         <span class="ac-item-pin">${officeCounts.size}</span>
-       </div>`
-    : "";
-
-  const itemsHtml = matched
-    .slice(0, 12)
-    .map(
-      ([off, cnt]) => `
-        <div class="autocomplete-item" onpointerdown="event.preventDefault(); if(typeof cancelCloseDropdowns==='function') cancelCloseDropdowns();" onclick="selectDuplicatesOffice('${escapeForOnclick(
-          off
-        )}')">
-          <div class="ac-item-main">
-            <span class="ac-item-icon">🏢</span>
-            <span class="ac-item-name">${escapeHTML(off)}</span>
-          </div>
-          <span class="ac-item-pin">${cnt}</span>
-        </div>`
-    )
-    .join("");
-
-  dropdown.innerHTML = allOptionHtml + itemsHtml;
-  dropdown.classList.add("show");
+function handleDuplicatesOfficeInput() {
+  renderDuplicatesOfficeList();
 }
 
 function selectDuplicatesOffice(officeName) {
-  const clean = String(officeName || "").trim();
-  dupModalState.officeFilter = clean;
+  dupModalState.officeFilter = String(officeName || "").trim();
   dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
+  dupOfficePanelOpen = false;
 
-  const input = document.getElementById("dup-office-filter");
-  if (input) input.value = clean;
-  document
-    .getElementById("clear-dup-office-btn")
-    ?.classList.toggle("hidden", !clean);
-  if (typeof closeAllDropdowns === "function") closeAllDropdowns();
+  const filterInput = document.getElementById("dup-office-filter");
+  if (filterInput) filterInput.value = "";
 
   if (navigator.vibrate) navigator.vibrate(15);
-  renderCrossOfficeDuplicatesModal(true, false);
+  renderCrossOfficeDuplicatesModal(true, true);
 }
 
-function clearDuplicatesOfficeFilter(focusInput = true) {
+function clearDuplicatesOfficeFilter() {
   dupModalState.officeFilter = "";
   dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
+  const filterInput = document.getElementById("dup-office-filter");
+  if (filterInput) filterInput.value = "";
 
-  const input = document.getElementById("dup-office-filter");
-  if (input) {
-    input.value = "";
-    if (focusInput) {
-      input.focus();
-      handleDuplicatesOfficeInput(input);
-    }
-  }
-  document.getElementById("clear-dup-office-btn")?.classList.add("hidden");
-  if (!focusInput && typeof closeAllDropdowns === "function") {
-    closeAllDropdowns();
-  }
-  renderCrossOfficeDuplicatesModal(true, false);
+  if (navigator.vibrate) navigator.vibrate(15);
+  renderCrossOfficeDuplicatesModal(true, true);
 }
 
 function openCrossOfficeDuplicatesModal(preselectOffice = "") {
@@ -4866,20 +4875,17 @@ function openCrossOfficeDuplicatesModal(preselectOffice = "") {
   dupModalState.searchQuery = "";
   dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
   dupModalState.selectedByKey.clear();
+  dupOfficePanelOpen = false;
 
   const searchInput = document.getElementById("dup-search-input");
   if (searchInput) searchInput.value = "";
   const officeInput = document.getElementById("dup-office-filter");
-  if (officeInput) officeInput.value = dupModalState.officeFilter;
-  document
-    .getElementById("dup-office-filter-dropdown")
-    ?.classList.remove("show");
+  if (officeInput) officeInput.value = "";
   document.getElementById("dup-guide-box")?.classList.add("hidden");
   document.getElementById("dup-guide-toggle-btn")?.classList.remove("active");
 
   buildCrossOfficeDuplicateGroups();
-  syncDuplicatesOfficeFilterUI();
-  renderCrossOfficeDuplicatesModal(true);
+  renderCrossOfficeDuplicatesModal(true, true);
 
   const overlay = document.getElementById("duplicates-modal-overlay");
   overlay?.classList.add("show");
@@ -4887,6 +4893,8 @@ function openCrossOfficeDuplicatesModal(preselectOffice = "") {
 }
 
 function closeCrossOfficeDuplicatesModal() {
+  dupOfficePanelOpen = false;
+  document.getElementById("dup-office-panel")?.classList.add("hidden");
   document.getElementById("duplicates-modal-overlay")?.classList.remove("show");
   dupModalState.selectedByKey.clear();
 }
@@ -4939,15 +4947,12 @@ function resetDuplicatesModalFilters() {
   dupModalState.officeFilter = "";
   dupModalState.searchQuery = "";
   dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
+  dupOfficePanelOpen = false;
   const searchEl = document.getElementById("dup-search-input");
   const officeEl = document.getElementById("dup-office-filter");
   if (searchEl) searchEl.value = "";
   if (officeEl) officeEl.value = "";
-  document.getElementById("clear-dup-office-btn")?.classList.add("hidden");
-  document
-    .getElementById("dup-office-filter-dropdown")
-    ?.classList.remove("show");
-  renderCrossOfficeDuplicatesModal(true);
+  renderCrossOfficeDuplicatesModal(true, true);
 }
 
 function loadMoreDuplicateGroups() {

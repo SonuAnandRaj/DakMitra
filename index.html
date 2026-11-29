@@ -7860,7 +7860,7 @@
           </button>
         </div>
 
-        <!-- Search + Searchable Office Scope Filter -->
+        <!-- Search + Full-Width Office Selector Bar -->
         <div class="dup-controls-row">
           <div class="search-input-wrapper dup-search-wrap">
             <span style="margin-left: 6px; font-size: 14px">🔍</span>
@@ -7873,37 +7873,48 @@
             />
           </div>
 
-          <div class="autocomplete-wrapper dup-office-ac-wrap">
-            <div
-              class="search-input-wrapper filter-wrapper dup-office-filter-box"
+          <div class="dup-office-picker-btn" id="dup-office-picker-btn">
+            <button
+              type="button"
+              class="dup-office-picker-main"
+              onclick="toggleDuplicatesOfficePanel()"
+              aria-expanded="false"
             >
-              <span class="filter-icon">🏢</span>
-              <input
-                type="search"
-                id="dup-office-filter"
-                placeholder="All Offices"
-                oninput="handleDuplicatesOfficeInput(this)"
-                onfocus="handleDuplicatesOfficeInput(this)"
-                onblur="scheduleCloseDropdowns(200)"
-                autocomplete="off"
-                aria-label="Filter by Delivery Office"
-              />
-              <button
-                type="button"
-                id="clear-dup-office-btn"
-                class="clear-btn hidden"
-                onpointerdown="event.preventDefault()"
-                onclick="clearDuplicatesOfficeFilter()"
-                title="Show All Offices"
+              <span>🏢</span>
+              <span id="dup-office-picker-label" class="dup-office-picker-text"
+                >All Offices</span
               >
-                ✕
-              </button>
-            </div>
-            <div
-              id="dup-office-filter-dropdown"
-              class="autocomplete-dropdown"
-            ></div>
+              <span class="dup-office-caret" aria-hidden="true">▾</span>
+            </button>
+            <button
+              type="button"
+              id="clear-dup-office-btn"
+              class="dup-office-clear-btn hidden"
+              onclick="event.stopPropagation(); clearDuplicatesOfficeFilter()"
+              title="Show All Offices"
+              aria-label="Show All Offices"
+            >
+              ✕
+            </button>
           </div>
+        </div>
+
+        <!-- Full-Width Inline Office Selector Panel (Pushes list cleanly, never overlaps cards) -->
+        <div id="dup-office-panel" class="dup-office-panel hidden">
+          <div
+            class="search-input-wrapper filter-wrapper dup-office-panel-search"
+          >
+            <span class="filter-icon">🏢</span>
+            <input
+              type="search"
+              id="dup-office-filter"
+              placeholder="Type office name to filter..."
+              oninput="handleDuplicatesOfficeInput()"
+              autocomplete="off"
+              aria-label="Filter offices by name"
+            />
+          </div>
+          <div id="dup-office-list" class="dup-office-list"></div>
         </div>
 
         <!-- Match Type & Triage Filter Chips -->

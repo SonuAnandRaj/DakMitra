@@ -7356,13 +7356,14 @@ body.keyboard-open #duplicates-modal-overlay .dup-groups-list {
 .dup-controls-row {
   flex-shrink: 0;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   margin-bottom: 10px;
 }
 
 .dup-search-wrap {
-  flex: 1.25;
+  width: 100%;
   min-width: 0;
   padding: 2px 8px;
   border-radius: 13px;
@@ -7373,60 +7374,191 @@ body.keyboard-open #duplicates-modal-overlay .dup-groups-list {
   font-size: 13.5px;
 }
 
-.dup-office-ac-wrap {
-  flex: 0.88;
+.dup-office-picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
   min-width: 0;
-  z-index: 25;
-}
-
-.dup-controls-row:focus-within .dup-office-ac-wrap,
-.dup-controls-row:has(#dup-office-filter-dropdown.show) .dup-office-ac-wrap {
-  z-index: 40;
-}
-
-.dup-office-filter-box {
-  height: 40px;
-  padding: 2px 6px 2px 10px;
+  height: 38px;
+  padding: 0 6px 0 4px;
   border-radius: 13px;
+  border: 1.5px solid var(--input-border);
   background: var(--input-bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
 }
 
-.dup-office-filter-box .filter-icon {
-  font-size: 13.5px;
-  margin-right: 5px;
+.dup-office-picker-btn:hover,
+.dup-office-picker-btn.is-open {
+  border-color: var(--primary);
+  background: var(--card-bg);
 }
 
-.dup-office-filter-box input {
-  font-size: 12.5px;
-  font-weight: 600;
+.dup-office-picker-btn.has-filter {
+  border-color: var(--primary);
+  background: rgba(79, 70, 229, 0.12);
+  color: var(--primary);
 }
 
-#dup-office-filter-dropdown {
-  max-height: 175px;
+[data-theme="dark"] .dup-office-picker-btn.has-filter {
+  background: rgba(129, 140, 248, 0.18);
+}
+
+.dup-office-picker-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dup-office-picker-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.dup-office-caret {
+  font-size: 11px;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+
+.dup-office-clear-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(79, 70, 229, 0.14);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.15s ease;
+}
+
+[data-theme="dark"] .dup-office-clear-btn {
+  background: rgba(129, 140, 248, 0.22);
+}
+
+.dup-office-clear-btn:hover {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.dup-office-clear-btn:active {
+  transform: scale(0.9);
+}
+
+.dup-office-panel {
+  flex-shrink: 0;
+  margin-bottom: 10px;
+  padding: 10px;
   border-radius: 14px;
-  padding: 5px;
-  z-index: 50;
+  background: var(--bg);
+  border: 1.5px solid var(--dm-border-tint);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: fadeInDown 0.2s var(--dm-ease-smooth);
 }
 
-#dup-office-filter-dropdown .autocomplete-item {
+.dup-office-panel-search {
+  height: 38px;
+  border-radius: 11px;
+  background: var(--card-bg);
+}
+
+.dup-office-panel-search input {
+  font-size: 13px;
+}
+
+.dup-office-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+body.keyboard-open .dup-office-list {
+  max-height: 105px;
+}
+
+.dup-office-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
   padding: 8px 10px;
-  font-size: 12.5px;
   border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-#dup-office-filter-dropdown .ac-item-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
+.dup-office-option:hover {
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
-#dup-office-filter-dropdown .ac-item-pin {
-  font-size: 10.5px;
+.dup-office-option.is-selected {
+  background: rgba(79, 70, 229, 0.14);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+[data-theme="dark"] .dup-office-option.is-selected {
+  background: rgba(129, 140, 248, 0.2);
+}
+
+.dup-office-option-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dup-office-option-count {
+  flex-shrink: 0;
   padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--input-bg);
+  color: var(--text-light);
 }
 
-body.keyboard-open #dup-office-filter-dropdown {
-  max-height: 125px;
+.dup-office-option.is-selected .dup-office-option-count {
+  background: var(--primary);
+  color: #ffffff;
 }
 
 /* Scrollable Groups List */
@@ -7785,15 +7917,7 @@ body.keyboard-open #dup-office-filter-dropdown {
   }
 
   .dup-controls-row {
-    gap: 6px;
-  }
-
-  .dup-search-wrap {
-    flex: 1.05;
-  }
-
-  .dup-office-ac-wrap {
-    flex: 0.95;
+    gap: 7px;
   }
 
   .dup-row-item {
