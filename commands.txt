@@ -73,3 +73,75 @@ Your browser will automatically download supabase_backup.sql.
 
 When finished, go to Runtime → Disconnect and delete runtime to immediately wipe the temporary server.
 -----------------
+
+Restore in Your Browser with Google Colab (Zero-Install)
+
+This works with either the 3-file .zip from GitHub Actions (roles.sql, schema.sql, data.sql) or the single supabase_backup.sql file from pg_dump.
+
+Go to colab.research.google.com and click New notebook.Verification: A blank notebook opens with an empty code cell ready for input.
+
+Paste the script below into the cell and click the Play (Run) button.
+
+Python
+
+-------------------------
+import os, zipfile, subprocess, getpass
+from google.colab import files
+
+# 1. Install the latest PostgreSQL client (psql) on the temporary cloud server
+!apt-get -qq update && apt-get -qq install -y postgresql-common ca-certificates
+!YES=1 /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh > /dev/null
+!apt-get -qq update && apt-get -qq install -y postgresql-client
+
+# 2. Upload your backup (.zip from GitHub Actions, OR .sql file(s))
+print("Select your supabase-backup.zip OR your .sql file(s):")
+uploaded = files.upload()
+
+# Auto-extract if you uploaded the GitHub Actions zip
+for fname in list(uploaded.keys()):
+    if fname.endswith(".zip"):
+        with zipfile.ZipFile(fname, "r") as z:
+            z.extractall(".")
+        print(f"Extracted {fname}")
+
+# 3. Enter the TARGET Supabase Session Pooler URI securely
+target_db_url = getpass.getpass("Paste TARGET Supabase Session Pooler URI: ").strip()
+
+# 4. Run the matching restore command automatically
+if os.path.exists("schema.sql") and os.path.exists("data.sql"):
+    print("Detected 3-file Supabase CLI backup. Restoring...")
+    cmd = ["psql", "--single-transaction", "--variable", "ON_ERROR_STOP=1"]
+    if os.path.exists("roles.sql") and os.path.getsize("roles.sql") > 0:
+        cmd += ["--file", "roles.sql"]
+    cmd += [
+        "--file", "schema.sql",
+        "--command", "SET session_replication_role = replica",
+        "--file", "data.sql",
+        "--dbname", target_db_url,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+else:
+    sql_files = [f for f in os.listdir(".") if f.endswith(".sql")]
+    if not sql_files:
+        raise FileNotFoundError("No .sql file found in uploaded files.")
+    sql_file = sql_files[0]
+    print(f"Detected single pg_dump file ({sql_file}). Restoring...")
+    # Plain pg_dump includes built-in Supabase schemas that already exist,
+    # so we skip ON_ERROR_STOP to let Postgres ignore harmless "already exists" notices.
+    cmd = [
+        "psql",
+        "--command", "SET session_replication_role = replica",
+        "--file", sql_file,
+        "--dbname", target_db_url,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+
+print("Exit code:", res.returncode)
+if res.stderr:
+    print("Messages/Errors:\n", res.stderr[:3000])
+else:
+    print("Restore completed cleanly with no errors.")
+---------------------
+Verification: After ~30 seconds, a Choose Files button appears directly under the cell.
+3. Click Choose Files, upload your supabase-backup.zip (or your supabase_backup.sql file), then paste your target Session pooler URI when prompted and press Enter.Verification: For a 3-file CLI backup, the output finishes with Exit code: 0. For a single pg_dump file, harmless already exists notices on built-in auth/storage objects are normal—confirm there are no errors referencing your own public tables.
+4. Click Runtime → Disconnect and delete runtime in the Colab top menu to wipe your temporary files and session.Verification: The top-right status changes from RAM/Disk meters back to Connect.
