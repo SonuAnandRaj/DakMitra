@@ -384,7 +384,7 @@ function getOrCreateLocalDeviceId() {
 }
 
 function getDeviceLockMismatchReason(profileData, isSuper = false) {
-  if (isSuper) return null; // Keeps Superadmin accessible across dev & mobile
+  if (isSuper || profileData?.device_id === "NO_LOCK") return null; // Keeps Superadmin and test profile accessible across dev & mobile
   const localDeviceId = localStorage.getItem("dakmitra_device_id");
   if (!profileData?.device_id) {
     return "Session Ended: Your device lock was reset by the admin. Please sign in again.";
@@ -400,7 +400,7 @@ async function enforceAndBindDeviceOnSignIn(
   profileData,
   isSuper = false
 ) {
-  if (isSuper) {
+  if (isSuper || profileData?.device_id === "NO_LOCK") {
     return { ok: true, device_id: profileData?.device_id || null };
   }
 
@@ -916,7 +916,8 @@ const cropState = {
 
 function getCropSize() {
   const cutout = document.getElementById("crop-cutout");
-  return cutout ? cutout.getBoundingClientRect().width || 300 : 300;
+  if (!cutout) return 300;
+  return cutout.offsetWidth || cutout.getBoundingClientRect().width || 300;
 }
 
 function syncCropMetrics() {
@@ -951,6 +952,8 @@ function computeCropBounds() {
   const baseH = swapped ? cropState.natW : cropState.natH;
 
   cropState.minScale = Math.max(cropSize / baseW, cropSize / baseH);
+  const coverSize = cropSize + 2;
+  cropState.minScale = Math.max(coverSize / baseW, coverSize / baseH);
   cropState.maxScale = cropState.minScale * 4.5;
   cropState.scale = Math.min(
     Math.max(cropState.scale, cropState.minScale),

@@ -349,6 +349,7 @@ const SA_ICON_PHONE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const SA_ICON_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
 const SA_ICON_MAIL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>`;
 const SA_ICON_LOCK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`;
+const SA_ICON_EYE_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
 
 const SA_STATUS_LABELS = {
   APPROVED: "Approved",
@@ -374,6 +375,32 @@ function toggleSuperadminUserCard(userId) {
     });
 
   if (navigator.vibrate) navigator.vibrate(14);
+}
+
+async function saToggleDirectoryVisibility(userId, hide, userName) {
+  if (!ensureOnline()) return;
+
+  try {
+    const { error } = await supabaseClient.rpc(
+      "superadmin_set_directory_visibility",
+      {
+        p_target_user_id: userId,
+        p_hide: Boolean(hide),
+      }
+    );
+    if (error) throw error;
+
+    showToast(
+      hide
+        ? `🙈 ${userName} hidden from Employees tab.`
+        : `👁️ ${userName} is now visible in Employees tab.`,
+      "success"
+    );
+    await loadSuperadminUsers();
+  } catch (err) {
+    console.error("Directory visibility toggle error:", err);
+    showToast(`❌ ${err?.message || "Failed to update visibility."}`, "error");
+  }
 }
 
 function renderSuperadminUsersList() {
@@ -486,9 +513,15 @@ function renderSuperadminUsersList() {
           ? `<span class="sa-meta-tag is-verified">${SA_ICON_CHECK}<span>Email</span></span>`
           : `<span class="sa-meta-tag is-unverified">${SA_ICON_MAIL}<span>Unverified</span></span>`,
       ];
-      if (u.device_id) {
+      const isDeviceLocked = Boolean(u.device_id && u.device_id !== "NO_LOCK");
+      if (isDeviceLocked) {
         statePills.push(
           `<span class="sa-meta-tag is-locked">${SA_ICON_LOCK}<span>Locked</span></span>`
+        );
+      }
+      if (u.hide_in_directory) {
+        statePills.push(
+          `<span class="sa-meta-tag is-hidden">${SA_ICON_EYE_OFF}<span>Hidden</span></span>`
         );
       }
 
@@ -521,7 +554,12 @@ function renderSuperadminUsersList() {
         manageBtns.push(
           `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saPromptPasswordReset('${uid}', '${uname}')">🔑 Reset PW</button>`
         );
-        if (u.device_id) {
+        manageBtns.push(
+          u.hide_in_directory
+            ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saToggleDirectoryVisibility('${uid}', false, '${uname}')">👁️ Show in Employees</button>`
+            : `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saToggleDirectoryVisibility('${uid}', true, '${uname}')">🙈 Hide in Employees</button>`
+        );
+        if (isDeviceLocked) {
           manageBtns.push(
             `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saResetDevice('${uid}', '${uname}')">📱 Reset Device</button>`
           );
