@@ -556,6 +556,9 @@ async function saRunBulkAction(action) {
   if (!meta) return;
 
   const executeBulk = async (note = null) => {
+    if (!(await ensureOnline("Connect to internet to run bulk actions."))) {
+      return false;
+    }
     try {
       const { data: affectedCount, error } = await supabaseClient.rpc(
         "superadmin_bulk_user_action",
@@ -576,18 +579,31 @@ async function saRunBulkAction(action) {
       );
       toggleSuperadminBulkMode(false);
       await loadSuperadminUsers(true);
+      return true;
     } catch (err) {
       console.error("Bulk user action error:", err);
       showToast(`❌ ${err?.message || "Bulk action failed."}`, "error");
+      return false;
     }
   };
 
   if (action === "SUSPEND") {
-    const note = prompt(
-      `Suspend ${ids.length} selected user(s)?\nOptional reason note (leave blank for none):`
-    );
-    if (note === null) return;
-    await executeBulk(note.trim() || null);
+    openSuperadminUserModal({
+      title: meta.title,
+      desc: meta.msg,
+      label: "Reason (Optional)",
+      placeholder: "e.g. Duplicate account or not verified staff",
+      confirmText: meta.btn,
+      onConfirm: async (note, btn) => {
+        setButtonState(btn, "loading", "Suspending...");
+        try {
+          const ok = await executeBulk(note || null);
+          if (ok) closeSuperadminUserModal();
+        } finally {
+          setButtonState(btn, "idle");
+        }
+      },
+    });
     return;
   }
 

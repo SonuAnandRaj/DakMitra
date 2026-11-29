@@ -575,7 +575,7 @@ async function exportFullTableToExcel(includeDeleted = true) {
     return showOfflineToast("Excel library needs internet the first time.");
   }
   const btn = document.getElementById("export-excel-btn");
-  if (!supabaseClient || !window.XLSX) {
+  if (!window.XLSX) {
     return showToast("⚠️ Exporter still loading. Try again in a moment.");
   }
 
@@ -599,6 +599,15 @@ async function exportFullTableToExcel(includeDeleted = true) {
   };
 
   if (!navigator.onLine) {
+    return exportCachedFallback();
+  }
+
+  if (!supabaseClient) {
+    try {
+      await ensureSupabaseReady();
+    } catch (_) {}
+  }
+  if (!supabaseClient) {
     return exportCachedFallback();
   }
 
@@ -824,8 +833,9 @@ async function checkUserSession() {
   let session = null;
   if (supabaseClient) {
     const { data } = await supabaseClient.auth.getSession();
-    session = data?.session || getInstantLocalSession();
-  } else {
+    session =
+      data?.session || (!navigator.onLine ? getInstantLocalSession() : null);
+  } else if (!navigator.onLine) {
     session = getInstantLocalSession();
   }
 

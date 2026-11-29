@@ -220,7 +220,7 @@ function setFeedbackSeverity(sev, saveDraft = true) {
   document.querySelectorAll("[data-fb-severity]").forEach((btn) => {
     btn.classList.toggle(
       "active",
-      btn.getAttribute("data-fb-severity") === feedbackFormState.severity,
+      btn.getAttribute("data-fb-severity") === feedbackFormState.severity
     );
   });
   if (saveDraft) saveFeedbackDraft();
@@ -308,126 +308,131 @@ function updateFeedbackDiagPreview() {
 
 // --- CLIENT-SIDE SCREENSHOT COMPRESSION & PREVIEW ---
 function isCanvasSolidWhite(ctx, w, h) {
-    try {
-      const sampleRows = [0.2, 0.35, 0.5, 0.65, 0.8];
-      for (const ratio of sampleRows) {
-        const y = Math.min(h - 1, Math.max(0, Math.floor(h * ratio)));
-        const data = ctx.getImageData(0, y, w, 1).data;
-        for (let i = 0; i < data.length; i += 16) {
-          if (data[i] < 252 || data[i + 1] < 252 || data[i + 2] < 252) {
-            return false;
-          }
+  try {
+    const sampleRows = [0.2, 0.35, 0.5, 0.65, 0.8];
+    for (const ratio of sampleRows) {
+      const y = Math.min(h - 1, Math.max(0, Math.floor(h * ratio)));
+      const data = ctx.getImageData(0, y, w, 1).data;
+      for (let i = 0; i < data.length; i += 16) {
+        if (data[i] < 252 || data[i + 1] < 252 || data[i + 2] < 252) {
+          return false;
         }
       }
-      return true;
-    } catch (_) {
-      return false;
     }
+    return true;
+  } catch (_) {
+    return false;
   }
-  
-  function loadDecodedImage(blob) {
-    return new Promise((resolve, reject) => {
-      const objectUrl = URL.createObjectURL(blob);
-      const img = new Image();
-      img.decoding = "sync";
-  
-      img.onload = async () => {
-        try {
-          if (typeof img.decode === "function") {
-            await img.decode().catch(() => {});
-          }
-          resolve({ source: img, width: img.naturalWidth, height: img.naturalHeight, cleanup: () => URL.revokeObjectURL(objectUrl) });
-        } catch (err) {
-          URL.revokeObjectURL(objectUrl);
-          reject(err);
-        }
-      };
-  
-      img.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        reject(new Error("Could not read selected image."));
-      };
-  
-      img.src = objectUrl;
-    });
-  }
-  
-  async function compressFeedbackImage(file, maxEdge = 1280, quality = 0.82) {
-    // Read Android Photo Picker stream fully into RAM first
-    const buffer = await file.arrayBuffer();
-    const safeBlob = new Blob([buffer], { type: file.type || "image/jpeg" });
-  
-    let decoded = null;
-    if (typeof createImageBitmap === "function") {
+}
+
+function loadDecodedImage(blob) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.decoding = "sync";
+
+    img.onload = async () => {
       try {
-        const bitmap = await createImageBitmap(safeBlob);
-        decoded = {
-          source: bitmap,
-          width: bitmap.width,
-          height: bitmap.height,
-          cleanup: () => bitmap.close(),
-        };
-      } catch (_) {
-        decoded = null;
+        if (typeof img.decode === "function") {
+          await img.decode().catch(() => {});
+        }
+        resolve({
+          source: img,
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          cleanup: () => URL.revokeObjectURL(objectUrl),
+        });
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
       }
-    }
-  
-    if (!decoded) {
-      decoded = await loadDecodedImage(safeBlob);
-    }
-  
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not read selected image."));
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+async function compressFeedbackImage(file, maxEdge = 1280, quality = 0.82) {
+  // Read Android Photo Picker stream fully into RAM first
+  const buffer = await file.arrayBuffer();
+  const safeBlob = new Blob([buffer], { type: file.type || "image/jpeg" });
+
+  let decoded = null;
+  if (typeof createImageBitmap === "function") {
     try {
-      const origW = decoded.width;
-      const origH = decoded.height;
-      let w = origW;
-      let h = origH;
-  
-      if (w > maxEdge || h > maxEdge) {
-        const scale = maxEdge / Math.max(w, h);
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
-      }
-  
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, w, h);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(decoded.source, 0, 0, w, h);
-  
-      // Safety net: if the browser still produced a blank white canvas, use the original image if allowed
-      const allowedOriginalTypes = new Set([
-        "image/jpeg",
-        "image/png",
-        "image/webp",
-      ]);
-      if (
-        isCanvasSolidWhite(ctx, w, h) &&
-        safeBlob.size <= 2 * 1024 * 1024 &&
-        allowedOriginalTypes.has(safeBlob.type)
-      ) {
-        return { blob: safeBlob, width: origW, height: origH };
-      }
-  
-      const blob = await new Promise((resolve, reject) => {
-        canvas.toBlob(
-          (b) => {
-            if (!b) return reject(new Error("Image compression failed."));
-            resolve(b);
-          },
-          "image/jpeg",
-          quality,
-        );
-      });
-  
-      return { blob, width: w, height: h };
-    } finally {
-      decoded.cleanup();
+      const bitmap = await createImageBitmap(safeBlob);
+      decoded = {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => bitmap.close(),
+      };
+    } catch (_) {
+      decoded = null;
     }
   }
+
+  if (!decoded) {
+    decoded = await loadDecodedImage(safeBlob);
+  }
+
+  try {
+    const origW = decoded.width;
+    const origH = decoded.height;
+    let w = origW;
+    let h = origH;
+
+    if (w > maxEdge || h > maxEdge) {
+      const scale = maxEdge / Math.max(w, h);
+      w = Math.round(w * scale);
+      h = Math.round(h * scale);
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(decoded.source, 0, 0, w, h);
+
+    // Safety net: if the browser still produced a blank white canvas, use the original image if allowed
+    const allowedOriginalTypes = new Set([
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ]);
+    if (
+      isCanvasSolidWhite(ctx, w, h) &&
+      safeBlob.size <= 2 * 1024 * 1024 &&
+      allowedOriginalTypes.has(safeBlob.type)
+    ) {
+      return { blob: safeBlob, width: origW, height: origH };
+    }
+
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (b) => {
+          if (!b) return reject(new Error("Image compression failed."));
+          resolve(b);
+        },
+        "image/jpeg",
+        quality
+      );
+    });
+
+    return { blob, width: w, height: h };
+  } finally {
+    decoded.cleanup();
+  }
+}
 async function handleFeedbackScreenshotPick(event) {
   const file = event.target.files?.[0];
   if (!file) return;
@@ -442,7 +447,7 @@ async function handleFeedbackScreenshotPick(event) {
     if (blob.size > 2 * 1024 * 1024) {
       event.target.value = "";
       return showToast(
-        "⚠️ Image is still over 2 MB. Try a smaller screenshot.",
+        "⚠️ Image is still over 2 MB. Try a smaller screenshot."
       );
     }
 
@@ -513,7 +518,7 @@ function previewPendingFeedbackScreenshot() {
   if (!feedbackFormState.previewUrl) return;
   openFeedbackImageLightbox(
     feedbackFormState.previewUrl,
-    feedbackFormState.fileName || "Attached Screenshot",
+    feedbackFormState.fileName || "Attached Screenshot"
   );
 }
 
@@ -534,7 +539,7 @@ async function submitFeedbackForm() {
   if (description.length < 5) {
     document.getElementById("fb-description")?.focus();
     return showToast(
-      "⚠️ Please add a few more details (at least 5 characters).",
+      "⚠️ Please add a few more details (at least 5 characters)."
     );
   }
 
@@ -558,19 +563,19 @@ async function submitFeedbackForm() {
 
   try {
     if (feedbackFormState.fileBlob) {
-        const mime = feedbackFormState.fileBlob.type || "image/jpeg";
-        const ext =
-          mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
-        const rand = Math.random().toString(36).slice(2, 8);
-        uploadedPath = `${session.user.id}/${Date.now()}_${rand}.${ext}`;
-        const { error: uploadErr } = await supabaseClient.storage
-          .from(FEEDBACK_BUCKET)
-          .upload(uploadedPath, feedbackFormState.fileBlob, {
-            contentType: mime,
-            upsert: false,
-          });
-        if (uploadErr) throw uploadErr;
-      }
+      const mime = feedbackFormState.fileBlob.type || "image/jpeg";
+      const ext =
+        mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+      const rand = Math.random().toString(36).slice(2, 8);
+      uploadedPath = `${session.user.id}/${Date.now()}_${rand}.${ext}`;
+      const { error: uploadErr } = await supabaseClient.storage
+        .from(FEEDBACK_BUCKET)
+        .upload(uploadedPath, feedbackFormState.fileBlob, {
+          contentType: mime,
+          upsert: false,
+        });
+      if (uploadErr) throw uploadErr;
+    }
 
     const isBug = feedbackFormState.type === "BUG";
     const includeDiag =
@@ -623,15 +628,15 @@ async function submitFeedbackForm() {
       <span>Submitted!</span>
     `;
     showToast(
-      isBug ? "🐛 Bug report submitted!" : "💡 Feature suggestion posted!",
+      isBug ? "🐛 Bug report submitted!" : "💡 Feature suggestion posted!"
     );
 
     setTimeout(() => {
-        submitBtn.classList.remove("is-success");
-        submitBtn.disabled = false;
-        submitContent.innerHTML = getFeedbackSubmitBtnDefaultHTML();
-        switchFeedbackTab("board");
-      }, 650);
+      submitBtn.classList.remove("is-success");
+      submitBtn.disabled = false;
+      submitContent.innerHTML = getFeedbackSubmitBtnDefaultHTML();
+      switchFeedbackTab("board");
+    }, 650);
   } catch (err) {
     submitBtn.classList.remove("is-loading", "is-success");
     submitBtn.disabled = false;
@@ -680,7 +685,7 @@ function syncFeedbackFilterUI() {
     sortBtn.textContent = activeSort.label;
     sortBtn.classList.toggle(
       "has-active-filters",
-      feedbackFilters.sort !== "newest",
+      feedbackFilters.sort !== "newest"
     );
   }
 }
@@ -747,7 +752,7 @@ function toggleFeedbackOnlyMine() {
 
 function cycleFeedbackSort() {
   const idx = FEEDBACK_SORT_CYCLE.findIndex(
-    (s) => s.key === feedbackFilters.sort,
+    (s) => s.key === feedbackFilters.sort
   );
   const next = FEEDBACK_SORT_CYCLE[(idx + 1) % FEEDBACK_SORT_CYCLE.length];
   feedbackFilters.sort = next.key;
@@ -795,7 +800,7 @@ function buildFeedbackCardHTML(item, searchQuery) {
 
   const reporterLink = renderUserProfileLink(
     item.user_id,
-    item.reporter_name || "Unknown User",
+    item.reporter_name || "Unknown User"
   );
   const isOwn = currentUserId && String(item.user_id) === String(currentUserId);
   const canDelete = isCurrentUserAdmin || (isOwn && item.status === "OPEN");
@@ -807,7 +812,7 @@ function buildFeedbackCardHTML(item, searchQuery) {
 
   const versionPill = item.resolved_in_version
     ? `<span class="fb-pill fb-pill-cat">🏷️ ${escapeHTML(
-        item.resolved_in_version,
+        item.resolved_in_version
       )}</span>`
     : "";
 
@@ -817,20 +822,21 @@ function buildFeedbackCardHTML(item, searchQuery) {
   const thumbSrc =
     cachedSigned && cachedSigned.expiresAt > Date.now() ? cachedSigned.url : "";
 
-    const attachmentHtml = item.attachment_path
+  const attachmentHtml = item.attachment_path
     ? `<button
          type="button"
          class="feedback-thumb-btn"
          onclick="openFeedbackAttachment('${escapeForOnclick(
-           item.attachment_path,
+           item.attachment_path
          )}', '${escapeForOnclick(item.title)}')"
        >
-         <img
-           data-fb-thumb-path="${escapeHTML(item.attachment_path)}"
-           ${thumbSrc ? `src="${escapeHTML(thumbSrc)}"` : ""}
-           alt="Attachment"
-           class="${thumbSrc ? "" : "hidden"}"
-         />
+       <img
+       data-fb-thumb-path="${escapeHTML(item.attachment_path)}"
+       ${thumbSrc ? `src="${escapeHTML(thumbSrc)}"` : ""}
+       alt="Attachment"
+       class="${thumbSrc ? "" : "hidden"}"
+       onerror="this.classList.add('hidden')"
+     />
          <span>🖼️ View Screenshot</span>
        </button>`
     : "";
@@ -847,7 +853,7 @@ function buildFeedbackCardHTML(item, searchQuery) {
         </div>
         <div style="white-space: pre-wrap;">${highlightFeedbackStr(
           item.admin_response,
-          searchQuery,
+          searchQuery
         )}</div>
       </div>`;
   }
@@ -857,14 +863,14 @@ function buildFeedbackCardHTML(item, searchQuery) {
 
   return `
     <div id="feedback-card-${escapeHTML(item.id)}" class="feedback-card ${
-      isBug ? "is-bug" : ""
-    }">
+    isBug ? "is-bug" : ""
+  }">
       <div class="feedback-card-badges">
         <span class="fb-pill ${isBug ? "fb-pill-bug" : "fb-pill-feature"}">
           ${isBug ? "🐛 Bug" : "💡 Feature"}
         </span>
         <span class="fb-pill fb-pill-cat">${escapeHTML(
-          item.category || "General",
+          item.category || "General"
         )}</span>
         ${severityPill}
         ${versionPill}
@@ -875,19 +881,19 @@ function buildFeedbackCardHTML(item, searchQuery) {
 
       <div class="feedback-card-title">${highlightFeedbackStr(
         item.title,
-        searchQuery,
+        searchQuery
       )}</div>
       <div class="feedback-card-desc">${highlightFeedbackStr(
         item.description,
-        searchQuery,
+        searchQuery
       )}</div>
 
       ${attachmentHtml}
 
       <div class="approval-meta-box" style="margin-top: 4px;">
         <div>👤 By: ${reporterLink} (${escapeHTML(
-          item.reporter_emp_id || "No ID",
-        )}) • 📅 ${dateStr}</div>
+    item.reporter_emp_id || "No ID"
+  )}) • 📅 ${dateStr}</div>
       </div>
 
       ${responseHtml}
@@ -910,7 +916,7 @@ function buildFeedbackCardHTML(item, searchQuery) {
                    type="button"
                    class="dm-btn dm-btn-secondary dm-btn-sm"
                    onclick="openFeedbackAdminModal('${escapeForOnclick(
-                     item.id,
+                     item.id
                    )}')"
                  >🛡️ Manage</button>`
               : ""
@@ -921,7 +927,7 @@ function buildFeedbackCardHTML(item, searchQuery) {
                    type="button"
                    class="dm-btn dm-btn-danger-soft dm-btn-sm"
                    onclick="deleteFeedbackSubmission('${escapeForOnclick(
-                     item.id,
+                     item.id
                    )}')"
                    title="Delete submission"
                  >🗑️</button>`
@@ -933,126 +939,126 @@ function buildFeedbackCardHTML(item, searchQuery) {
 }
 
 function applyFeedbackThumbUrlToDom(path, signedUrl) {
-    if (!path || !signedUrl) return;
-    const contentDiv = document.getElementById("feedback-content");
-    if (!contentDiv) return;
-  
+  if (!path || !signedUrl) return;
+  const contentDiv = document.getElementById("feedback-content");
+  if (!contentDiv) return;
+
+  contentDiv.querySelectorAll("img[data-fb-thumb-path]").forEach((imgEl) => {
+    if (imgEl.getAttribute("data-fb-thumb-path") === path) {
+      imgEl.onerror = () => imgEl.classList.add("hidden");
+      imgEl.src = signedUrl;
+      imgEl.classList.remove("hidden");
+    }
+  });
+}
+
+async function hydrateFeedbackThumbnails(rows = null) {
+  const contentDiv = document.getElementById("feedback-content");
+  const now = Date.now();
+  const pathSet = new Set();
+
+  if (Array.isArray(rows)) {
+    rows.forEach((r) => {
+      if (r?.attachment_path) pathSet.add(r.attachment_path);
+    });
+  } else if (contentDiv) {
     contentDiv.querySelectorAll("img[data-fb-thumb-path]").forEach((imgEl) => {
-      if (imgEl.getAttribute("data-fb-thumb-path") === path) {
-        imgEl.onerror = () => imgEl.classList.add("hidden");
-        imgEl.src = signedUrl;
-        imgEl.classList.remove("hidden");
-      }
+      const p = imgEl.getAttribute("data-fb-thumb-path");
+      if (p) pathSet.add(p);
     });
   }
-  
-  async function hydrateFeedbackThumbnails(rows = null) {
-    const contentDiv = document.getElementById("feedback-content");
-    const now = Date.now();
-    const pathSet = new Set();
-  
-    if (Array.isArray(rows)) {
-      rows.forEach((r) => {
-        if (r?.attachment_path) pathSet.add(r.attachment_path);
-      });
-    } else if (contentDiv) {
-      contentDiv.querySelectorAll("img[data-fb-thumb-path]").forEach((imgEl) => {
-        const p = imgEl.getAttribute("data-fb-thumb-path");
-        if (p) pathSet.add(p);
-      });
-    }
-  
-    if (pathSet.size === 0) return;
-  
-    const needed = [];
-    pathSet.forEach((path) => {
-      const cached = feedbackSignedUrlCache.get(path);
-      if (cached && cached.expiresAt > now) {
-        applyFeedbackThumbUrlToDom(path, cached.url);
-      } else {
-        needed.push(path);
-      }
-    });
-  
-    if (needed.length === 0 || !navigator.onLine) return;
-  
-    try {
-      await ensureSupabaseReady();
-      if (!supabaseClient) return;
-  
-      const { data, error } = await supabaseClient.storage
-        .from(FEEDBACK_BUCKET)
-        .createSignedUrls(needed, 3600);
-  
-      const exp = Date.now() + 45 * 60 * 1000;
-  
-      if (!error && Array.isArray(data)) {
-        data.forEach((entry, idx) => {
-          const path = entry?.path || needed[idx];
-          const url = entry?.signedUrl || entry?.signedURL;
-          if (path && url) {
-            feedbackSignedUrlCache.set(path, { url, expiresAt: exp });
-            applyFeedbackThumbUrlToDom(path, url);
-          }
-        });
-        return;
-      }
-  
-      if (error) {
-        console.warn("createSignedUrls failed, using fallback:", error.message);
-      }
-  
-      // Fallback to individual signed URL requests if batch fails
-      await Promise.allSettled(
-        needed.map(async (path) => {
-          const { data: single, error: singleErr } = await supabaseClient.storage
-            .from(FEEDBACK_BUCKET)
-            .createSignedUrl(path, 3600);
-          if (!singleErr && single?.signedUrl) {
-            feedbackSignedUrlCache.set(path, {
-              url: single.signedUrl,
-              expiresAt: exp,
-            });
-            applyFeedbackThumbUrlToDom(path, single.signedUrl);
-          }
-        }),
-      );
-    } catch (err) {
-      console.warn("Feedback thumbnail hydration error:", err);
-    }
-  }
-  
-  async function openFeedbackAttachment(path, title = "Screenshot") {
-    if (!path) return;
+
+  if (pathSet.size === 0) return;
+
+  const needed = [];
+  pathSet.forEach((path) => {
     const cached = feedbackSignedUrlCache.get(path);
-    if (cached && cached.expiresAt > Date.now()) {
+    if (cached && cached.expiresAt > now) {
       applyFeedbackThumbUrlToDom(path, cached.url);
-      openFeedbackImageLightbox(cached.url, title);
-      return;
+    } else {
+      needed.push(path);
     }
-  
-    if (!(await ensureOnline("Connect to internet to view full screenshot."))) {
-      return;
-    }
-  
-    showToast("🖼️ Loading screenshot...");
-    try {
-      await ensureSupabaseReady();
-      const { data, error } = await supabaseClient.storage
-        .from(FEEDBACK_BUCKET)
-        .createSignedUrl(path, 3600);
-      if (error || !data?.signedUrl) throw error || new Error("URL unavailable");
-  
-      feedbackSignedUrlCache.set(path, {
-        url: data.signedUrl,
-        expiresAt: Date.now() + 45 * 60 * 1000,
+  });
+
+  if (needed.length === 0 || !navigator.onLine) return;
+
+  try {
+    await ensureSupabaseReady();
+    if (!supabaseClient) return;
+
+    const { data, error } = await supabaseClient.storage
+      .from(FEEDBACK_BUCKET)
+      .createSignedUrls(needed, 3600);
+
+    const exp = Date.now() + 45 * 60 * 1000;
+
+    if (!error && Array.isArray(data)) {
+      data.forEach((entry, idx) => {
+        const path = entry?.path || needed[idx];
+        const url = entry?.signedUrl || entry?.signedURL;
+        if (path && url) {
+          feedbackSignedUrlCache.set(path, { url, expiresAt: exp });
+          applyFeedbackThumbUrlToDom(path, url);
+        }
       });
-      applyFeedbackThumbUrlToDom(path, data.signedUrl);
-      openFeedbackImageLightbox(data.signedUrl, title);
-    } catch (err) {
-      showToast("❌ Could not load screenshot: " + err.message);
+      return;
     }
+
+    if (error) {
+      console.warn("createSignedUrls failed, using fallback:", error.message);
+    }
+
+    // Fallback to individual signed URL requests if batch fails
+    await Promise.allSettled(
+      needed.map(async (path) => {
+        const { data: single, error: singleErr } = await supabaseClient.storage
+          .from(FEEDBACK_BUCKET)
+          .createSignedUrl(path, 3600);
+        if (!singleErr && single?.signedUrl) {
+          feedbackSignedUrlCache.set(path, {
+            url: single.signedUrl,
+            expiresAt: exp,
+          });
+          applyFeedbackThumbUrlToDom(path, single.signedUrl);
+        }
+      })
+    );
+  } catch (err) {
+    console.warn("Feedback thumbnail hydration error:", err);
   }
+}
+
+async function openFeedbackAttachment(path, title = "Screenshot") {
+  if (!path) return;
+  const cached = feedbackSignedUrlCache.get(path);
+  if (cached && cached.expiresAt > Date.now()) {
+    applyFeedbackThumbUrlToDom(path, cached.url);
+    openFeedbackImageLightbox(cached.url, title);
+    return;
+  }
+
+  if (!(await ensureOnline("Connect to internet to view full screenshot."))) {
+    return;
+  }
+
+  showToast("🖼️ Loading screenshot...");
+  try {
+    await ensureSupabaseReady();
+    const { data, error } = await supabaseClient.storage
+      .from(FEEDBACK_BUCKET)
+      .createSignedUrl(path, 3600);
+    if (error || !data?.signedUrl) throw error || new Error("URL unavailable");
+
+    feedbackSignedUrlCache.set(path, {
+      url: data.signedUrl,
+      expiresAt: Date.now() + 45 * 60 * 1000,
+    });
+    applyFeedbackThumbUrlToDom(path, data.signedUrl);
+    openFeedbackImageLightbox(data.signedUrl, title);
+  } catch (err) {
+    showToast("❌ Could not load screenshot: " + err.message);
+  }
+}
 
 // --- PAGINATED BOARD LOADER ---
 function getFeedbackSkeletonHTML(count = 3) {
@@ -1270,7 +1276,7 @@ async function loadFeedbackBatch(forceStart = false) {
     isFeedbackLoading = false;
     if (contentDiv) {
       contentDiv.innerHTML = `<div class="list-empty" style="color: #ef4444;">Error loading feedback: ${escapeHTML(
-        err.message,
+        err.message
       )}</div>`;
     }
   }
@@ -1292,7 +1298,7 @@ function setupFeedbackObserver() {
         loadFeedbackBatch(false);
       }
     },
-    { root: displayArea, rootMargin: "200px", threshold: 0.1 },
+    { root: displayArea, rootMargin: "200px", threshold: 0.1 }
   );
 
   if (sentinel) feedbackObserver.observe(sentinel);
@@ -1300,42 +1306,49 @@ function setupFeedbackObserver() {
 
 // --- OPTIMISTIC UPVOTE / "ME TOO" TOGGLE ---
 async function toggleFeedbackVote(feedbackId, btnEl) {
-  if (!(await ensureOnline("Connect to internet to vote."))) return;
-
-  const item = feedbackItemsById.get(String(feedbackId));
-  const numEl = btnEl?.querySelector(".fb-vote-num");
-  const prevVoted = btnEl?.classList.contains("voted") || false;
-  const prevCount = numEl ? parseInt(numEl.textContent, 10) || 0 : 0;
-
-  // Optimistic update
-  const nextVoted = !prevVoted;
-  const nextCount = Math.max(0, prevCount + (nextVoted ? 1 : -1));
-  if (btnEl) btnEl.classList.toggle("voted", nextVoted);
-  if (numEl) numEl.textContent = String(nextCount);
-  if (navigator.vibrate) navigator.vibrate(22);
+  if (btnEl?.dataset.voting === "1") return;
+  if (btnEl) btnEl.dataset.voting = "1";
 
   try {
-    await ensureSupabaseReady();
-    const { data, error } = await supabaseClient.rpc("toggle_feedback_vote", {
-      p_feedback_id: feedbackId,
-    });
-    if (error) throw error;
+    if (!(await ensureOnline("Connect to internet to vote."))) return;
 
-    const res = Array.isArray(data) ? data[0] : data;
-    if (res) {
-      if (btnEl) btnEl.classList.toggle("voted", Boolean(res.voted));
-      if (numEl) numEl.textContent = String(res.vote_count);
-      if (item) {
-        item.has_user_voted = Boolean(res.voted);
-        item.vote_count = Number(res.vote_count);
+    const item = feedbackItemsById.get(String(feedbackId));
+    const numEl = btnEl?.querySelector(".fb-vote-num");
+    const prevVoted = btnEl?.classList.contains("voted") || false;
+    const prevCount = numEl ? parseInt(numEl.textContent, 10) || 0 : 0;
+
+    // Optimistic update
+    const nextVoted = !prevVoted;
+    const nextCount = Math.max(0, prevCount + (nextVoted ? 1 : -1));
+    if (btnEl) btnEl.classList.toggle("voted", nextVoted);
+    if (numEl) numEl.textContent = String(nextCount);
+    if (navigator.vibrate) navigator.vibrate(22);
+
+    try {
+      await ensureSupabaseReady();
+      const { data, error } = await supabaseClient.rpc("toggle_feedback_vote", {
+        p_feedback_id: feedbackId,
+      });
+      if (error) throw error;
+
+      const res = Array.isArray(data) ? data[0] : data;
+      if (res) {
+        if (btnEl) btnEl.classList.toggle("voted", Boolean(res.voted));
+        if (numEl) numEl.textContent = String(res.vote_count);
+        if (item) {
+          item.has_user_voted = Boolean(res.voted);
+          item.vote_count = Number(res.vote_count);
+        }
       }
+      invalidateFeedbackCache();
+    } catch (err) {
+      // Rollback on failure
+      if (btnEl) btnEl.classList.toggle("voted", prevVoted);
+      if (numEl) numEl.textContent = String(prevCount);
+      showToast("❌ Vote failed: " + err.message);
     }
-    invalidateFeedbackCache();
-  } catch (err) {
-    // Rollback on failure
-    if (btnEl) btnEl.classList.toggle("voted", prevVoted);
-    if (numEl) numEl.textContent = String(prevCount);
-    showToast("❌ Vote failed: " + err.message);
+  } finally {
+    if (btnEl) delete btnEl.dataset.voting;
   }
 }
 
@@ -1354,7 +1367,7 @@ function deleteFeedbackSubmission(feedbackId) {
         await ensureSupabaseReady();
         const { data: attachmentPath, error } = await supabaseClient.rpc(
           "delete_feedback_item",
-          { p_feedback_id: feedbackId },
+          { p_feedback_id: feedbackId }
         );
         if (error) throw error;
 
@@ -1375,7 +1388,7 @@ function deleteFeedbackSubmission(feedbackId) {
         if (card) card.style.opacity = "1";
         alert("Could not delete: " + err.message);
       }
-    },
+    }
   );
 }
 
@@ -1400,13 +1413,13 @@ function openFeedbackAdminModal(feedbackId) {
       diagBox.innerHTML = `
         <strong style="display:block; color:var(--text); margin-bottom:4px;">📱 Device Diagnostics</strong>
         Version: ${escapeHTML(m.app_version || "-")} ${escapeHTML(
-          m.build_code || "",
-        )} • Theme: ${escapeHTML(m.theme || "-")} • Screen: ${escapeHTML(
-          m.viewport || "-",
-        )}<br/>
+        m.build_code || ""
+      )} • Theme: ${escapeHTML(m.theme || "-")} • Screen: ${escapeHTML(
+        m.viewport || "-"
+      )}<br/>
         From: ${escapeHTML(m.last_view || "-")} • Mode: ${
-          m.standalone ? "Installed PWA" : "Browser"
-        }<br/>
+        m.standalone ? "Installed PWA" : "Browser"
+      }<br/>
         UA: ${escapeHTML(m.ua_short || "-")}
       `;
       diagBox.classList.remove("hidden");

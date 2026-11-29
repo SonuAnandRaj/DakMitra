@@ -10,6 +10,7 @@ function switchTab(mode) {
   const tabsContainer = document.getElementById("auth-segmented-tabs");
   const authBtn = document.getElementById("auth-btn");
   const extraFields = document.getElementById("signup-extra-fields");
+  const passkeyWrap = document.getElementById("passkey-signin-wrap");
 
   hideAlert();
   if (mode === "signin") {
@@ -18,12 +19,14 @@ function switchTab(mode) {
     tabsContainer?.classList.remove("is-signup");
     authBtn.textContent = "Sign In";
     extraFields.classList.add("hidden");
+    passkeyWrap?.classList.remove("hidden");
   } else {
     signupTab.classList.add("active");
     signinTab.classList.remove("active");
     tabsContainer?.classList.add("is-signup");
     authBtn.textContent = "Create Account";
     extraFields.classList.remove("hidden");
+    passkeyWrap?.classList.add("hidden");
   }
 }
 
@@ -128,7 +131,11 @@ async function reportAuthAlert(
 
 // --- AUTHENTICATION & DEVICE REGISTRATION ---
 async function handleAuth() {
-  await ensureSupabaseReady();
+  const offlineActionMsg =
+    currentMode === "signup"
+      ? "Connect to internet to create an account."
+      : "Connect to internet to sign in.";
+  if (!(await ensureOnline(offlineActionMsg))) return;
   hideAlert();
   const email = document.getElementById("email").value.trim();
   const password = document.getElementById("password").value.trim();
@@ -499,9 +506,28 @@ async function forceLogoutBlockedUser(reasonMsg, alertMeta = null) {
 }
 
 async function signOutApp() {
-  await ensureSupabaseReady();
   teardownRealtimeSync();
-  await supabaseClient.auth.signOut();
+  try {
+    if (navigator.onLine) {
+      await ensureSupabaseReady();
+      if (supabaseClient) await supabaseClient.auth.signOut();
+    } else if (supabaseClient) {
+      await supabaseClient.auth.signOut({ scope: "local" });
+    }
+  } catch (_) {}
+
+  // Ensure Supabase auth token is cleared even if SDK could not load offline
+  try {
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("sb-") && k.endsWith("-auth-token")) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch (_) {}
+
   clearSessionCachesAndState();
   closeSidebar();
   checkUserSession();
@@ -531,7 +557,9 @@ async function registerDevicePasskey() {
 }
 
 async function signInWithDevice() {
-  await ensureSupabaseReady();
+  if (!(await ensureOnline("Connect to internet to sign in with device."))) {
+    return;
+  }
   hideAlert();
   const splashScreen = document.getElementById("splash-screen");
   showSplashScreen();

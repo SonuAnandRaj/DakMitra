@@ -598,7 +598,29 @@ async function viewHistory(postOfficeId) {
 
     html += `</div>`;
     contentDiv.innerHTML = html;
-    localStorage.setItem("dakmitra_history_" + postOfficeId, html);
+    try {
+      const historyKeys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("dakmitra_history_")) historyKeys.push(k);
+      }
+      if (historyKeys.length >= 25) {
+        historyKeys
+          .slice(0, historyKeys.length - 24)
+          .forEach((k) => localStorage.removeItem(k));
+      }
+      localStorage.setItem("dakmitra_history_" + postOfficeId, html);
+    } catch (_) {
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith("dakmitra_history_")) {
+            localStorage.removeItem(k);
+          }
+        }
+        localStorage.setItem("dakmitra_history_" + postOfficeId, html);
+      } catch (__) {}
+    }
   } catch (err) {
     if (isNetworkError(err)) {
       showCachedHistoryFallback();
@@ -687,11 +709,11 @@ function getManualEntryRowHTML(rowNumber = 1) {
               <circle cx="12" cy="10" r="3"></circle>
             </svg>
             <input
-              type="search"
-              inputmode="numeric"
+              type="text"
               class="manual-Pin"
-              placeholder="e.g. 231305"
+              placeholder="Auto-filled from Office"
               autocomplete="off"
+              readonly
             />
           </div>
         </div>
@@ -1449,13 +1471,22 @@ async function uploadExcel() {
       const batchDesc =
         document.getElementById("excel-batch-description")?.value.trim() || "";
 
+      const getSheetCell = (rowObj, targetKey) => {
+        if (rowObj[targetKey] !== undefined) return rowObj[targetKey];
+        const targetLower = targetKey.toLowerCase();
+        const foundKey = Object.keys(rowObj).find(
+          (k) => k.trim().toLowerCase() === targetLower
+        );
+        return foundKey !== undefined ? rowObj[foundKey] : "";
+      };
+
       const formattedData = [];
       const unknownOffices = new Set();
 
       for (let i = 0; i < jsonData.length; i++) {
         const row = jsonData[i];
-        const address = String(row["Address"] ?? "").trim();
-        const office = String(row["Office"] ?? "").trim();
+        const address = String(getSheetCell(row, "Address") ?? "").trim();
+        const office = String(getSheetCell(row, "Office") ?? "").trim();
         if (!address || !office) continue;
 
         const officeRec =
@@ -1468,7 +1499,7 @@ async function uploadExcel() {
         }
         if (isSelfParentOfficeRow(address, officeRec.office_name)) continue;
 
-        const rawPrio = String(row["Priority"] ?? "")
+        const rawPrio = String(getSheetCell(row, "Priority") ?? "")
           .trim()
           .toLowerCase();
         const isHighPrio =
@@ -1568,6 +1599,10 @@ async function uploadExcel() {
       alert("Error reading Excel file.");
       setButtonState(uploadBtn, "idle");
     }
+  };
+  reader.onerror = function () {
+    alert("Could not read the selected Excel file. Please try again.");
+    setButtonState(uploadBtn, "idle");
   };
   reader.readAsArrayBuffer(file);
 }

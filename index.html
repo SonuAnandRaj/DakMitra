@@ -346,7 +346,18 @@
             Sign In
           </button>
 
-          <div class="auth-divider">or</div>
+          <div id="passkey-signin-wrap">
+            <div class="auth-divider">or</div>
+
+            <button
+              type="button"
+              id="passkey-signin-btn"
+              class="dm-btn dm-btn-secondary dm-btn-full"
+              onclick="signInWithDevice()"
+            >
+              🔐 Sign In with Device
+            </button>
+          </div>
 
           <div id="auth-help-wrap" class="auth-help-wrap hidden">
             <button
@@ -3247,11 +3258,11 @@
                         <circle cx="12" cy="10" r="3"></circle>
                       </svg>
                       <input
-                        type="search"
-                        inputmode="numeric"
+                        type="text"
                         id="bulk-pin-input"
-                        placeholder="e.g. 231501"
+                        placeholder="Auto-filled from Office"
                         autocomplete="off"
+                        readonly
                       />
                     </div>
                   </div>
@@ -6774,10 +6785,10 @@
             </svg>
             <input
               type="text"
-              inputmode="numeric"
               id="inline-edit-pin"
-              placeholder="e.g. 231305"
+              placeholder="Auto-filled from Office"
               autocomplete="off"
+              readonly
             />
           </div>
         </div>

@@ -668,7 +668,11 @@ function switchDashboardView(viewId) {
     try {
       const openModals = Array.from(
         document.querySelectorAll(DISMISSIBLE_MODAL_SELECTOR)
-      );
+      ).sort((a, b) => {
+        const za = parseInt(getComputedStyle(a).zIndex, 10) || 0;
+        const zb = parseInt(getComputedStyle(b).zIndex, 10) || 0;
+        return za - zb;
+      });
       if (openModals.length > 0) {
         const topModal = openModals[openModals.length - 1];
         if (

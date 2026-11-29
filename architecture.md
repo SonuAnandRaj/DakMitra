@@ -188,21 +188,25 @@ Scripts load with `defer` in dependency order: `01` → `09` → `11` → `12` �
 
 ### Database Tables
 
-| Table                    | Purpose & Key Columns                                                                                                                                                                                     |
-| :----------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `post_offices`           | Master directory (`id`, `Address`, `Office`, `Pin`, `priority`, `is_deleted`, `user_id`, `last_modified_by`, `last_approved_by`, `upload_method`, BO/SO/HO staff)                                         |
-| `post_offices_history`   | Audit log (`post_office_id`, `action` [`INSERT`/`UPDATE`/`DELETE`], `old_data`, `new_data`, `changed_by`, `approved_by`, `changed_at`)                                                                    |
-| `office_staff`           | Parent Delivery Office (`HO`/`SO`) staff directory (`id`, `office_name`, `office_key`, `office_type`, `pm_*`, `spm_*`, `pa_list`, `mts_list`)                                                             |
-| `edit_requests`          | Community queue (`id`, `post_office_id`, `action_type`, `original_data`, `proposed_data`, `status`, `requested_by`, `last_approved_by`, `created_at`)                                                     |
-| `request_approvals`      | Votes per request (`edit_request_id`, `approved_by`, `is_admin`)                                                                                                                                          |
-| `profiles`               | User profile, privacy, approval & device lock (`id`, `name`, `employee_id`, `mobile`, `designation`, `avatar_url`, `show_mobile`, `device_id`, `approval_status`, `status_note`)                          |
-| `admins`                 | Admin allowlist (`id`, `email`)                                                                                                                                                                           |
-| `superadmins`            | Superadmin allowlist (`id`)                                                                                                                                                                               |
-| `app_settings`           | Key-value live CMS & access controls (`key`, `value`)                                                                                                                                                     |
-| `feedback_items`         | Bug reports & feature ideas (`id`, `user_id`, `type`, `category`, `severity`, `title`, `description`, `status`, `attachment_path`, `device_meta`, `admin_response`, `reviewed_by`, `resolved_in_version`) |
-| `feedback_votes`         | Upvotes / "Me Too" votes (`feedback_id`, `user_id`)                                                                                                                                                       |
-| `user_learning_progress` | Cloud-synced Leitner card state & leaderboard aggregates (`user_id`, `progress_json`, `mastered_count`, `streak_days`, `accuracy_pct`, `xp`, `leaderboard_opt_in`)                                        |
-| `superadmin_audit_logs`  | Immutable Superadmin action trail (`actor_id`, `action`, `target_table`, `target_id`, `old_data`, `new_data`, `created_at`)                                                                               |
+| Table                    | Purpose & Key Columns                                                                                                                                                                                                                                  |
+| :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `post_offices`           | Master directory (`id`, `Address`, `office_id`, `priority`, `is_deleted`, `user_id`, `last_modified_by`, `last_approved_by`, `upload_method`, `batch_id`, `inserted_at`, `address_updated_at`)                                                         |
+| `post_offices_history`   | Audit log (`post_office_id`, `action` [`INSERT`/`UPDATE`/`DELETE`], `old_data`, `new_data`, `changed_by`, `approved_by`, `changed_at`)                                                                                                                 |
+| `delivery_offices`       | Parent Delivery Office (`HO`/`SO`/`NSH`) directory & staff (`id`, `office_name`, `office_key`, `office_type`, `pin`, `pm_*`, `spm_*`, `pa_list`, `mts_list`)                                                                                           |
+| `branch_office_staff`    | Sparse `BO`/`SO`/`HO` staff contacts (`post_office_id`, `office_type`, `bpm_*`, `abpm_*`, `spm_*`, `pm_*`, `pa_list`, `mts_list`)                                                                                                                      |
+| `sync_meta`              | Per-table sync version counters (`table_name`, `version`) polled for delta sync                                                                                                                                                                        |
+| `upload_batches`         | Bulk/quick-add upload batch metadata (`id`, `upload_type`, `description`, `file_name`, `target_office`, `row_count`, `created_by`)                                                                                                                     |
+| `edit_requests`          | Community queue (`id`, `post_office_id`, `action_type`, `original_data`, `proposed_data`, `status`, `requested_by`, `last_approved_by`, `created_at`)                                                                                                  |
+| `request_approvals`      | Votes per request (`edit_request_id`, `approved_by`, `is_admin`)                                                                                                                                                                                       |
+| `profiles`               | User profile, privacy, approval, directory visibility, last seen & device lock (`id`, `name`, `employee_id`, `mobile`, `designation`, `avatar_url`, `show_mobile`, `hide_in_directory`, `last_seen_at`, `device_id`, `approval_status`, `status_note`) |
+| `admins`                 | Admin allowlist (`id`, `email`)                                                                                                                                                                                                                        |
+| `superadmins`            | Superadmin allowlist (`id`)                                                                                                                                                                                                                            |
+| `app_settings`           | Key-value live CMS, support contact & access controls (`key`, `value`)                                                                                                                                                                                 |
+| `auth_alerts`            | Auth & device-lock failure alerts for Superadmin (`id`, `event_type`, `user_id`, `email`, `error_message`, `source`, `device_meta`, `attempt_count`, `is_resolved`, `last_seen_at`)                                                                    |
+| `feedback_items`         | Bug reports & feature ideas (`id`, `user_id`, `type`, `category`, `severity`, `title`, `description`, `status`, `attachment_path`, `device_meta`, `admin_response`, `reviewed_by`, `resolved_in_version`)                                              |
+| `feedback_votes`         | Upvotes / "Me Too" votes (`feedback_id`, `user_id`)                                                                                                                                                                                                    |
+| `user_learning_progress` | Cloud-synced Leitner card state & leaderboard aggregates (`user_id`, `progress_json`, `mastered_count`, `streak_days`, `accuracy_pct`, `xp`, `leaderboard_opt_in`)                                                                                     |
+| `superadmin_audit_logs`  | Immutable Superadmin action trail (`actor_id`, `action`, `target_table`, `target_id`, `old_data`, `new_data`, `created_at`)                                                                                                                            |
 
 ### Storage Buckets
 
@@ -222,27 +226,31 @@ Scripts load with `defer` in dependency order: `01` → `09` → `11` → `12` �
 
 ## 6. LocalStorage Inventory
 
-| Key                                              | Format                              | Role                                                          |
-| :----------------------------------------------- | :---------------------------------- | :------------------------------------------------------------ |
-| `app-theme`                                      | `"light"` \| `"dark"` \| `"system"` | Theme preference (read pre-paint in `index.html`)             |
-| `dakmitra_app_version`                           | String (e.g. `"1.0.7"`)             | Detects version upgrades & triggers SW update                 |
-| `dakmitra_app_config`                            | JSON Object                         | Cached `app_settings` CMS & export flags                      |
-| `dakmitra_device_id`                             | String (`dev_...`)                  | Single-device login binding                                   |
-| `dakmitra_cached_profile`                        | JSON Object                         | Cached user profile + `email` + `is_admin` + `is_superadmin`  |
-| `dakmitra_offline_db`                            | JSON Array                          | Full active `post_offices` snapshot                           |
-| `dakmitra_offline_office_staff`                  | JSON Array                          | Cached `office_staff` parent delivery office contacts         |
-| `dakmitra_favorites`                             | JSON Array                          | Personal bookmarks saved on this device                       |
-| `dakmitra_search_history`                        | JSON Array (max 5)                  | Recent search terms (shared by Search & Directory)            |
-| `dakmitra_default_view`                          | `"list"` \| `"table"`               | Default Search layout                                         |
-| `dakmitra_export_mode`                           | `"show"` \| `"hide"`                | Visibility of Copy/CSV toolbar buttons                        |
-| `dakmitra_approvals_cache_pending` / `_resolved` | HTML String                         | First page cached for offline Approvals (cleared on sign-out) |
-| `dakmitra_history_<id>`                          | HTML String                         | Cached audit timeline per record                              |
-| `dakmitra_members_cache`                         | JSON Array                          | Cached Employees Directory snapshot                           |
-| `dakmitra_feedback_cache` / `_draft`             | HTML String / JSON                  | Offline Feedback board snapshot & form auto-save draft        |
-| `dakmitra_learning_progress_<uid>`               | JSON Object                         | User-scoped Leitner cards, streak, daily goal & XP            |
-| `dakmitra_learning_leaderboard_cache`            | JSON Object                         | Cached Division Leaderboard rows + timestamp                  |
-| `dakmitra_learn_smart_mix`                       | `"true"` \| `"false"`               | Smart Mix neighbor-trap preference                            |
-| `sb-*-auth-token`                                | JSON (Supabase managed)             | Read synchronously by `getInstantLocalSession()` for 0ms boot |
+| Key                                              | Format                              | Role                                                                      |
+| :----------------------------------------------- | :---------------------------------- | :------------------------------------------------------------------------ |
+| `app-theme`                                      | `"light"` \| `"dark"` \| `"system"` | Theme preference (read pre-paint in `index.html`)                         |
+| `dakmitra_app_version`                           | String (e.g. `"1.0.7"`)             | Detects version upgrades & triggers SW update                             |
+| `dakmitra_app_config`                            | JSON Object                         | Cached `app_settings` CMS & export flags                                  |
+| `dakmitra_device_id`                             | String (`dev_...`)                  | Single-device login binding                                               |
+| `dakmitra_cached_profile`                        | JSON Object                         | Cached user profile + `email` + `is_admin` + `is_superadmin`              |
+| `dakmitra_offline_db`                            | JSON Array                          | Slim `post_offices` snapshot (hydrated in memory with `delivery_offices`) |
+| `dakmitra_offline_delivery_offices`              | JSON Array                          | Cached `delivery_offices` parent delivery office contacts                 |
+| `dakmitra_offline_branch_staff`                  | JSON Array                          | Cached sparse `branch_office_staff` records                               |
+| `dakmitra_sync_meta`                             | JSON Object                         | Last synced `sync_meta` table versions                                    |
+| `dakmitra_last_seen_changelog`                   | String                              | Last dismissed release version for What's New dot                         |
+| `dakmitra_last_seen_ping_ts`                     | String (ms)                         | 15-minute throttle timestamp for `touch_last_seen()`                      |
+| `dakmitra_favorites`                             | JSON Array                          | Personal bookmarks saved on this device                                   |
+| `dakmitra_search_history`                        | JSON Array (max 5)                  | Recent search terms (shared by Search & Directory)                        |
+| `dakmitra_default_view`                          | `"list"` \| `"table"`               | Default Search layout                                                     |
+| `dakmitra_export_mode`                           | `"show"` \| `"hide"`                | Visibility of Copy/CSV toolbar buttons                                    |
+| `dakmitra_approvals_cache_pending` / `_resolved` | HTML String                         | First page cached for offline Approvals (cleared on sign-out)             |
+| `dakmitra_history_<id>`                          | HTML String                         | Cached audit timeline per record                                          |
+| `dakmitra_members_cache`                         | JSON Array                          | Cached Employees Directory snapshot                                       |
+| `dakmitra_feedback_cache` / `_draft`             | HTML String / JSON                  | Offline Feedback board snapshot & form auto-save draft                    |
+| `dakmitra_learning_progress_<uid>`               | JSON Object                         | User-scoped Leitner cards, streak, daily goal & XP                        |
+| `dakmitra_learning_leaderboard_cache`            | JSON Object                         | Cached Division Leaderboard rows + timestamp                              |
+| `dakmitra_learn_smart_mix`                       | `"true"` \| `"false"`               | Smart Mix neighbor-trap preference                                        |
+| `sb-*-auth-token`                                | JSON (Supabase managed)             | Read synchronously by `getInstantLocalSession()` for 0ms boot             |
 
 ---
 

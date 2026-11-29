@@ -1665,7 +1665,9 @@ async function loadApprovalsBatch(forceStart = false) {
         cache.initialHasMore = approvalsHasMore;
         cache.totalCount = totalCount;
         cache.page = 1;
-        localStorage.setItem("dakmitra_approvals_cache_" + activeTab, html);
+        try {
+          localStorage.setItem("dakmitra_approvals_cache_" + activeTab, html);
+        } catch (_) {}
       }
     } else {
       if (contentDiv) contentDiv.insertAdjacentHTML("beforeend", html);
@@ -1772,15 +1774,23 @@ async function deleteOwnRequest(reqId) {
       if (card) card.style.display = "none";
 
       try {
-        const { error } = await supabaseClient
+        const { data: deletedRows, error } = await supabaseClient
           .from("edit_requests")
           .delete()
           .eq("id", reqId)
-          .eq("status", "PENDING");
+          .eq("status", "PENDING")
+          .select("id");
 
         if (error) throw error;
 
-        showToast("🗑️ Your request has been deleted.");
+        if (!deletedRows || deletedRows.length === 0) {
+          showToast(
+            "ℹ️ This request was already resolved and could not be deleted.",
+            "info"
+          );
+        } else {
+          showToast("🗑️ Your request has been deleted.");
+        }
         invalidateApprovalsCache();
         switchApprovalTab(currentApprovalTab, true);
       } catch (err) {

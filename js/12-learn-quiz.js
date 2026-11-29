@@ -1692,7 +1692,10 @@ function pauseOrLeaveLearnView() {
     learnState.quiz.autoNextTimer = null;
   }
   if (learnState.quiz.active) {
+    const hadAnswers = learnState.quiz.index > 0 || learnState.quiz.answered;
     learnState.quiz.active = false;
+    learnState.quiz.customPool = null;
+    if (hadAnswers) scheduleLearnCloudSync(400);
     document.getElementById("learn-top-controls")?.classList.remove("hidden");
     document.getElementById("quiz-active-view")?.classList.add("hidden");
     document.getElementById("quiz-summary-view")?.classList.add("hidden");
@@ -2695,9 +2698,26 @@ function handleIntruderAnswer(selectedIdx) {
       }`
     : `❌ "${chosen.record.Address}" belongs to ${item.targetOffice}. Intruder was "${intr.Address}" → ${intr.Office}`;
 
-  // If user wrongly tapped a real member, also record a miss on that member
+  // If user wrongly tapped a real member, flag it for review without double-counting question stats
   if (!isCorrect && chosen?.record) {
-    recordLearnCardOutcome(chosen.record.id, "again", null, "quiz");
+    const prog = getLearnProgress();
+    const cid = String(chosen.record.id);
+    const now = Date.now();
+    const prev = prog.cards[cid] || {
+      box: 0,
+      dueAt: 0,
+      hits: 0,
+      misses: 0,
+      avgMs: 0,
+      lastSeen: 0,
+    };
+    prog.cards[cid] = {
+      ...prev,
+      box: 0,
+      misses: prev.misses + 1,
+      dueAt: now + LEARN_BOX_INTERVALS_MS[0],
+      lastSeen: now,
+    };
   }
 
   finishQuizAnswer(isCorrect, intr, note);

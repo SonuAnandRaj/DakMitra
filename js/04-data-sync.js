@@ -296,6 +296,7 @@ function upsertLocalDeliveryOffice(row) {
 
   if (identityChanged) {
     hydrateAllCachedPostOffices();
+    buildSearchIndex();
   }
 
   // Live-update open modal if user is viewing this parent office
@@ -352,6 +353,7 @@ function removeLocalDeliveryOffice(rowOrId) {
   rebuildDeliveryOfficesMaps();
   persistDeliveryOfficesCache();
   hydrateAllCachedPostOffices();
+  buildSearchIndex();
   scheduleLocalUiRefresh();
 }
 
@@ -1206,6 +1208,7 @@ function removeLocalPostOffice(id) {
     (r) => String(r.id) !== String(id)
   );
   if (cachedPostOffices.length === beforeLen) return;
+  searchIndexMap.delete(String(id));
   clearFuseCache();
 
   if (
@@ -1228,7 +1231,6 @@ function scheduleLocalUiRefresh() {
   clearTimeout(uiRefreshTimer);
   uiRefreshTimer = setTimeout(() => {
     buildPinSuffixIndex();
-    buildSearchIndex();
     const statAddrEl = document.getElementById("stat-addresses");
     const statOffEl = document.getElementById("stat-offices");
     if (statAddrEl) statAddrEl.textContent = cachedPostOffices.length;
@@ -1251,6 +1253,16 @@ function scheduleLocalUiRefresh() {
 
 function refreshSearchInPlace(silent = true) {
   const displayArea = document.getElementById("results-display-area");
+  if (
+    silent &&
+    (document
+      .getElementById("force-ai-search-btn")
+      ?.classList.contains("loading") ||
+      displayArea?.querySelector(".ai-result-card, .ai-fallback-banner"))
+  ) {
+    return;
+  }
+
   const prevScroll = displayArea ? displayArea.scrollTop : 0;
   const prevLimit = window.searchDisplayLimit || 10;
 
@@ -1520,6 +1532,24 @@ function initSuperadminAlertsRealtime() {
           supabaseClient.removeChannel(superadminAlertsChannel);
           superadminAlertsChannel = null;
         }
+        if (
+          document.visibilityState === "visible" &&
+          navigator.onLine &&
+          isCurrentUserSuperadmin
+        ) {
+          setTimeout(() => {
+            if (
+              document.visibilityState === "visible" &&
+              navigator.onLine &&
+              isCurrentUserSuperadmin
+            ) {
+              initSuperadminAlertsRealtime();
+              if (typeof refreshSuperadminAlertsBadge === "function") {
+                refreshSuperadminAlertsBadge();
+              }
+            }
+          }, 3000);
+        }
       }
     });
 }
@@ -1663,7 +1693,6 @@ async function hydrateOnlineState(attempt = 1) {
     }
     initRealtimeSync();
 
-    initRealtimeSync();
     if (isCurrentUserSuperadmin) {
       if (typeof refreshSuperadminAlertsBadge === "function") {
         refreshSuperadminAlertsBadge();

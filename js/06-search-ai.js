@@ -398,6 +398,19 @@ function toggleVoiceInput({
       if (typeof onTranscript === "function") onTranscript(transcript);
     }
   };
+  recognition.onerror = (event) => {
+    const code = event?.error || "";
+    if (code === "aborted") return;
+    if (code === "not-allowed" || code === "service-not-allowed") {
+      showToast("⚠️ Microphone permission denied.", "warning");
+    } else if (code === "no-speech") {
+      showToast("⚠️ Didn't catch that. Tap mic and try again.", "warning");
+    } else if (code === "network") {
+      showOfflineToast("Voice search requires internet.", true);
+    } else {
+      showToast("⚠️ Voice search could not start.", "warning");
+    }
+  };
   recognition.onend = () => {
     micBtn.classList.remove("listening");
     micBtn.style.color = "";
@@ -424,33 +437,6 @@ function startVoiceSearch() {
 }
 
 // --- CORE SEARCH EXECUTION & RENDERING ---
-// Helper: Computes highlight indices so phonetic matches underline cleanly in List/Table views
-function findPhoneticMatchIndices(originalText, qKey) {
-  const text = String(originalText || "");
-  if (!text || !qKey) return [];
-
-  const coreText = text.replace(
-    /\s+\b(?:e\.?d\.?b\.?o\.?|g\.?p\.?o\.?|b\.?o\.?|s\.?o\.?|h\.?o\.?|p\.?o\.?)\b\.?$/i,
-    ""
-  );
-
-  // Full address/office phonetic match -> highlight full core name (excluding BO/SO/HO)
-  if (coreText && postalPhoneticKey(coreText) === qKey) {
-    return [[0, coreText.length - 1]];
-  }
-
-  // Word-level phonetic match -> highlight the matching word
-  const wordRegex = /\S+/g;
-  let m;
-  while ((m = wordRegex.exec(text)) !== null) {
-    const wKey = postalPhoneticKey(m[0]);
-    if (wKey && (wKey === qKey || wKey.startsWith(qKey))) {
-      return [[m.index, m.index + m[0].length - 1]];
-    }
-  }
-
-  return coreText ? [[0, coreText.length - 1]] : [];
-}
 
 // Evaluates match strength across 5 pools (0 = strongest, 4 = weakest):
 // Pool 0: Exact core or exact phonetic match (regular village beats prefix-only BO)
@@ -1140,7 +1126,11 @@ function triggerSearch(hidePanels = false, options = {}) {
     closeAllDropdowns();
   }
 
-  if (!cachedPostOffices || cachedPostOffices.length === 0) return;
+  if (!cachedPostOffices || cachedPostOffices.length === 0) {
+    currentFilteredData = [];
+    renderResults(false, silent, Boolean(options?.isTyping));
+    return;
+  }
 
   const searchInput = document.getElementById("search-input").value.trim();
   const filterVal = document.querySelector(
@@ -2236,17 +2226,6 @@ async function fetchVillageGeoContext(query, signal) {
     if (e.name === "AbortError") throw e;
   }
 
-  const lowerQ = cleanQuery.toLowerCase();
-  if (
-    lowerQ.includes("lapsi") ||
-    lowerQ.includes("nauha") ||
-    lowerQ.includes("khutaha")
-  ) {
-    geoHints.push(
-      `CRITICAL LOCAL KNOWLEDGE: Village "${cleanQuery}" is located in the Kachhwa / Majhawa block of Mirzapur district. Its sorting office is Kachhwa SO with PIN code 231501.`
-    );
-  }
-
   return geoHints;
 }
 
@@ -2278,45 +2257,16 @@ async function executeAiOfficeEstimation(query) {
     const divisionDirectoryContext =
       buildDivisionOfficeDirectoryContext(exactUserQuery);
 
-    const prompt = `You are an expert India Post mail sorting assistant for Mirzapur and Sonbhadra districts (Uttar Pradesh, PIN 231xxx).
-  
-  The user searched for a village, mohalla, locality, or post office that was NOT found in the local database:
-  User Search: "${exactUserQuery}"
-  
-  Live Postal & Local Hints Found:
-  ${
-    geoHints.length > 0
-      ? geoHints.join("\n")
-      : "No direct online hints found. Use your geographic knowledge of Mirzapur and Sonbhadra districts."
-  }
-  
-  Official Delivery Offices (SO/HO) in our DakMitra Database:
-  ${divisionDirectoryContext}
-  
-  Rules:
-  1. Identify the most likely serving Delivery Post Office (SO or HO) from the list above for "${exactUserQuery}" in Mirzapur or Sonbhadra district.
-  2. Keep "searched_text" strictly as "${exactUserQuery}" (do not add "BO" or rename what the user typed).
-  3. Put the nearest Branch Office (BO) or beat area in "serving_bo_or_beat" if known, otherwise leave it as "".
-  4. Pick "recommended_office" using the EXACT office name from the Delivery Office list above whenever possible.
-  5. Return ONLY a valid JSON array with 1 to 2 best matches (no markdown, no extra explanation outside JSON). If the place clearly does not exist in Mirzapur or Sonbhadra, return [].
-  
-  Exact JSON format:
-  [
-    {
-      "searched_text": "${exactUserQuery}",
-      "serving_bo_or_beat": "Nearest BO or Block Name (or empty string)",
-      "recommended_office": "Exact SO/HO Name from list",
-      "district": "Mirzapur or Sonbhadra",
-      "pin": "6-digit PIN code",
-      "confidence": "High, Medium, or Low",
-      "reason": "Short 1-2 line explanation of why mail for this locality routes to this office."
-    }
-  ]`;
-
     await ensureSupabaseReady();
     const { data, error } = await supabaseClient.functions.invoke(
       "ai-postal-search",
-      { body: { prompt } }
+      {
+        body: {
+          query: exactUserQuery,
+          geoHints,
+          divisionContext: divisionDirectoryContext,
+        },
+      }
     );
 
     if (thisRequestId !== aiLatestRequestId) return;
@@ -2490,9 +2440,14 @@ function copyResults() {
         `Address: ${r.item.Address} | Office: ${r.item.Office} | Pin ${r.item.Pin}`
     )
     .join("\n");
-  navigator.clipboard
-    .writeText(text)
-    .then(() => showToast("📋 List copied to clipboard!"));
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => showToast("📋 List copied to clipboard!"))
+      .catch(() => showToast("⚠️ Could not copy to clipboard.", "warning"));
+  } else {
+    showToast("⚠️ Clipboard access not supported here.", "warning");
+  }
 }
 
 function exportCSV() {

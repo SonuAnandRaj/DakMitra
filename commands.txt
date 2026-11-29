@@ -29,3 +29,5 @@ VS code to generate one big file
 
 Get-ChildItem -Recurse -Include *.html,*.css,*.js,*.json | Where-Object { $_.FullName -notmatch '\\(node_modules|\.git)\\' } | ForEach-Object { "`n// ===== FILE: $($_.FullName.Replace((Get-Location).Path + '\', '')) =====`n" + (Get-Content $_.FullName -Raw) } | Set-Content dakmitra_bundle.txt -Encoding UTF8 
 -----------------
+
+npx supabase db dump --db-url "postgresql://postgres.mbaxhhpktidwkxvnvcgx:Thisismy1stdatabase@aws-0-ap-south-1.pooler.supabase.com:5432/postgres" --schema public -f schema.sql
