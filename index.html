@@ -9403,6 +9403,222 @@
             We will send a reset link to your registered email. Open the link to
             set your new password.
           </p>
+          <p class="auth-pw-hint" style="margin-top: 6px">
+            Your new password must be greater than 6 characters (at least 7
+            characters).
+          </p>
+          <div class="modal-actions" style="margin-top: 16px">
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary"
+              style="flex: 0.45"
+              onclick="closeForgotPasswordModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="fp-send-btn"
+              class="dm-btn dm-btn-primary"
+              style="flex: 1"
+              onclick="sendForgotPasswordLink()"
+            >
+              Send Reset Link
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 2: Set New Password (Shown after opening reset link) -->
+        <div id="fp-reset-step" class="hidden">
+          <p class="auth-pw-hint" style="margin-bottom: 6px">
+            Recovery link verified. Enter a new password for your account.
+          </p>
+          <p class="auth-pw-hint" style="margin-bottom: 12px">
+            Password must be greater than 6 characters (at least 7 characters).
+          </p>
+          <div class="input-group" style="margin-bottom: 12px">
+            <label for="fp-new-password">New Password</label>
+            <input
+              type="password"
+              id="fp-new-password"
+              placeholder="At least 6 characters"
+              autocomplete="new-password"
+            />
+          </div>
+          <div class="input-group" style="margin-bottom: 14px">
+            <label for="fp-confirm-password">Confirm New Password</label>
+            <input
+              type="password"
+              id="fp-confirm-password"
+              placeholder="Re-enter new password"
+              autocomplete="new-password"
+            />
+          </div>
+          <div class="modal-actions" style="margin-top: 16px">
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary"
+              style="flex: 0.45"
+              onclick="closeForgotPasswordModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="fp-save-btn"
+              class="dm-btn dm-btn-primary"
+              style="flex: 1"
+              onclick="submitRecoveryNewPassword()"
+            >
+              Update Password
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHANGE PASSWORD MODAL (LOGGED-IN USERS) -->
+    <div
+      id="change-password-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeChangePasswordModal();"
+    >
+      <div
+        class="modal-card edit-modal-card"
+        style="max-width: 410px; width: 92%"
+      >
+        <div class="dm-header" style="margin-bottom: 14px">
+          <div class="dm-header-left">
+            <div class="dm-icon-badge">🔒</div>
+            <div>
+              <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                Change Password
+              </h3>
+              <span style="font-size: 12px; color: var(--text-light)">
+                Choose a new password for your account
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="dm-close-btn"
+            onclick="closeChangePasswordModal()"
+            title="Close"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div id="cp-alert-box" class="alert"></div>
+
+        <div class="input-group" style="margin-bottom: 12px">
+          <label for="cp-current-password">Current Password</label>
+          <input
+            type="password"
+            id="cp-current-password"
+            placeholder="Enter current password"
+            autocomplete="current-password"
+          />
+        </div>
+
+        <div class="input-group" style="margin-bottom: 12px">
+          <label for="cp-new-password">New Password</label>
+          <input
+            type="password"
+            id="cp-new-password"
+            placeholder="At least 6 characters"
+            autocomplete="new-password"
+          />
+        </div>
+
+        <div class="input-group" style="margin-bottom: 14px">
+          <label for="cp-confirm-password">Confirm New Password</label>
+          <input
+            type="password"
+            id="cp-confirm-password"
+            placeholder="Re-enter new password"
+            autocomplete="new-password"
+          />
+        </div>
+
+        <div class="modal-actions" style="margin-top: 16px">
+          <button
+            type="button"
+            class="dm-btn dm-btn-secondary"
+            style="flex: 0.45"
+            onclick="closeChangePasswordModal()"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            id="cp-save-btn"
+            class="dm-btn dm-btn-primary"
+            style="flex: 1"
+            onclick="submitChangePassword()"
+          >
+            Save Password
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- FORGOT PASSWORD & RECOVERY RESET MODAL -->
+    <div
+      id="forgot-password-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeForgotPasswordModal();"
+    >
+      <div
+        class="modal-card edit-modal-card"
+        style="max-width: 410px; width: 92%"
+      >
+        <div class="dm-header" style="margin-bottom: 14px">
+          <div class="dm-header-left">
+            <div class="dm-icon-badge">🔑</div>
+            <div>
+              <h3
+                id="fp-modal-title"
+                class="modal-title"
+                style="margin: 0; font-size: 19px"
+              >
+                Forgot Password
+              </h3>
+              <span
+                id="fp-modal-subtitle"
+                style="font-size: 12px; color: var(--text-light)"
+              >
+                Receive a password reset link by email
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="dm-close-btn"
+            onclick="closeForgotPasswordModal()"
+            title="Close"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div id="fp-alert-box" class="alert"></div>
+
+        <!-- Step 1: Request Reset Link -->
+        <div id="fp-request-step">
+          <div class="input-group" style="margin-bottom: 14px">
+            <label for="fp-email-input">Registered Email Address</label>
+            <input
+              type="email"
+              id="fp-email-input"
+              placeholder="name@example.com"
+              autocomplete="email"
+            />
+          </div>
+          <p class="auth-pw-hint">
+            We will send a reset link to your registered email. Open the link to
+            set your new password.
+          </p>
           <div class="modal-actions" style="margin-top: 16px">
             <button
               type="button"

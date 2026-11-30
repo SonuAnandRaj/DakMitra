@@ -271,10 +271,10 @@ async function submitRecoveryNewPassword() {
   const confPw = document.getElementById("fp-confirm-password")?.value || "";
   setModalAlert("fp-alert-box", "");
 
-  if (newPw.length < 6) {
+  if (newPw.length <= 6) {
     setModalAlert(
       "fp-alert-box",
-      "New password must be at least 6 characters."
+      "New password must be greater than 6 characters (at least 7 characters)."
     );
     document.getElementById("fp-new-password")?.focus();
     return;
