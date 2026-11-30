@@ -1480,6 +1480,8 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
   const batchIdVal = String(req.proposed_data?.batch_id || "").trim();
 
   let actionBarHtml = "";
+  const adminDrawerBtns = [];
+
   if (req.status === "PENDING") {
     const isOwnRequest =
       currentUserId && String(req.requested_by) === String(currentUserId);
@@ -1510,7 +1512,6 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
         }
       </div>`;
   } else if (req.status === "APPROVED") {
-    const undoBtns = [];
     if (canAdminUndo && req.post_office_id) {
       const canUndoAddOrEdit =
         (req.action_type === "ADD" || req.action_type === "EDIT") &&
@@ -1519,11 +1520,11 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
         req.action_type === "DELETE" && req.po_is_deleted === true;
 
       if (canUndoAddOrEdit) {
-        undoBtns.push(
+        adminDrawerBtns.push(
           `<button type="button" onclick="undoApprovedRequest('${safeReqIdJs}')" class="dm-btn dm-btn-danger-soft dm-btn-sm">↩️ Undo</button>`
         );
       } else if (canUndoDelete) {
-        undoBtns.push(
+        adminDrawerBtns.push(
           `<button type="button" onclick="undoApprovedRequest('${safeReqIdJs}')" class="dm-btn dm-btn-success-soft dm-btn-sm">↩️ Restore</button>`
         );
       }
@@ -1533,7 +1534,7 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
         batchIdVal &&
         req.po_is_deleted !== true
       ) {
-        undoBtns.push(
+        adminDrawerBtns.push(
           `<button type="button" onclick="undoUploadBatch('${escapeForOnclick(
             batchIdVal
           )}')" class="dm-btn dm-btn-secondary dm-btn-sm" title="Undo entire upload batch ${escapeHTML(
@@ -1546,11 +1547,6 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
     actionBarHtml = `
       <div class="appr-resolved-footer">
         <span class="appr-resolved-status" style="color: var(--success-text);">✅ Request Approved & Merged</span>
-        ${
-          undoBtns.length > 0
-            ? `<div class="appr-resolved-actions">${undoBtns.join("")}</div>`
-            : ""
-        }
       </div>`;
   } else if (req.status === "REJECTED") {
     let rejecterText = "";
@@ -1568,14 +1564,15 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
       (req.action_type === "ADD" ||
         (req.post_office_id && req.po_is_deleted !== true));
 
+    if (canReopen) {
+      adminDrawerBtns.push(
+        `<button type="button" onclick="reopenRejectedRequest('${safeReqIdJs}')" class="dm-btn dm-btn-secondary dm-btn-sm">🔄 Re-open</button>`
+      );
+    }
+
     actionBarHtml = `
       <div class="appr-resolved-footer">
         <span class="appr-resolved-status" style="color: #b91c1c;">❌ Request Rejected${rejecterText}</span>
-        ${
-          canReopen
-            ? `<div class="appr-resolved-actions"><button type="button" onclick="reopenRejectedRequest('${safeReqIdJs}')" class="dm-btn dm-btn-secondary dm-btn-sm">🔄 Re-open</button></div>`
-            : ""
-        }
       </div>`;
   } else if (req.status === "REVERTED") {
     actionBarHtml = `
@@ -1584,17 +1581,28 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
       </div>`;
   }
 
-  const cardExtraCls =
+  const hasAdminDrawer = adminDrawerBtns.length > 0;
+  const adminDrawerHtml = hasAdminDrawer
+    ? `<div class="dm-card-admin-drawer">${adminDrawerBtns.join("")}</div>`
+    : "";
+
+  const cardExtraCls = [
     req.status === "REVERTED"
       ? "is-reverted"
       : req.action_type === "DELETE"
       ? "is-delete"
-      : "";
+      : "",
+    hasAdminDrawer ? "dm-has-admin-actions" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return `
     <div id="approval-card-${escapeHTML(
       req.id
-    )}" class="approval-card ${cardExtraCls}">
+    )}" class="approval-card ${cardExtraCls}"${
+    hasAdminDrawer ? ` onclick="toggleCardAdminActions(this, event)"` : ""
+  }>
       <div style="font-size: 14px; margin-bottom: 12px; color: var(--text); line-height: 1.4;">${changesHtml}</div>
       <div class="approval-meta-box">
         <div>👤 Requested by: ${renderUserProfileLink(
@@ -1611,6 +1619,7 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
         ${revertDetailsHtml}
       </div>
       ${actionBarHtml}
+      ${adminDrawerHtml}
     </div>`;
 }
 

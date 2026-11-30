@@ -682,26 +682,8 @@ async function viewHistory(postOfficeId) {
           ? buildBatchReferenceButtonHTML(batchInfo)
           : "";
 
-      const historyBatchEditBtnHtml =
-        canAdminUndo && batchId
-          ? `<div><button
-               type="button"
-               class="dm-history-batch-edit-btn"
-               onclick="event.stopPropagation(); openBatchRefEditorFromHistory('${escapeForOnclick(
-                 batchId
-               )}', '${escapeForOnclick(postOfficeId)}')"
-             >${
-               batchInfo?.reference_path
-                 ? "✏️ Edit Batch / File"
-                 : "📎 Attach File / Edit Note"
-             }</button></div>`
-          : "";
-
       const batchDetailsHtml =
-        batchInfo?.description ||
-        batchMetaParts.length > 0 ||
-        batchRefBtnHtml ||
-        historyBatchEditBtnHtml
+        batchInfo?.description || batchMetaParts.length > 0 || batchRefBtnHtml
           ? `<div class="dm-batch-note">
                ${
                  batchInfo?.description
@@ -716,7 +698,6 @@ async function viewHistory(postOfficeId) {
                    : ""
                }
                ${batchRefBtnHtml}
-               ${historyBatchEditBtnHtml}
              </div>`
           : "";
 
@@ -777,17 +758,28 @@ async function viewHistory(postOfficeId) {
           </div>`;
       }
 
-      let adminUndoActionsHtml = "";
+      const adminBtns = [];
+      if (canAdminUndo && batchId) {
+        adminBtns.push(
+          `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="openBatchRefEditorFromHistory('${escapeForOnclick(
+            batchId
+          )}', '${escapeForOnclick(postOfficeId)}')">${
+            batchInfo?.reference_path
+              ? "✏️ Edit Batch / File"
+              : "📎 Attach File / Note"
+          }</button>`
+        );
+      }
+
       if (canAdminUndo && !isRevertLog && !log.reverted_at && log.id) {
-        const btns = [];
         const safeLogIdJs = escapeForOnclick(log.id);
 
         if (log.action === "INSERT" && !latestIsDeleted) {
-          btns.push(
+          adminBtns.push(
             `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">↩️ Undo Add</button>`
           );
           if (batchId && !batchInfo?.reverted_at) {
-            btns.push(
+            adminBtns.push(
               `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="undoBatchFromHistory('${escapeForOnclick(
                 batchId
               )}', '${escapeForOnclick(postOfficeId)}')">📦 Undo Batch</button>`
@@ -795,29 +787,32 @@ async function viewHistory(postOfficeId) {
           }
         } else if (log.action === "UPDATE") {
           if (!oldDel && newDel && latestIsDeleted) {
-            btns.push(
+            adminBtns.push(
               `<button type="button" class="dm-btn dm-btn-success-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">♻️ Restore</button>`
             );
           } else if (oldDel && !newDel && !latestIsDeleted) {
-            btns.push(
+            adminBtns.push(
               `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">↩️ Undo Restore</button>`
             );
           } else if (oldDel === newDel && !latestIsDeleted) {
-            btns.push(
+            adminBtns.push(
               `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">↩️ Undo Edit</button>`
             );
           }
         }
-
-        if (btns.length > 0) {
-          adminUndoActionsHtml = `<div class="history-card-actions">${btns.join(
-            ""
-          )}</div>`;
-        }
       }
 
+      const hasAdminDrawer = adminBtns.length > 0;
+      const adminUndoActionsHtml = hasAdminDrawer
+        ? `<div class="dm-card-admin-drawer">${adminBtns.join("")}</div>`
+        : "";
+
       html += `
-        <div class="history-entry-card ${isRevertLog ? "is-revert-log" : ""}">
+        <div class="history-entry-card ${isRevertLog ? "is-revert-log" : ""} ${
+        hasAdminDrawer ? "dm-has-admin-actions" : ""
+      }"${
+        hasAdminDrawer ? ` onclick="toggleCardAdminActions(this, event)"` : ""
+      }>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;">
             ${actionBadge}
             <span style="font-size: 12px; color: var(--text-light); font-weight: 600;">${dateStr}</span>

@@ -424,6 +424,41 @@ function closeAllDropdowns() {
     .querySelectorAll(".autocomplete-dropdown.show")
     .forEach((el) => el.classList.remove("show"));
 }
+
+// --- SHARED TAP-TO-REVEAL ADMIN ACTIONS DRAWER (Approvals, History & Duplicates) ---
+function toggleCardAdminActions(cardEl, event) {
+  if (!cardEl) return;
+
+  if (event?.target) {
+    if (
+      event.target.closest(
+        "button, a, input, select, textarea, label, .dup-row-item"
+      )
+    ) {
+      return;
+    }
+  }
+
+  const sel = window.getSelection ? window.getSelection() : null;
+  if (sel && String(sel.toString() || "").trim().length > 0) return;
+
+  const isAlreadyOpen = cardEl.classList.contains("is-actions-open");
+  const scope =
+    cardEl.closest(
+      "#approvals-content, #history-modal-content, #dup-groups-list"
+    ) || cardEl.parentElement;
+
+  if (scope) {
+    scope
+      .querySelectorAll(".dm-has-admin-actions.is-actions-open")
+      .forEach((el) => {
+        if (el !== cardEl) el.classList.remove("is-actions-open");
+      });
+  }
+
+  cardEl.classList.toggle("is-actions-open", !isAlreadyOpen);
+  if (navigator.vibrate) navigator.vibrate(14);
+}
 // --- UNIFIED POSTAL PHONETIC KEY (EXACT 1:1 PORT OF SUPABASE public.postal_phonetic_key) ---
 const _phoneticKeyCache = new Map();
 

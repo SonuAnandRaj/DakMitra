@@ -5167,6 +5167,9 @@ function buildDuplicateGroupCardHTML(group) {
     );
   }
 
+  let hasUndoDrawer = false;
+  let undoDrawerHtml = "";
+
   if (canAdminResolve) {
     if (!group.isReviewed) {
       const validLabel =
@@ -5182,9 +5185,11 @@ function buildDuplicateGroupCardHTML(group) {
         );
       }
     } else {
-      footerBtns.push(
-        `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="confirmUnresolveDuplicateGroup('${safeKeyJs}')">↩️ Undo Review</button>`
-      );
+      hasUndoDrawer = true;
+      undoDrawerHtml = `
+        <div class="dm-card-admin-drawer">
+          <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="confirmUnresolveDuplicateGroup('${safeKeyJs}')">↩️ Undo Review</button>
+        </div>`;
     }
   } else if (selectedCount === 0 && !group.isReviewed) {
     footerBtns.push(
@@ -5192,18 +5197,23 @@ function buildDuplicateGroupCardHTML(group) {
     );
   }
 
-  const cardToneCls = group.isReopened
-    ? "is-reopened"
-    : group.isReviewed
-    ? "is-reviewed"
-    : group.isMixedRisk
-    ? "is-high-risk"
-    : "";
+  const cardToneCls = [
+    group.isReopened
+      ? "is-reopened"
+      : group.isReviewed
+      ? "is-reviewed"
+      : group.isMixedRisk
+      ? "is-high-risk"
+      : "",
+    hasUndoDrawer ? "dm-has-admin-actions" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return `
     <div class="dup-group-card ${cardToneCls}" data-dup-key="${escapeHTML(
     group.matchKey
-  )}">
+  )}"${hasUndoDrawer ? ` onclick="toggleCardAdminActions(this, event)"` : ""}>
       <div class="dup-group-head">
         <div class="dup-group-title-row">
           <div class="dup-group-title">${escapeHTML(group.displayTitle)}</div>
@@ -5223,6 +5233,7 @@ function buildDuplicateGroupCardHTML(group) {
           ? `<div class="dup-group-footer">${footerBtns.join("")}</div>`
           : ""
       }
+      ${undoDrawerHtml}
     </div>`;
 }
 

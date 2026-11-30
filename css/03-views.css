@@ -2392,6 +2392,45 @@ body.keyboard-open .quick-delete-selected-chips.is-expanded {
   border-top: 1px dashed var(--border);
 }
 
+/* Tap-to-Reveal Admin Actions Drawer (Approvals Resolved, Record History & Duplicates Reviewed) */
+.dm-has-admin-actions {
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dm-has-admin-actions.is-actions-open {
+  border-color: var(--primary);
+  box-shadow: 0 8px 20px -10px rgba(79, 70, 229, 0.25);
+}
+
+.dm-card-admin-drawer {
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.dm-has-admin-actions.is-actions-open .dm-card-admin-drawer {
+  display: flex;
+  animation: fadeInDown 0.2s var(--dm-ease-smooth);
+}
+
+.dup-group-card.dm-has-admin-actions .dm-card-admin-drawer {
+  margin-top: 0;
+  padding-top: 8px;
+}
+
+.dup-group-card .dm-card-admin-drawer .dm-btn {
+  height: 34px;
+  padding: 0 11px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+
 /* --- UPLOAD, BULK ENTRY & EXCEL CARDS --- */
 .upload-card {
   background: var(--card-bg);
