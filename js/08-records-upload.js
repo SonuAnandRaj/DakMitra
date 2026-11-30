@@ -422,6 +422,9 @@ async function viewHistory(postOfficeId) {
       if (log.reverted_by) userIdsToFetch.add(log.reverted_by);
       const bId = log.new_data?.batch_id || log.old_data?.batch_id;
       if (bId) batchIdsToFetch.add(String(bId));
+      if (log.new_data?.verification_batch_id) {
+        batchIdsToFetch.add(String(log.new_data.verification_batch_id));
+      }
       if (log.new_data?.reverted_batch_id) {
         batchIdsToFetch.add(String(log.new_data.reverted_batch_id));
       }
@@ -548,7 +551,26 @@ async function viewHistory(postOfficeId) {
         return `<div style="margin-bottom: 4px;">${prefix} ${newHtml}</div>`;
       };
 
+      const formatPrioTier = (prioVal, addrStr) => {
+        if (detectOfficeType(addrStr)) {
+          return Number(prioVal) >= 1 ? "📮 Office ⚡" : "📮 Office";
+        }
+        const p = Number(prioVal);
+        if (p >= 1) return "⚡ Priority";
+        if (p === -1) return "⚠️ Unverified";
+        return "✅ Verified";
+      };
+
       const isRevertLog = Boolean(log.new_data?.is_revert);
+      const isVerificationLog =
+        log.action === "UPDATE" && Boolean(log.new_data?.is_verification_event);
+      const verEventType = String(log.new_data?.verification_event_type || "");
+      const verSource = String(log.new_data?.verification_source || "");
+      const verUploadMethod = String(
+        log.new_data?.verification_upload_method || "bulk_same_office"
+      );
+      const uploadedAddr = String(log.new_data?.uploaded_address || "").trim();
+      const verNote = String(log.new_data?.verification_note || "").trim();
       const revertAction = String(log.new_data?.revert_action || "");
       const revertLogReason = log.new_data?.revert_reason || "";
       const revertedBatchId = log.new_data?.reverted_batch_id || "";
@@ -578,10 +600,26 @@ async function viewHistory(postOfficeId) {
             UNDO_DELETE: `<span class="badge" style="background:var(--success-bg);color:var(--success-text); padding: 4px 8px; font-size: 12px;">♻️ RESTORED</span>`,
             UNDO_BATCH: `<span class="badge dm-revert-pill">📦 UNDO BATCH</span>`,
             UNDO_RESTORE: `<span class="badge dm-revert-pill">↩️ UNDO RESTORE</span>`,
+            UNDO_VERIFY: `<span class="badge dm-revert-pill">↩️ UNDO VERIFY</span>`,
+            UNDO_UNVERIFY: `<span class="badge" style="background:var(--success-bg);color:var(--success-text); padding: 4px 8px; font-size: 12px;">✅ RE-VERIFIED</span>`,
           };
           actionBadge =
             revertBadgeMap[revertAction] ||
             `<span class="badge dm-revert-pill">↩️ REVERTED</span>`;
+        } else if (isVerificationLog) {
+          const verifyBadgeMap = {
+            BATCH_VERIFY: `<span class="badge" style="background:var(--success-bg);color:var(--success-text); padding: 4px 8px; font-size: 12px;">✅ VERIFIED BY BATCH</span>`,
+            BATCH_VERIFY_PRIORITY: `<span class="badge" style="background:var(--success-bg);color:var(--success-text); padding: 4px 8px; font-size: 12px;">✅ VERIFIED &amp; ⚡ PRIORITY</span>`,
+            BATCH_PRIORITY: `<span class="badge fb-pill-feature" style="padding: 4px 8px; font-size: 12px;">⚡ PRIORITY VIA BATCH</span>`,
+            BATCH_UPGRADE: `<span class="badge badge-primary" style="padding: 4px 8px; font-size: 12px;">📮 UPGRADED BY BATCH</span>`,
+            BATCH_REFERENCE: `<span class="badge badge-primary" style="padding: 4px 8px; font-size: 12px;">📎 REFERENCED BY BATCH</span>`,
+            MANUAL_VERIFY: `<span class="badge" style="background:var(--success-bg);color:var(--success-text); padding: 4px 8px; font-size: 12px;">✅ VERIFIED</span>`,
+            MANUAL_UNVERIFY: `<span class="badge dm-revert-pill">↩️ UNVERIFIED</span>`,
+            DUPLICATE_REVIEW_VERIFY: `<span class="badge" style="background:var(--success-bg);color:var(--success-text); padding: 4px 8px; font-size: 12px;">✅ VERIFIED (DUPLICATE REVIEW)</span>`,
+          };
+          actionBadge =
+            verifyBadgeMap[verEventType] ||
+            `<span class="badge" style="background:var(--success-bg);color:var(--success-text); padding: 4px 8px; font-size: 12px;">✅ VERIFIED</span>`;
         } else if (!oldDel && newDel) {
           actionBadge = `<span class="badge" style="background:#fee2e2;color:#991b1b; padding: 4px 8px; font-size: 12px;">🗑️ DELETED</span>`;
         } else if (oldDel && !newDel) {
@@ -618,6 +656,35 @@ async function viewHistory(postOfficeId) {
           changesHtml += `<div style="margin-top: 8px;"><b>Status:</b> ${
             newDel ? "Marked as Deleted 🗑️" : "Restored ♻️"
           }</div>`;
+        } else if (
+          (isVerificationLog || isRevertLog) &&
+          oldD.priority !== undefined &&
+          newD.priority !== undefined &&
+          Number(oldD.priority) !== Number(newD.priority)
+        ) {
+          changesHtml += `<div style="margin-top: 6px;"><b>Status:</b> ${formatPrioTier(
+            oldD.priority,
+            oldD.Address
+          )} ➡️ <b>${formatPrioTier(newD.priority, newD.Address)}</b></div>`;
+        }
+
+        if (
+          isVerificationLog &&
+          uploadedAddr &&
+          uploadedAddr.toLowerCase() !==
+            String(newD.Address || "")
+              .trim()
+              .toLowerCase()
+        ) {
+          changesHtml += `<div style="margin-top: 4px; font-size: 12px; color: var(--text-light);">🔤 Matched uploaded spelling: <b>${escapeHTML(
+            uploadedAddr
+          )}</b></div>`;
+        }
+
+        if (isVerificationLog && verNote) {
+          changesHtml += `<div class="dm-batch-note" style="margin-top: 6px;">📝 ${escapeHTML(
+            verNote
+          )}</div>`;
         }
 
         if (isRevertLog && revertedBatchId) {
@@ -655,8 +722,11 @@ async function viewHistory(postOfficeId) {
       }
 
       const uploadMethod = log.new_data?.upload_method || "manual";
+      const verBatchId = isVerificationLog
+        ? log.new_data?.verification_batch_id || null
+        : null;
       const batchId =
-        log.action === "INSERT" ? log.new_data?.batch_id || null : null;
+        log.action === "INSERT" ? log.new_data?.batch_id || null : verBatchId;
       const batchInfo = batchId ? batchesMap[batchId] || null : null;
       const isBulkExcelUpload =
         log.action === "INSERT" && uploadMethod === "excel_bulk";
@@ -706,11 +776,37 @@ async function viewHistory(postOfficeId) {
           ? "⚡ Added via Directory Quick-Add"
           : "⚡ Added via Bulk Same-Office Upload";
 
+      const verMethodLabel =
+        verBatchId && verUploadMethod === "excel_bulk"
+          ? "📊 Matched via Excel Bulk Upload"
+          : verBatchId && verUploadMethod === "quick_add"
+          ? "⚡ Matched via Directory Quick-Add"
+          : verBatchId
+          ? "⚡ Matched via Bulk Same-Office Upload"
+          : verSource === "single_verify"
+          ? "✓ 1-Tap Verify"
+          : verSource === "bulk_verify"
+          ? verEventType === "MANUAL_UNVERIFY"
+            ? "↩️ Directory Bulk Unverify"
+            : "✓ Directory Bulk Verify"
+          : verSource === "duplicate_review"
+          ? "👯 Cross-Office Duplicate Review"
+          : "📝 Matched via Manual Upload";
+
       const attributionHtml = isRevertLog
         ? `<div style="font-size: 12px; color: var(--text-light); margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
              <div>↩️ Undone by Admin ${requesterLink} (${escapeHTML(
             requesterId
           )})</div>
+           </div>`
+        : isVerificationLog
+        ? `<div style="font-size: 12px; color: var(--text-light); margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
+             <div style="color: var(--primary); margin-bottom: 4px;"><b>${verMethodLabel}</b>${batchPillHtml}</div>
+             <div>👤 ${
+               verBatchId ? "Uploaded by" : "By"
+             }: ${requesterLink} (${escapeHTML(requesterId)})</div>
+             ${verBatchId || verSource === "manual_match" ? approverHtml : ""}
+             ${batchDetailsHtml}
            </div>`
         : isBulkExcelUpload
         ? `<div style="font-size: 12px; color: var(--success-text); margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
@@ -784,6 +880,22 @@ async function viewHistory(postOfficeId) {
                 batchId
               )}', '${escapeForOnclick(postOfficeId)}')">📦 Undo Batch</button>`
             );
+          }
+        } else if (isVerificationLog) {
+          if (verEventType !== "BATCH_REFERENCE" && !latestIsDeleted) {
+            if (verEventType === "MANUAL_UNVERIFY") {
+              adminBtns.push(
+                `<button type="button" class="dm-btn dm-btn-success-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">↩️ Undo Unverify</button>`
+              );
+            } else if (Number(log.old_data?.priority) === -1) {
+              adminBtns.push(
+                `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">↩️ Undo Verify</button>`
+              );
+            } else {
+              adminBtns.push(
+                `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">↩️ Undo Upgrade</button>`
+              );
+            }
           }
         } else if (log.action === "UPDATE") {
           if (!oldDel && newDel && latestIsDeleted) {
@@ -954,16 +1066,67 @@ function undoHistoryEntry(historyId) {
     confirmBtnText = "Mark Deleted";
     tone = "danger";
     previewHtml = `
-      <div class="confirm-hero-box">
-        <div class="confirm-hero-office" style="text-decoration:line-through; color:#dc2626;">🗑️ ${escapeHTML(
-          curAddr || "Unknown"
-        )}</div>
-        <div class="confirm-hero-meta">
-          <span>🏢 ${escapeHTML(curOff || "Unknown")}</span>
-          <span>•</span>
-          <span>📍 ${escapeHTML(curPin || "N/A")}</span>
-        </div>
-      </div>`;
+        <div class="confirm-hero-box">
+          <div class="confirm-hero-office" style="text-decoration:line-through; color:#dc2626;">🗑️ ${escapeHTML(
+            curAddr || "Unknown"
+          )}</div>
+          <div class="confirm-hero-meta">
+            <span>🏢 ${escapeHTML(curOff || "Unknown")}</span>
+            <span>•</span>
+            <span>📍 ${escapeHTML(curPin || "N/A")}</span>
+          </div>
+        </div>`;
+  } else if (log.action === "UPDATE" && Boolean(newD.is_verification_event)) {
+    const tierLabel = (p, a) => {
+      if (detectOfficeType(a))
+        return Number(p) >= 1 ? "📮 Office ⚡" : "📮 Office";
+      if (Number(p) >= 1) return "⚡ Priority";
+      if (Number(p) === -1) return "⚠️ Unverified";
+      return "✅ Verified";
+    };
+    const oldPrio = Number(oldD.priority ?? 0);
+    const newPrio = Number(newD.priority ?? 0);
+    const curPrio = liveRow ? Number(liveRow.priority ?? 0) : newPrio;
+
+    if (oldPrio === -1) {
+      title = "Undo Verification?";
+      confirmBtnText = "Mark Unverified";
+      tone = "danger";
+    } else if (newPrio === -1) {
+      title = "Undo Unverify?";
+      confirmBtnText = "Restore Verified";
+      tone = "verify";
+    } else {
+      title = "Undo Batch Upgrade?";
+      confirmBtnText = "Revert Upgrade";
+      tone = "priority";
+    }
+
+    const nameChanged =
+      oldD.Address &&
+      newD.Address &&
+      String(oldD.Address).toLowerCase() !== String(newD.Address).toLowerCase();
+
+    previewHtml = `
+        <div class="confirm-hero-box">
+          ${
+            nameChanged
+              ? renderDiffLine("📮", curAddr, oldD.Address)
+              : `<div class="confirm-hero-office">📮 ${escapeHTML(
+                  curAddr || "Unknown"
+                )}</div>`
+          }
+          <div class="confirm-hero-meta">
+            <span>🏢 ${escapeHTML(curOff || "Unknown")}</span>
+            <span>•</span>
+            <span>📍 ${escapeHTML(curPin || "N/A")}</span>
+          </div>
+          ${renderDiffLine(
+            "🏷️",
+            tierLabel(curPrio, curAddr),
+            tierLabel(oldPrio, oldD.Address || curAddr)
+          )}
+        </div>`;
   } else {
     title = "Revert to Earlier Version?";
     confirmBtnText = "Revert Edit";
@@ -1072,6 +1235,10 @@ async function executeUndoHistoryEntry(historyId, reason = "") {
         ? "♻️ Address restored & logged in history!"
         : data?.revert_action === "UNDO_ADD"
         ? "↩️ Address removed & logged in history!"
+        : data?.revert_action === "UNDO_VERIFY"
+        ? "↩️ Verification undone & logged in history!"
+        : data?.revert_action === "UNDO_UNVERIFY"
+        ? "✅ Address re-verified & logged in history!"
         : "↩️ Change reverted & logged in history!";
     showToast(toastMsg, "success");
   } catch (err) {
@@ -2462,11 +2629,13 @@ async function uploadExcel() {
         );
       }
 
+      const hasRefFile = Boolean(excelReferenceFile);
       const dupCount = analysis.sameOfficeDupItems.length;
       const newCount = analysis.newItems.length;
+      const verifyCount = analysis.verifyItems.length;
       const upgradeCount = analysis.upgradeItems.length;
       const defaultSkipDups =
-        dupCount > 0 && newCount > 0 && upgradeCount === 0;
+        dupCount > 0 && newCount > 0 && upgradeCount === 0 && !hasRefFile;
 
       const sheetNotes = [];
       if (skippedBlankRows > 0) {
@@ -2479,12 +2648,32 @@ async function uploadExcel() {
         sheetNotes.push(`${skippedParentRows} parent HO/SO rows skipped`);
       }
 
+      const dupDetails = [];
+      if (verifyCount > 0) dupDetails.push(`${verifyCount} will verify`);
+      const otherUpgrades = Math.max(0, upgradeCount - verifyCount);
+      if (otherUpgrades > 0) dupDetails.push(`${otherUpgrades} will upgrade`);
+      if (hasRefFile) dupDetails.push("linked to reference file");
+
       const dupStatusText =
         dupCount === 0
           ? `✅ All ${newCount} rows are new to the database`
-          : upgradeCount > 0
-          ? `${newCount} new • ${dupCount} already in DB (${upgradeCount} will upgrade)`
+          : dupDetails.length > 0
+          ? `${newCount} new • ${dupCount} matched in DB (${dupDetails.join(
+              ", "
+            )})`
           : `${newCount} new • ${dupCount} already exist in DB`;
+
+      const skipSubText = hasRefFile
+        ? `Off by default so matched ${
+            dupCount === 1 ? "row gets" : "rows get"
+          } linked to your reference file in Record History.`
+        : upgradeCount > 0
+        ? `Turning this ON also skips ${
+            verifyCount > 0 ? "verifying/upgrading" : "upgrading"
+          } ${upgradeCount} existing ${
+            upgradeCount === 1 ? "entry" : "entries"
+          }.`
+        : `Insert only the ${newCount} new ${newCount === 1 ? "row" : "rows"}.`;
 
       const skipToggleHtml =
         dupCount > 0
@@ -2497,15 +2686,7 @@ async function uploadExcel() {
             }
               </strong>
               <span style="display:block; font-size:11.5px; color:var(--text-light); margin-top:2px;">
-                ${
-                  upgradeCount > 0
-                    ? `Turning this ON also skips upgrading ${upgradeCount} existing ${
-                        upgradeCount === 1 ? "entry" : "entries"
-                      }.`
-                    : `Insert only the ${newCount} new ${
-                        newCount === 1 ? "row" : "rows"
-                      }.`
-                }
+                ${skipSubText}
               </span>
             </div>
             <label class="dm-toggle-switch" title="Skip existing duplicates">

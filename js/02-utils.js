@@ -1404,6 +1404,7 @@ function analyzeUploadEntries(entries, options = {}) {
   const items = [];
   const newItems = [];
   const sameOfficeDupItems = [];
+  const verifyItems = [];
   const upgradeItems = [];
   const pureDupItems = [];
   const crossOfficeItems = [];
@@ -1429,6 +1430,7 @@ function analyzeUploadEntries(entries, options = {}) {
       null;
 
     let isSameOfficeDup = false;
+    let willVerify = false;
     let willUpgrade = false;
     let willUpgradePriority = false;
     let willUpgradeName = false;
@@ -1440,6 +1442,7 @@ function analyzeUploadEntries(entries, options = {}) {
       sameOfficeMatchName = sameRow.Address;
       const existingPrio = Number(sameRow.priority ?? 0);
       const existingIsOffice = Boolean(detectOfficeType(sameRow.Address));
+      willVerify = existingPrio === -1 && effectivePrio >= 0;
       willUpgradeName = !existingIsOffice && Boolean(officeType);
       willUpgradePriority = effectivePrio > existingPrio;
       willUpgrade = willUpgradeName || willUpgradePriority;
@@ -1479,6 +1482,7 @@ function analyzeUploadEntries(entries, options = {}) {
       officeType,
       effectivePrio,
       isSameOfficeDup,
+      willVerify,
       willUpgrade,
       willUpgradePriority,
       willUpgradeName,
@@ -1489,6 +1493,7 @@ function analyzeUploadEntries(entries, options = {}) {
     items.push(analyzed);
     if (isSameOfficeDup) {
       sameOfficeDupItems.push(analyzed);
+      if (willVerify) verifyItems.push(analyzed);
       if (willUpgrade) upgradeItems.push(analyzed);
       else pureDupItems.push(analyzed);
     } else {
@@ -1506,6 +1511,7 @@ function analyzeUploadEntries(entries, options = {}) {
     totalCount: items.length,
     newItems,
     sameOfficeDupItems,
+    verifyItems,
     upgradeItems,
     pureDupItems,
     boCount,
@@ -1607,10 +1613,13 @@ function confirmBulkSameOfficeUpload({
     );
   }
 
+  const hasRefFile = Boolean(referenceFile);
   const dupCount = analysis.sameOfficeDupItems.length;
   const newCount = analysis.newItems.length;
+  const verifyCount = analysis.verifyItems.length;
   const upgradeCount = analysis.upgradeItems.length;
-  const defaultSkipDups = dupCount > 0 && newCount > 0 && upgradeCount === 0;
+  const defaultSkipDups =
+    dupCount > 0 && newCount > 0 && upgradeCount === 0 && !hasRefFile;
 
   const autoCleanNotes = [];
   if (inPasteDups > 0) {
@@ -1628,12 +1637,32 @@ function confirmBulkSameOfficeUpload({
     );
   }
 
+  const dupDetails = [];
+  if (verifyCount > 0) dupDetails.push(`${verifyCount} will verify`);
+  const otherUpgrades = Math.max(0, upgradeCount - verifyCount);
+  if (otherUpgrades > 0) dupDetails.push(`${otherUpgrades} will upgrade`);
+  if (hasRefFile) dupDetails.push("linked to reference file");
+
   const dupStatusText =
     dupCount === 0
       ? `✅ All ${newCount} are new to this office`
-      : upgradeCount > 0
-      ? `${newCount} new • ${dupCount} already in office (${upgradeCount} will upgrade)`
+      : dupDetails.length > 0
+      ? `${newCount} new • ${dupCount} matched in office (${dupDetails.join(
+          ", "
+        )})`
       : `${newCount} new • ${dupCount} already exist in office`;
+
+  const skipSubText = hasRefFile
+    ? `Off by default so matched ${
+        dupCount === 1 ? "address gets" : "addresses get"
+      } linked to your reference file in Record History.`
+    : upgradeCount > 0
+    ? `Note: Turning this ON also skips ${
+        verifyCount > 0 ? "verifying/upgrading" : "upgrading"
+      } ${upgradeCount} existing ${upgradeCount === 1 ? "entry" : "entries"}.`
+    : `Upload only the ${newCount} new ${
+        newCount === 1 ? "address" : "addresses"
+      }.`;
 
   const skipToggleHtml =
     dupCount > 0
@@ -1646,15 +1675,7 @@ function confirmBulkSameOfficeUpload({
         }
           </strong>
           <span style="display:block; font-size:11.5px; color:var(--text-light); margin-top:2px;">
-            ${
-              upgradeCount > 0
-                ? `Note: Turning this ON also skips upgrading ${upgradeCount} existing ${
-                    upgradeCount === 1 ? "entry" : "entries"
-                  }.`
-                : `Upload only the ${newCount} new ${
-                    newCount === 1 ? "address" : "addresses"
-                  }.`
-            }
+            ${skipSubText}
           </span>
         </div>
         <label class="dm-toggle-switch" title="Skip existing duplicates">
