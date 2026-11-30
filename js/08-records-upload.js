@@ -448,7 +448,7 @@ async function viewHistory(postOfficeId) {
       const { data: batchData } = await supabaseClient
         .from("upload_batches")
         .select(
-          "id, upload_type, description, file_name, target_office, row_count, reverted_at, reference_path, reference_name, reference_mime, reference_size"
+          "id, upload_type, description, file_name, target_office, row_count, reverted_at, reference_path, reference_name, reference_mime, reference_size, reference_sha256"
         )
         .in("id", Array.from(batchIdsToFetch));
       if (Array.isArray(batchData)) {
@@ -682,8 +682,26 @@ async function viewHistory(postOfficeId) {
           ? buildBatchReferenceButtonHTML(batchInfo)
           : "";
 
+      const historyBatchEditBtnHtml =
+        canAdminUndo && batchId
+          ? `<div><button
+               type="button"
+               class="dm-history-batch-edit-btn"
+               onclick="event.stopPropagation(); openBatchRefEditorFromHistory('${escapeForOnclick(
+                 batchId
+               )}', '${escapeForOnclick(postOfficeId)}')"
+             >${
+               batchInfo?.reference_path
+                 ? "✏️ Edit Batch / File"
+                 : "📎 Attach File / Edit Note"
+             }</button></div>`
+          : "";
+
       const batchDetailsHtml =
-        batchInfo?.description || batchMetaParts.length > 0 || batchRefBtnHtml
+        batchInfo?.description ||
+        batchMetaParts.length > 0 ||
+        batchRefBtnHtml ||
+        historyBatchEditBtnHtml
           ? `<div class="dm-batch-note">
                ${
                  batchInfo?.description
@@ -698,6 +716,7 @@ async function viewHistory(postOfficeId) {
                    : ""
                }
                ${batchRefBtnHtml}
+               ${historyBatchEditBtnHtml}
              </div>`
           : "";
 
@@ -1593,6 +1612,49 @@ function getBatchRefFile(scope) {
   return batchRefFiles[scope] || null;
 }
 
+function applyBatchRefFileToScope(scope, prepared) {
+  if (!prepared) {
+    clearBatchRefFile(scope);
+    return;
+  }
+
+  if (batchRefFiles[scope]?.previewUrl) {
+    URL.revokeObjectURL(batchRefFiles[scope].previewUrl);
+  }
+  batchRefFiles[scope] = prepared;
+
+  const { kind, badge } = getBatchReferenceTypeMeta(
+    prepared.mime,
+    prepared.name
+  );
+  const badgeEl = document.getElementById(`${scope}-ref-badge`);
+  const nameEl = document.getElementById(`${scope}-ref-name`);
+  const metaEl = document.getElementById(`${scope}-ref-meta`);
+
+  if (badgeEl) {
+    if (kind === "image" && prepared.previewUrl) {
+      badgeEl.innerHTML = `<img src="${escapeHTML(
+        prepared.previewUrl
+      )}" alt="Preview" onclick="previewPendingBatchRefImage('${escapeForOnclick(
+        scope
+      )}')" title="Tap to preview image" />`;
+    } else {
+      badgeEl.textContent = badge;
+    }
+  }
+  if (nameEl) nameEl.textContent = prepared.name;
+  if (metaEl) {
+    const sizeText = formatFileSizeCompact(prepared.size);
+    const statusText = prepared.isExisting
+      ? "Shared file (no re-upload)"
+      : "Ready to attach";
+    metaEl.textContent = sizeText ? `${sizeText} • ${statusText}` : statusText;
+  }
+
+  document.getElementById(`${scope}-ref-picker-btn`)?.classList.add("hidden");
+  document.getElementById(`${scope}-ref-preview`)?.classList.remove("hidden");
+}
+
 async function handleBatchRefFileSelect(scope, event) {
   const file = event?.target?.files?.[0];
   if (!file) {
@@ -1603,40 +1665,7 @@ async function handleBatchRefFileSelect(scope, event) {
   try {
     const prepared = await prepareBatchReferenceFile(file);
     if (!prepared) return;
-
-    if (batchRefFiles[scope]?.previewUrl) {
-      URL.revokeObjectURL(batchRefFiles[scope].previewUrl);
-    }
-    batchRefFiles[scope] = prepared;
-
-    const { kind, badge } = getBatchReferenceTypeMeta(
-      prepared.mime,
-      prepared.name
-    );
-    const badgeEl = document.getElementById(`${scope}-ref-badge`);
-    const nameEl = document.getElementById(`${scope}-ref-name`);
-    const metaEl = document.getElementById(`${scope}-ref-meta`);
-
-    if (badgeEl) {
-      if (kind === "image" && prepared.previewUrl) {
-        badgeEl.innerHTML = `<img src="${escapeHTML(
-          prepared.previewUrl
-        )}" alt="Preview" onclick="previewPendingBatchRefImage('${escapeForOnclick(
-          scope
-        )}')" title="Tap to preview image" />`;
-      } else {
-        badgeEl.textContent = badge;
-      }
-    }
-    if (nameEl) nameEl.textContent = prepared.name;
-    if (metaEl) {
-      metaEl.textContent = `${formatFileSizeCompact(
-        prepared.size
-      )} • Ready to attach`;
-    }
-
-    document.getElementById(`${scope}-ref-picker-btn`)?.classList.add("hidden");
-    document.getElementById(`${scope}-ref-preview`)?.classList.remove("hidden");
+    applyBatchRefFileToScope(scope, prepared);
   } catch (err) {
     if (event?.target) event.target.value = "";
     showToast(`⚠️ ${err.message || "Could not attach file."}`, "warning");
@@ -1709,7 +1738,7 @@ function syncUploadAdminUI() {
   if (roleBanner) {
     roleBanner.classList.toggle("is-admin", canExcel);
     roleBanner.innerHTML = canExcel
-      ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg><span><strong>Admin Mode:</strong> Records publish directly to the live database.</span>`
+      ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg><span style="flex: 1; min-width: 0;"><strong>Admin Mode:</strong> Records publish directly.</span><button type="button" class="dm-btn dm-btn-secondary dm-btn-sm upload-past-batches-btn" onclick="openPastBatchesModal()">🗂️ Past Batches</button>`
       : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg><span>Submissions go to <strong>Approvals</strong> for colleague review before publishing.</span>`;
   }
 
@@ -2553,7 +2582,13 @@ async function uploadExcel() {
                   formatFileSizeCompact(excelReferenceFile.size)
                 )})`
               : ""
-          }${saveSelfRef ? " • Imported Sheet" : ""}</strong>
+          }${
+            saveSelfRef
+              ? " • Imported Sheet"
+              : excelReferenceFile.isExisting
+              ? " • Shared File"
+              : ""
+          }</strong>
                </div>`
         : "";
 
@@ -2779,4 +2814,823 @@ async function downloadSampleExcel() {
   XLSX.utils.book_append_sheet(wb, ws, "DakMitra Template");
   XLSX.writeFile(wb, "DakMitra_Sample_Template.xlsx");
   showToast("📥 Sample Excel downloaded!");
+}
+
+// =========================================================
+// PAST UPLOAD BATCHES MANAGER & SHARED REFERENCE LIBRARY
+// =========================================================
+const pastBatchesState = {
+  items: [],
+  profilesMap: {},
+  filter: "all", // 'all' | 'missing' | 'hasfile'
+  search: "",
+  selectedIds: new Set(),
+  searchTimer: null,
+};
+
+const batchRefModalState = {
+  mode: "picker", // 'picker' | 'edit'
+  targetScope: null, // 'bulk' | 'quick-add' | 'excel'
+  batchIds: [],
+  origDesc: "",
+  stagedRef: null,
+  refDirty: false,
+  clearRef: false,
+  libraryItems: [],
+  libraryOpen: true,
+  onSaved: null,
+};
+
+function clearAllCachedRecordHistories() {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("dakmitra_history_")) keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch (_) {}
+}
+
+async function openPastBatchesModal() {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
+    return showToast("🚫 Admin privileges required.", "warning");
+  }
+  if (!(await ensureOnline("Connect to internet to manage past batches."))) {
+    return;
+  }
+
+  pastBatchesState.filter = "all";
+  pastBatchesState.search = "";
+  pastBatchesState.selectedIds.clear();
+  const searchEl = document.getElementById("past-batches-search");
+  if (searchEl) searchEl.value = "";
+
+  document.getElementById("past-batches-modal-overlay")?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(16);
+  await loadPastBatchesList();
+}
+
+function closePastBatchesModal() {
+  document
+    .getElementById("past-batches-modal-overlay")
+    ?.classList.remove("show");
+  pastBatchesState.selectedIds.clear();
+}
+
+async function loadPastBatchesList() {
+  const listEl = document.getElementById("past-batches-list");
+  if (!listEl) return;
+  listEl.innerHTML = `<div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>`;
+
+  try {
+    await ensureSupabaseReady();
+    const { data, error } = await supabaseClient
+      .from("upload_batches")
+      .select(
+        "id, upload_type, description, file_name, target_office, row_count, created_by, created_at, reverted_at, reference_path, reference_name, reference_mime, reference_size, reference_sha256"
+      )
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw error;
+
+    const rows = Array.isArray(data) ? data : [];
+    pastBatchesState.items = rows;
+
+    const uids = Array.from(
+      new Set(rows.map((r) => r.created_by).filter(Boolean))
+    );
+    const profilesMap = {};
+    if (uids.length > 0) {
+      const { data: pData } = await supabaseClient.rpc(
+        "get_public_profiles_by_ids",
+        { user_ids: uids }
+      );
+      if (Array.isArray(pData)) {
+        pData.forEach((p) => {
+          profilesMap[p.id] = p;
+        });
+      }
+    }
+    pastBatchesState.profilesMap = profilesMap;
+
+    const validIds = new Set(rows.map((r) => r.id));
+    pastBatchesState.selectedIds.forEach((id) => {
+      if (!validIds.has(id)) pastBatchesState.selectedIds.delete(id);
+    });
+
+    renderPastBatchesList();
+  } catch (err) {
+    listEl.innerHTML = `<div class="list-empty" style="color: #ef4444;">Failed to load batches: ${escapeHTML(
+      err.message
+    )}</div>`;
+  }
+}
+
+function setPastBatchesFilter(filter) {
+  pastBatchesState.filter = ["all", "missing", "hasfile"].includes(filter)
+    ? filter
+    : "all";
+  if (navigator.vibrate) navigator.vibrate(14);
+  renderPastBatchesList();
+}
+
+function handlePastBatchesSearch() {
+  clearTimeout(pastBatchesState.searchTimer);
+  pastBatchesState.searchTimer = setTimeout(() => {
+    pastBatchesState.search = (
+      document.getElementById("past-batches-search")?.value || ""
+    )
+      .trim()
+      .toLowerCase();
+    renderPastBatchesList();
+  }, 150);
+}
+
+function getFilteredPastBatches() {
+  const q = pastBatchesState.search;
+  const textMatched = pastBatchesState.items.filter((b) => {
+    if (!q) return true;
+    const creator = pastBatchesState.profilesMap[b.created_by]?.name || "";
+    const hay = `${b.id} ${b.target_office || ""} ${b.file_name || ""} ${
+      b.description || ""
+    } ${b.reference_name || ""} ${creator}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const filtered = textMatched.filter((b) => {
+    if (pastBatchesState.filter === "missing") return !b.reference_path;
+    if (pastBatchesState.filter === "hasfile") return Boolean(b.reference_path);
+    return true;
+  });
+
+  return { textMatched, filtered };
+}
+
+function togglePastBatchSelection(batchId) {
+  const id = String(batchId || "");
+  if (!id) return;
+  if (pastBatchesState.selectedIds.has(id)) {
+    pastBatchesState.selectedIds.delete(id);
+  } else {
+    pastBatchesState.selectedIds.add(id);
+  }
+  if (navigator.vibrate) navigator.vibrate(14);
+  renderPastBatchesList();
+}
+
+function selectVisibleMissingBatches() {
+  const { filtered } = getFilteredPastBatches();
+  filtered.forEach((b) => {
+    if (!b.reference_path) pastBatchesState.selectedIds.add(b.id);
+  });
+  if (navigator.vibrate) navigator.vibrate(16);
+  renderPastBatchesList();
+}
+
+function clearPastBatchesSelection() {
+  pastBatchesState.selectedIds.clear();
+  renderPastBatchesList();
+}
+
+function renderPastBatchesList() {
+  const listEl = document.getElementById("past-batches-list");
+  if (!listEl) return;
+
+  const { textMatched, filtered } = getFilteredPastBatches();
+  const missingCnt = textMatched.filter((b) => !b.reference_path).length;
+  const hasFileCnt = textMatched.length - missingCnt;
+
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setTxt("pb-count-all", textMatched.length);
+  setTxt("pb-count-missing", missingCnt);
+  setTxt("pb-count-hasfile", hasFileCnt);
+
+  const subEl = document.getElementById("past-batches-subtitle");
+  if (subEl) {
+    const totalAll = pastBatchesState.items.length;
+    const totalMissing = pastBatchesState.items.filter(
+      (b) => !b.reference_path
+    ).length;
+    subEl.textContent = `${totalAll} batches • ${totalMissing} missing reference file`;
+  }
+
+  ["all", "missing", "hasfile"].forEach((k) => {
+    document
+      .getElementById(`pb-chip-${k}`)
+      ?.classList.toggle("active", pastBatchesState.filter === k);
+  });
+
+  const selCount = pastBatchesState.selectedIds.size;
+  const bulkBar = document.getElementById("past-batches-bulk-bar");
+  const selInfo = document.getElementById("past-batches-select-info");
+  const clearSelBtn = document.getElementById("pb-clear-select-btn");
+  const attachSelBtn = document.getElementById("pb-attach-selected-btn");
+  const selMissingBtn = document.getElementById("pb-select-missing-btn");
+
+  bulkBar?.classList.toggle("has-selection", selCount > 0);
+  if (selInfo) {
+    selInfo.textContent =
+      selCount > 0
+        ? `${selCount} ${selCount === 1 ? "batch" : "batches"} selected`
+        : "Select batches to link 1 shared file";
+  }
+  clearSelBtn?.classList.toggle("hidden", selCount === 0);
+  attachSelBtn?.classList.toggle("hidden", selCount === 0);
+  if (attachSelBtn && selCount > 0) {
+    attachSelBtn.textContent = `📎 Attach to ${selCount}`;
+  }
+  selMissingBtn?.classList.toggle(
+    "hidden",
+    filtered.every((b) => Boolean(b.reference_path))
+  );
+
+  // Count shared file reuse across all loaded batches
+  const pathCountMap = new Map();
+  pastBatchesState.items.forEach((b) => {
+    if (b.reference_path) {
+      pathCountMap.set(
+        b.reference_path,
+        (pathCountMap.get(b.reference_path) || 0) + 1
+      );
+    }
+  });
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 26px 14px;">No upload batches match this filter.</div>`;
+    return;
+  }
+
+  const typeLabelMap = {
+    excel_bulk: "📊 Excel",
+    quick_add: "⚡ Quick-Add",
+    bulk_same_office: "⚡ Bulk",
+  };
+
+  listEl.innerHTML = filtered
+    .map((b) => {
+      const isSelected = pastBatchesState.selectedIds.has(b.id);
+      const safeIdJs = escapeForOnclick(b.id);
+      const typeLabel = typeLabelMap[b.upload_type] || b.upload_type;
+      const dtStr = b.created_at
+        ? new Date(b.created_at).toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })
+        : "";
+      const creatorName =
+        pastBatchesState.profilesMap[b.created_by]?.name || "Staff / Admin";
+      const metaParts = [];
+      if (b.target_office) metaParts.push(`🏢 ${escapeHTML(b.target_office)}`);
+      if (b.file_name) metaParts.push(`📄 ${escapeHTML(b.file_name)}`);
+      metaParts.push(`${b.row_count || 0} rows`);
+      metaParts.push(`👤 ${escapeHTML(creatorName)}`);
+      if (dtStr) metaParts.push(escapeHTML(dtStr));
+
+      const sharedCount = b.reference_path
+        ? pathCountMap.get(b.reference_path) || 1
+        : 0;
+      const sharedBadgeHtml =
+        sharedCount > 1
+          ? `<span class="past-batch-shared-tag" title="Linked to ${sharedCount} batches">🔗 Shared (${sharedCount})</span>`
+          : "";
+      const refBtnHtml = b.reference_path
+        ? buildBatchReferenceButtonHTML(b)
+        : "";
+
+      return `
+        <div class="past-batch-card ${isSelected ? "is-selected" : ""}">
+          <div class="past-batch-head">
+            <button
+              type="button"
+              class="dup-row-select-btn"
+              onclick="togglePastBatchSelection('${safeIdJs}')"
+              aria-pressed="${isSelected ? "true" : "false"}"
+              title="Select batch"
+            >✓</button>
+            <div class="past-batch-main" onclick="togglePastBatchSelection('${safeIdJs}')">
+              <div class="past-batch-top">
+                <span class="dm-batch-id-pill">${escapeHTML(b.id)}</span>
+                <span class="dup-pill is-neutral">${typeLabel}</span>
+                ${
+                  b.reverted_at
+                    ? `<span class="dup-pill is-reopened">↩️ Undone</span>`
+                    : ""
+                }
+                ${sharedBadgeHtml}
+              </div>
+              <div class="past-batch-meta">${metaParts.join(" • ")}</div>
+              ${
+                b.description
+                  ? `<div class="dm-batch-note" style="margin-top: 6px;">📝 ${escapeHTML(
+                      b.description
+                    )}</div>`
+                  : ""
+              }
+              ${refBtnHtml}
+            </div>
+          </div>
+
+          <div class="past-batch-footer">
+            <button
+              type="button"
+              class="dm-btn ${
+                b.reference_path ? "dm-btn-secondary" : "dm-btn-primary-soft"
+              } dm-btn-sm"
+              onclick="openBatchRefEditorForIds(['${safeIdJs}'])"
+            >${
+              b.reference_path ? "✏️ Edit / Replace" : "📎 Attach File / Note"
+            }</button>
+            ${
+              b.reference_path
+                ? `<button
+                     type="button"
+                     class="dm-btn dm-btn-danger-soft dm-btn-sm"
+                     onclick="confirmRemoveBatchReference('${safeIdJs}', ${sharedCount})"
+                   >🗑️ Remove File</button>`
+                : ""
+            }
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
+function confirmRemoveBatchReference(batchId, sharedCount = 1) {
+  const note =
+    sharedCount > 1
+      ? `This unlinks the file from batch ${batchId}. Other ${
+          sharedCount - 1
+        } shared batch(es) will keep using it safely.`
+      : `This removes the reference file from batch ${batchId} and deletes it from Storage.`;
+
+  showCustomConfirm(
+    "Remove Reference File?",
+    note,
+    "Remove File",
+    async () => {
+      if (!(await ensureOnline("Connect to internet to update batch."))) return;
+      try {
+        await updateUploadBatchesMetadata({
+          batchIds: [batchId],
+          updateReference: true,
+          clearReference: true,
+          userId: currentUserId,
+        });
+        clearAllCachedRecordHistories();
+        invalidateApprovalsCache();
+        showToast("🗑️ Reference file removed.", "success");
+        await loadPastBatchesList();
+      } catch (err) {
+        alert("Failed to remove file: " + err.message);
+      }
+    },
+    { tone: "danger" }
+  );
+}
+
+// --- SHARED REFERENCE LIBRARY & BATCH EDITOR MODAL ---
+async function openSharedRefLibraryModal(scope) {
+  if (!(await ensureOnline("Connect to internet to browse existing files."))) {
+    return;
+  }
+
+  batchRefModalState.mode = "picker";
+  batchRefModalState.targetScope = scope;
+  batchRefModalState.batchIds = [];
+  batchRefModalState.stagedRef = null;
+  batchRefModalState.refDirty = false;
+  batchRefModalState.clearRef = false;
+  batchRefModalState.libraryOpen = true;
+  batchRefModalState.onSaved = null;
+
+  document.getElementById("bref-modal-title").textContent =
+    "Reuse Existing File";
+  document.getElementById("bref-modal-subtitle").textContent =
+    "Link an already-uploaded file (zero duplicate upload)";
+  document.getElementById("bref-desc-group")?.classList.add("hidden");
+  document.getElementById("bref-editor-file-section")?.classList.add("hidden");
+  document.getElementById("bref-modal-actions")?.classList.add("hidden");
+  document.getElementById("bref-library-section")?.classList.remove("hidden");
+
+  const searchEl = document.getElementById("bref-library-search");
+  if (searchEl) searchEl.value = "";
+
+  document.getElementById("batch-ref-modal-overlay")?.classList.add("show");
+  await loadBatchRefLibraryItems();
+}
+
+function openBatchRefEditorForSelected() {
+  const ids = Array.from(pastBatchesState.selectedIds);
+  if (ids.length === 0) return;
+  openBatchRefEditorForIds(ids);
+}
+
+async function openBatchRefEditorFromHistory(batchId, postOfficeId) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
+    return showToast("🚫 Admin privileges required.", "warning");
+  }
+  await openBatchRefEditorForIds([batchId], {
+    onSaved: () => {
+      if (
+        postOfficeId &&
+        document
+          .getElementById("history-modal-overlay")
+          ?.classList.contains("show")
+      ) {
+        viewHistory(postOfficeId);
+      }
+    },
+  });
+}
+
+async function openBatchRefEditorForIds(batchIds = [], options = {}) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
+    return showToast("🚫 Admin privileges required.", "warning");
+  }
+  const cleanIds = Array.from(
+    new Set(batchIds.map((id) => String(id || "").trim()).filter(Boolean))
+  );
+  if (cleanIds.length === 0) return;
+  if (!(await ensureOnline("Connect to internet to edit batch."))) return;
+
+  let singleBatch = null;
+  if (cleanIds.length === 1) {
+    singleBatch =
+      pastBatchesState.items.find((b) => b.id === cleanIds[0]) || null;
+    if (!singleBatch) {
+      try {
+        await ensureSupabaseReady();
+        const { data } = await supabaseClient
+          .from("upload_batches")
+          .select(
+            "id, description, reference_path, reference_name, reference_mime, reference_size, reference_sha256"
+          )
+          .eq("id", cleanIds[0])
+          .maybeSingle();
+        singleBatch = data || null;
+      } catch (_) {}
+    }
+  }
+
+  batchRefModalState.mode = "edit";
+  batchRefModalState.targetScope = null;
+  batchRefModalState.batchIds = cleanIds;
+  batchRefModalState.origDesc = String(singleBatch?.description || "").trim();
+  batchRefModalState.refDirty = false;
+  batchRefModalState.clearRef = false;
+  batchRefModalState.onSaved =
+    typeof options.onSaved === "function" ? options.onSaved : null;
+
+  if (batchRefModalState.stagedRef?.previewUrl) {
+    URL.revokeObjectURL(batchRefModalState.stagedRef.previewUrl);
+  }
+  batchRefModalState.stagedRef = singleBatch?.reference_path
+    ? {
+        isExisting: true,
+        path: singleBatch.reference_path,
+        name: singleBatch.reference_name || "Reference File",
+        mime: singleBatch.reference_mime || "",
+        size: singleBatch.reference_size ?? null,
+        sha256: singleBatch.reference_sha256 || null,
+      }
+    : null;
+
+  const isMulti = cleanIds.length > 1;
+  document.getElementById("bref-modal-title").textContent = isMulti
+    ? `Attach File to ${cleanIds.length} Batches`
+    : `Edit Batch ${cleanIds[0]}`;
+  document.getElementById("bref-modal-subtitle").textContent = isMulti
+    ? "1 file links to all selected batches (zero duplicates)"
+    : "Attach/reuse reference file or update batch description";
+
+  const descInput = document.getElementById("bref-desc-input");
+  if (descInput) descInput.value = isMulti ? "" : batchRefModalState.origDesc;
+  document
+    .getElementById("bref-desc-hint")
+    ?.classList.toggle("hidden", !isMulti);
+  document.getElementById("bref-desc-group")?.classList.remove("hidden");
+  document
+    .getElementById("bref-editor-file-section")
+    ?.classList.remove("hidden");
+  document.getElementById("bref-modal-actions")?.classList.remove("hidden");
+
+  const uploadInput = document.getElementById("bref-upload-input");
+  if (uploadInput) uploadInput.value = "";
+  const searchEl = document.getElementById("bref-library-search");
+  if (searchEl) searchEl.value = "";
+
+  batchRefModalState.libraryOpen = !batchRefModalState.stagedRef;
+  document
+    .getElementById("bref-library-section")
+    ?.classList.toggle("hidden", !batchRefModalState.libraryOpen);
+
+  renderStagedBatchRefModalPreview();
+  document.getElementById("batch-ref-modal-overlay")?.classList.add("show");
+  await loadBatchRefLibraryItems();
+}
+
+function closeBatchRefModal() {
+  if (batchRefModalState.stagedRef?.previewUrl) {
+    URL.revokeObjectURL(batchRefModalState.stagedRef.previewUrl);
+  }
+  batchRefModalState.stagedRef = null;
+  document.getElementById("batch-ref-modal-overlay")?.classList.remove("show");
+}
+
+function toggleBatchRefLibrarySection() {
+  batchRefModalState.libraryOpen = !batchRefModalState.libraryOpen;
+  document
+    .getElementById("bref-library-section")
+    ?.classList.toggle("hidden", !batchRefModalState.libraryOpen);
+  if (batchRefModalState.libraryOpen) {
+    renderBatchRefLibraryList();
+  }
+}
+
+async function loadBatchRefLibraryItems() {
+  const listEl = document.getElementById("bref-library-list");
+  if (listEl) {
+    listEl.innerHTML = `<div style="text-align: center; padding: 14px; font-size: 12px; color: var(--text-light);">Loading existing reference files...</div>`;
+  }
+  try {
+    batchRefModalState.libraryItems = await fetchSharedBatchReferencesLibrary();
+    renderBatchRefLibraryList();
+  } catch (err) {
+    if (listEl) {
+      listEl.innerHTML = `<div style="text-align: center; padding: 14px; font-size: 12px; color: #ef4444;">${escapeHTML(
+        err.message
+      )}</div>`;
+    }
+  }
+}
+
+function renderBatchRefLibraryList() {
+  const listEl = document.getElementById("bref-library-list");
+  if (!listEl) return;
+
+  const q = (document.getElementById("bref-library-search")?.value || "")
+    .trim()
+    .toLowerCase();
+  const items = batchRefModalState.libraryItems.filter(
+    (it) =>
+      !q ||
+      String(it.name || "")
+        .toLowerCase()
+        .includes(q)
+  );
+
+  if (items.length === 0) {
+    listEl.innerHTML = `<div style="text-align: center; padding: 14px; font-size: 12px; color: var(--text-light);">${
+      batchRefModalState.libraryItems.length === 0
+        ? "No reference files uploaded yet. Upload one to start your shared library."
+        : "No matching files found."
+    }</div>`;
+    return;
+  }
+
+  const activePath = batchRefModalState.stagedRef?.path || "";
+  listEl.innerHTML = items
+    .map((it) => {
+      const { badge } = getBatchReferenceTypeMeta(it.mime, it.name);
+      const sizeStr = formatFileSizeCompact(it.size);
+      const safePathJs = escapeForOnclick(it.path);
+      const isActive = Boolean(activePath && activePath === it.path);
+      const subParts = [
+        sizeStr,
+        `Used by ${it.batchCount} ${it.batchCount === 1 ? "batch" : "batches"}`,
+      ].filter(Boolean);
+
+      return `
+        <div
+          class="bref-library-item ${isActive ? "is-active" : ""}"
+          onclick="selectSharedRefLibraryItem('${safePathJs}')"
+        >
+          <div class="batch-ref-file-badge">${escapeHTML(badge)}</div>
+          <div class="bref-library-info">
+            <strong>${escapeHTML(it.name)}</strong>
+            <span>${escapeHTML(subParts.join(" • "))}</span>
+          </div>
+          <button
+            type="button"
+            class="dup-mini-btn"
+            onclick="event.stopPropagation(); openBatchReferenceFile('${safePathJs}', '${escapeForOnclick(
+        it.name
+      )}', '${escapeForOnclick(it.mime || "")}')"
+            title="Preview file"
+          >👁️</button>
+        </div>`;
+    })
+    .join("");
+}
+
+function selectSharedRefLibraryItem(path) {
+  const found = batchRefModalState.libraryItems.find((it) => it.path === path);
+  if (!found) return;
+
+  const picked = {
+    isExisting: true,
+    path: found.path,
+    name: found.name,
+    mime: found.mime,
+    size: found.size,
+    sha256: found.sha256,
+    previewUrl: null,
+  };
+
+  if (batchRefModalState.mode === "picker" && batchRefModalState.targetScope) {
+    applyBatchRefFileToScope(batchRefModalState.targetScope, picked);
+    showToast(`📚 Linked shared file: ${picked.name}`, "success");
+    closeBatchRefModal();
+    return;
+  }
+
+  if (batchRefModalState.stagedRef?.previewUrl) {
+    URL.revokeObjectURL(batchRefModalState.stagedRef.previewUrl);
+  }
+  batchRefModalState.stagedRef = picked;
+  batchRefModalState.refDirty = true;
+  batchRefModalState.clearRef = false;
+  renderStagedBatchRefModalPreview();
+  renderBatchRefLibraryList();
+}
+
+async function handleBatchRefModalFileInput(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  try {
+    const prepared = await prepareBatchReferenceFile(file);
+    if (!prepared) return;
+    if (batchRefModalState.stagedRef?.previewUrl) {
+      URL.revokeObjectURL(batchRefModalState.stagedRef.previewUrl);
+    }
+    batchRefModalState.stagedRef = prepared;
+    batchRefModalState.refDirty = true;
+    batchRefModalState.clearRef = false;
+    renderStagedBatchRefModalPreview();
+    renderBatchRefLibraryList();
+  } catch (err) {
+    if (event?.target) event.target.value = "";
+    showToast(`⚠️ ${err.message || "Could not read file."}`, "warning");
+  }
+}
+
+function clearStagedBatchRefModalFile() {
+  if (batchRefModalState.stagedRef?.previewUrl) {
+    URL.revokeObjectURL(batchRefModalState.stagedRef.previewUrl);
+  }
+  batchRefModalState.stagedRef = null;
+  batchRefModalState.refDirty = true;
+  batchRefModalState.clearRef = true;
+  const uploadInput = document.getElementById("bref-upload-input");
+  if (uploadInput) uploadInput.value = "";
+  renderStagedBatchRefModalPreview();
+  renderBatchRefLibraryList();
+}
+
+function previewStagedBatchRefModalFile() {
+  const ref = batchRefModalState.stagedRef;
+  if (!ref) return;
+  if (ref.isExisting && ref.path) {
+    openBatchReferenceFile(ref.path, ref.name, ref.mime);
+  } else if (ref.previewUrl && typeof openProfilePhotoModal === "function") {
+    openProfilePhotoModal({
+      src: ref.previewUrl,
+      name: ref.name || "Reference Image",
+      readOnly: true,
+      isScreenshot: true,
+    });
+  }
+}
+
+function renderStagedBatchRefModalPreview() {
+  const previewEl = document.getElementById("bref-selected-preview");
+  const badgeEl = document.getElementById("bref-selected-badge");
+  const nameEl = document.getElementById("bref-selected-name");
+  const metaEl = document.getElementById("bref-selected-meta");
+  const openBtn = document.getElementById("bref-preview-open-btn");
+  const ref = batchRefModalState.stagedRef;
+
+  if (!ref) {
+    previewEl?.classList.add("hidden");
+    return;
+  }
+
+  const { kind, badge } = getBatchReferenceTypeMeta(ref.mime, ref.name);
+  if (badgeEl) {
+    if (kind === "image" && ref.previewUrl) {
+      badgeEl.innerHTML = `<img src="${escapeHTML(
+        ref.previewUrl
+      )}" alt="Preview" onclick="previewStagedBatchRefModalFile()" />`;
+    } else {
+      badgeEl.textContent = badge;
+    }
+  }
+  if (nameEl) nameEl.textContent = ref.name || "Reference File";
+  if (metaEl) {
+    const sizeText = formatFileSizeCompact(ref.size);
+    const tag = ref.isExisting ? "Shared file (no re-upload)" : "New upload";
+    metaEl.textContent = sizeText ? `${sizeText} • ${tag}` : tag;
+  }
+  openBtn?.classList.toggle("hidden", !ref.isExisting && !ref.previewUrl);
+  previewEl?.classList.remove("hidden");
+}
+
+async function saveBatchRefModalChanges() {
+  if (batchRefModalState.mode !== "edit") return;
+  const ids = batchRefModalState.batchIds;
+  if (ids.length === 0) return;
+
+  const isMulti = ids.length > 1;
+  const newDesc = (
+    document.getElementById("bref-desc-input")?.value || ""
+  ).trim();
+  const updateDescription = isMulti
+    ? newDesc.length > 0
+    : newDesc !== batchRefModalState.origDesc;
+  const updateReference = isMulti
+    ? batchRefModalState.refDirty &&
+      (Boolean(batchRefModalState.stagedRef) || batchRefModalState.clearRef)
+    : batchRefModalState.refDirty;
+
+  if (!updateDescription && !updateReference) {
+    if (isMulti) {
+      return showToast(
+        "⚠️ Pick a reference file or enter a batch description first.",
+        "warning"
+      );
+    }
+    closeBatchRefModal();
+    return showToast("No changes made.", "info");
+  }
+
+  if (!(await ensureOnline("Connect to internet to save batch changes."))) {
+    return;
+  }
+
+  const saveBtn = document.getElementById("bref-save-btn");
+  setButtonState(saveBtn, "loading", "Saving...");
+
+  try {
+    await ensureSupabaseReady();
+    let uid = currentUserId;
+    if (!uid) {
+      const {
+        data: { session },
+      } = await supabaseClient.auth.getSession();
+      uid = session?.user?.id || null;
+    }
+    if (!uid) throw new Error("Session expired. Please sign in again.");
+
+    const res = await updateUploadBatchesMetadata({
+      batchIds: ids,
+      description: newDesc,
+      updateDescription,
+      referenceFile: batchRefModalState.stagedRef,
+      updateReference,
+      clearReference: batchRefModalState.clearRef,
+      userId: uid,
+    });
+
+    clearAllCachedRecordHistories();
+    invalidateApprovalsCache();
+
+    const onSavedCb = batchRefModalState.onSaved;
+    closeBatchRefModal();
+
+    if (
+      document
+        .getElementById("past-batches-modal-overlay")
+        ?.classList.contains("show")
+    ) {
+      pastBatchesState.selectedIds.clear();
+      await loadPastBatchesList();
+    }
+    if (
+      document.getElementById("view-approvals")?.classList.contains("active") &&
+      typeof switchApprovalTab === "function"
+    ) {
+      switchApprovalTab(currentApprovalTab, true);
+    }
+    if (typeof onSavedCb === "function") onSavedCb(res);
+
+    const msg = res.deduped
+      ? `🔗 Linked shared file to ${ids.length} ${
+          ids.length === 1 ? "batch" : "batches"
+        } (no duplicate uploaded)!`
+      : updateReference && batchRefModalState.clearRef
+      ? `🗑️ Reference removed from ${ids.length} ${
+          ids.length === 1 ? "batch" : "batches"
+        }.`
+      : `✅ Updated ${ids.length} ${ids.length === 1 ? "batch" : "batches"}!`;
+    showToast(msg, "success");
+  } catch (err) {
+    alert("Failed to update batch: " + err.message);
+  } finally {
+    setButtonState(saveBtn, "idle");
+  }
 }

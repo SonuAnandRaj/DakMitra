@@ -1225,7 +1225,7 @@ function switchApprovalTab(tab, forceLoad = false) {
 // --- CARD RENDERER ---
 const approvalsItemsById = new Map();
 
-function buildApprovalCardHTML(req, searchQuery) {
+function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
   if (req && req.id !== undefined && req.id !== null) {
     const reqKey = String(req.id);
     if (approvalsItemsById.has(reqKey)) {
@@ -1293,23 +1293,37 @@ function buildApprovalCardHTML(req, searchQuery) {
     const addOffLabel = String(addOff).trim() || "Unknown";
     const addPinLabel = String(addPin).trim() || "N/A";
 
-    const batchIdBadge = prop.batch_id
+    const batchIdVal = String(prop.batch_id || "").trim();
+    const liveBatch =
+      batchIdVal && batchesMap ? batchesMap[batchIdVal] || null : null;
+    const effectiveBatchDesc = liveBatch
+      ? liveBatch.description || ""
+      : prop.batch_description || "";
+    const effectiveBatchRef = liveBatch
+      ? liveBatch.reference_path
+        ? liveBatch
+        : null
+      : prop.reference_path
+      ? prop
+      : null;
+
+    const batchIdBadge = batchIdVal
       ? `<span class="dm-batch-id-pill" style="margin-bottom: 8px;">${highlightApprovalText(
-          prop.batch_id,
+          batchIdVal,
           searchQuery
         )}</span>`
       : "";
     const batchRefBtnHtml =
-      prop.reference_path && typeof buildBatchReferenceButtonHTML === "function"
-        ? buildBatchReferenceButtonHTML(prop)
+      effectiveBatchRef && typeof buildBatchReferenceButtonHTML === "function"
+        ? buildBatchReferenceButtonHTML(effectiveBatchRef)
         : "";
     const batchDescHtml =
-      prop.batch_description || batchRefBtnHtml
+      effectiveBatchDesc || batchRefBtnHtml
         ? `<div class="dm-batch-note" style="margin-top: 6px;">
              ${
-               prop.batch_description
+               effectiveBatchDesc
                  ? `<div>📝 ${highlightApprovalText(
-                     prop.batch_description,
+                     effectiveBatchDesc,
                      searchQuery
                    )}</div>`
                  : ""
@@ -1773,6 +1787,40 @@ async function loadApprovalsBatch(forceStart = false) {
       return;
     }
 
+    const batchIdsOnPage = Array.from(
+      new Set(
+        rows
+          .map((r) =>
+            r.action_type === "ADD"
+              ? String(r.proposed_data?.batch_id || "").trim()
+              : ""
+          )
+          .filter(Boolean)
+      )
+    );
+    const batchesMap = {};
+    if (batchIdsOnPage.length > 0) {
+      try {
+        const { data: batchData } = await supabaseClient
+          .from("upload_batches")
+          .select(
+            "id, description, reference_path, reference_name, reference_mime, reference_size"
+          )
+          .in("id", batchIdsOnPage);
+        if (
+          thisSeq !== approvalsRequestSeq ||
+          currentApprovalTab !== activeTab
+        ) {
+          return;
+        }
+        if (Array.isArray(batchData)) {
+          batchData.forEach((b) => {
+            batchesMap[b.id] = b;
+          });
+        }
+      } catch (_) {}
+    }
+
     const fetchedSoFar = pageToFetch * APPROVALS_PAGE_SIZE + rows.length;
     if (rows.length < APPROVALS_PAGE_SIZE || fetchedSoFar >= totalCount) {
       approvalsHasMore = false;
@@ -1787,7 +1835,7 @@ async function loadApprovalsBatch(forceStart = false) {
 
     const searchQ = approvalsFilters.search.trim();
     const html = rows
-      .map((req) => buildApprovalCardHTML(req, searchQ))
+      .map((req) => buildApprovalCardHTML(req, searchQ, batchesMap))
       .join("");
 
     if (pageToFetch === 0) {

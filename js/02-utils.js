@@ -648,6 +648,19 @@ function getBatchReferenceTypeMeta(mime = "", name = "") {
   return { kind: "file", icon: "📎", badge: "FILE" };
 }
 
+async function computeBlobSha256(blob) {
+  try {
+    if (!blob || !window.crypto?.subtle) return null;
+    const buffer = await blob.arrayBuffer();
+    const hashBuffer = await window.crypto.subtle.digest("SHA-256", buffer);
+    return Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch (_) {
+    return null;
+  }
+}
+
 async function prepareBatchReferenceFile(file) {
   if (!file) return null;
 
@@ -679,15 +692,18 @@ async function prepareBatchReferenceFile(file) {
     throw new Error("Reference file exceeds the 5 MB size limit.");
   }
 
+  const sha256 = await computeBlobSha256(outBlob);
   const previewUrl = outMime.startsWith("image/")
     ? URL.createObjectURL(outBlob)
     : null;
 
   return {
+    isExisting: false,
     blob: outBlob,
     name: outName.slice(0, 120),
     mime: outMime,
     size: outBlob.size,
+    sha256,
     previewUrl,
   };
 }
@@ -791,6 +807,289 @@ async function openBatchReferenceFile(
   }
 }
 
+async function resolveOrUploadBatchReference({
+  referenceFile,
+  userId,
+  prefixTag = "REF",
+}) {
+  if (!referenceFile) {
+    return {
+      path: null,
+      name: null,
+      mime: null,
+      size: null,
+      sha256: null,
+      uploadedNew: false,
+      deduped: false,
+    };
+  }
+
+  // 1. Explicitly reusing an already-uploaded shared reference file
+  if (referenceFile.isExisting && referenceFile.path) {
+    return {
+      path: String(referenceFile.path),
+      name: String(referenceFile.name || "Reference File").slice(0, 120),
+      mime: referenceFile.mime || null,
+      size:
+        referenceFile.size !== undefined && referenceFile.size !== null
+          ? Number(referenceFile.size)
+          : null,
+      sha256: referenceFile.sha256 || null,
+      uploadedNew: false,
+      deduped: true,
+    };
+  }
+
+  if (!referenceFile.blob) {
+    return {
+      path: null,
+      name: null,
+      mime: null,
+      size: null,
+      sha256: null,
+      uploadedNew: false,
+      deduped: false,
+    };
+  }
+
+  // 2. Automatic SHA-256 deduplication check (prevents duplicate Storage uploads)
+  const sha =
+    referenceFile.sha256 || (await computeBlobSha256(referenceFile.blob));
+  if (sha) {
+    try {
+      const { data: existingRows } = await supabaseClient
+        .from("upload_batches")
+        .select(
+          "reference_path, reference_name, reference_mime, reference_size, reference_sha256"
+        )
+        .eq("reference_sha256", sha)
+        .not("reference_path", "is", null)
+        .limit(1);
+
+      const hit = Array.isArray(existingRows) ? existingRows[0] : null;
+      if (hit?.reference_path) {
+        return {
+          path: hit.reference_path,
+          name: hit.reference_name || referenceFile.name,
+          mime: hit.reference_mime || referenceFile.mime,
+          size: hit.reference_size ?? referenceFile.size,
+          sha256: hit.reference_sha256 || sha,
+          uploadedNew: false,
+          deduped: true,
+        };
+      }
+    } catch (_) {}
+  }
+
+  // 3. Upload new unique file to Storage
+  const ext =
+    Object.keys(BATCH_REF_EXT_TO_MIME).find(
+      (k) => BATCH_REF_EXT_TO_MIME[k] === referenceFile.mime
+    ) || "bin";
+  const safeTag =
+    String(prefixTag || "REF")
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .slice(0, 28) || "REF";
+  const baseSafe =
+    String(referenceFile.name || "ref")
+      .replace(/\.[^.]+$/, "")
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 40) || "ref";
+  const uniqueStamp = Date.now().toString(36);
+  const referencePath = `${userId}/${safeTag}_${uniqueStamp}_${baseSafe}.${ext}`;
+
+  const { error: uploadErr } = await supabaseClient.storage
+    .from(BATCH_REFERENCES_BUCKET)
+    .upload(referencePath, referenceFile.blob, {
+      contentType: referenceFile.mime,
+      upsert: false,
+    });
+  if (uploadErr) throw uploadErr;
+
+  return {
+    path: referencePath,
+    name: String(referenceFile.name || "Reference File").slice(0, 120),
+    mime: referenceFile.mime,
+    size: referenceFile.size,
+    sha256: sha,
+    uploadedNew: true,
+    deduped: false,
+  };
+}
+
+async function fetchSharedBatchReferencesLibrary() {
+  await ensureSupabaseReady();
+  const { data, error } = await supabaseClient
+    .from("upload_batches")
+    .select(
+      "reference_path, reference_name, reference_mime, reference_size, reference_sha256, created_at"
+    )
+    .not("reference_path", "is", null)
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+
+  const byPath = new Map();
+  (Array.isArray(data) ? data : []).forEach((row) => {
+    const p = String(row.reference_path || "").trim();
+    if (!p) return;
+    const existing = byPath.get(p);
+    if (existing) {
+      existing.batchCount += 1;
+    } else {
+      byPath.set(p, {
+        isExisting: true,
+        path: p,
+        name: row.reference_name || "Reference File",
+        mime: row.reference_mime || "",
+        size: row.reference_size ?? null,
+        sha256: row.reference_sha256 || null,
+        batchCount: 1,
+        latestAt: row.created_at || null,
+      });
+    }
+  });
+
+  return Array.from(byPath.values());
+}
+
+async function cleanupOrphanedBatchReferencePaths(paths = []) {
+  const uniquePaths = Array.from(
+    new Set(
+      (Array.isArray(paths) ? paths : [])
+        .map((p) => String(p || "").trim())
+        .filter(Boolean)
+    )
+  );
+  if (uniquePaths.length === 0) return [];
+
+  try {
+    const { data: stillUsedRows, error } = await supabaseClient
+      .from("upload_batches")
+      .select("reference_path")
+      .in("reference_path", uniquePaths);
+    if (error) return [];
+
+    const stillUsedSet = new Set(
+      (Array.isArray(stillUsedRows) ? stillUsedRows : [])
+        .map((r) => r.reference_path)
+        .filter(Boolean)
+    );
+    const orphans = uniquePaths.filter((p) => !stillUsedSet.has(p));
+    if (orphans.length > 0) {
+      await supabaseClient.storage
+        .from(BATCH_REFERENCES_BUCKET)
+        .remove(orphans)
+        .catch(() => {});
+      orphans.forEach((p) => {
+        batchReferenceSignedUrlCache.delete(`${p}|view`);
+        batchReferenceSignedUrlCache.delete(`${p}|dl`);
+      });
+    }
+    return orphans;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function updateUploadBatchesMetadata({
+  batchIds = [],
+  description = null,
+  updateDescription = false,
+  referenceFile = null,
+  updateReference = false,
+  clearReference = false,
+  userId,
+}) {
+  const cleanIds = Array.from(
+    new Set(
+      (Array.isArray(batchIds) ? batchIds : [])
+        .map((id) => String(id || "").trim())
+        .filter(Boolean)
+    )
+  );
+  if (cleanIds.length === 0) throw new Error("No upload batches selected.");
+
+  let previousPaths = [];
+  if (updateReference) {
+    const { data: prevRows } = await supabaseClient
+      .from("upload_batches")
+      .select("reference_path")
+      .in("id", cleanIds)
+      .not("reference_path", "is", null);
+    previousPaths = (Array.isArray(prevRows) ? prevRows : [])
+      .map((r) => r.reference_path)
+      .filter(Boolean);
+  }
+
+  let resolvedRef = {
+    path: null,
+    name: null,
+    mime: null,
+    size: null,
+    sha256: null,
+    uploadedNew: false,
+    deduped: false,
+  };
+
+  if (updateReference && !clearReference && referenceFile) {
+    resolvedRef = await resolveOrUploadBatchReference({
+      referenceFile,
+      userId,
+      prefixTag: cleanIds.length === 1 ? cleanIds[0] : "SHARED",
+    });
+  }
+
+  const patch = {};
+  if (updateDescription) {
+    patch.description =
+      String(description || "")
+        .trim()
+        .slice(0, 160) || null;
+  }
+  if (updateReference) {
+    patch.reference_path = clearReference ? null : resolvedRef.path;
+    patch.reference_name = clearReference ? null : resolvedRef.name;
+    patch.reference_mime = clearReference ? null : resolvedRef.mime;
+    patch.reference_size = clearReference ? null : resolvedRef.size;
+    patch.reference_sha256 = clearReference ? null : resolvedRef.sha256;
+  }
+
+  const { data: updatedRows, error } = await supabaseClient
+    .from("upload_batches")
+    .update(patch)
+    .in("id", cleanIds)
+    .select(
+      "id, description, reference_path, reference_name, reference_mime, reference_size, reference_sha256"
+    );
+
+  if (error) {
+    if (resolvedRef.uploadedNew && resolvedRef.path) {
+      supabaseClient.storage
+        .from(BATCH_REFERENCES_BUCKET)
+        .remove([resolvedRef.path])
+        .catch(() => {});
+    }
+    throw error;
+  }
+
+  if (updateReference && previousPaths.length > 0) {
+    const newPath = clearReference ? null : resolvedRef.path;
+    const candidateOrphans = previousPaths.filter((p) => p !== newPath);
+    if (candidateOrphans.length > 0) {
+      await cleanupOrphanedBatchReferencePaths(candidateOrphans);
+    }
+  }
+
+  return {
+    updatedRows: Array.isArray(updatedRows) ? updatedRows : [],
+    deduped: resolvedRef.deduped,
+    uploadedNew: resolvedRef.uploadedNew,
+    reference: clearReference ? null : resolvedRef,
+  };
+}
+
 async function createUploadBatchRecord({
   uploadType,
   description = "",
@@ -806,36 +1105,11 @@ async function createUploadBatchRecord({
       .slice(0, 160) || null;
   const batchId = generateUploadBatchId(uploadType);
 
-  let referencePath = null;
-  let referenceName = null;
-  let referenceMime = null;
-  let referenceSize = null;
-
-  if (referenceFile && referenceFile.blob) {
-    const ext =
-      Object.keys(BATCH_REF_EXT_TO_MIME).find(
-        (k) => BATCH_REF_EXT_TO_MIME[k] === referenceFile.mime
-      ) || "bin";
-    const baseSafe =
-      String(referenceFile.name || "ref")
-        .replace(/\.[^.]+$/, "")
-        .replace(/[^a-zA-Z0-9_-]+/g, "_")
-        .replace(/^_+|_+$/g, "")
-        .slice(0, 48) || "ref";
-    referencePath = `${userId}/${batchId}_${baseSafe}.${ext}`;
-
-    const { error: uploadErr } = await supabaseClient.storage
-      .from(BATCH_REFERENCES_BUCKET)
-      .upload(referencePath, referenceFile.blob, {
-        contentType: referenceFile.mime,
-        upsert: false,
-      });
-    if (uploadErr) throw uploadErr;
-
-    referenceName = referenceFile.name;
-    referenceMime = referenceFile.mime;
-    referenceSize = referenceFile.size;
-  }
+  const resolved = await resolveOrUploadBatchReference({
+    referenceFile,
+    userId,
+    prefixTag: batchId,
+  });
 
   const { error } = await supabaseClient.from("upload_batches").insert({
     id: batchId,
@@ -845,17 +1119,18 @@ async function createUploadBatchRecord({
     target_office: targetOffice || null,
     row_count: Math.max(0, Number(rowCount) || 0),
     created_by: userId,
-    reference_path: referencePath,
-    reference_name: referenceName,
-    reference_mime: referenceMime,
-    reference_size: referenceSize,
+    reference_path: resolved.path,
+    reference_name: resolved.name,
+    reference_mime: resolved.mime,
+    reference_size: resolved.size,
+    reference_sha256: resolved.sha256,
   });
 
   if (error) {
-    if (referencePath) {
+    if (resolved.uploadedNew && resolved.path) {
       supabaseClient.storage
         .from(BATCH_REFERENCES_BUCKET)
-        .remove([referencePath])
+        .remove([resolved.path])
         .catch(() => {});
     }
     throw error;
@@ -864,10 +1139,12 @@ async function createUploadBatchRecord({
   return {
     id: batchId,
     description: cleanDesc,
-    reference_path: referencePath,
-    reference_name: referenceName,
-    reference_mime: referenceMime,
-    reference_size: referenceSize,
+    reference_path: resolved.path,
+    reference_name: resolved.name,
+    reference_mime: resolved.mime,
+    reference_size: resolved.size,
+    reference_sha256: resolved.sha256,
+    reference_deduped: resolved.deduped,
   };
 }
 
@@ -1344,7 +1621,7 @@ function confirmBulkSameOfficeUpload({
         referenceFile.size
           ? ` (${escapeHTML(formatFileSizeCompact(referenceFile.size))})`
           : ""
-      }</strong>
+      }${referenceFile.isExisting ? " • Shared File" : ""}</strong>
          </div>`
     : "";
 

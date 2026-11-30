@@ -712,6 +712,16 @@ function switchDashboardView(viewId) {
         ) {
           closeCrossOfficeDuplicatesModal();
         } else if (
+          topModal.id === "past-batches-modal-overlay" &&
+          window.closePastBatchesModal
+        ) {
+          closePastBatchesModal();
+        } else if (
+          topModal.id === "batch-ref-modal-overlay" &&
+          window.closeBatchRefModal
+        ) {
+          closeBatchRefModal();
+        } else if (
           topModal.id === "feedback-admin-modal-overlay" &&
           window.closeFeedbackAdminModal
         ) {
