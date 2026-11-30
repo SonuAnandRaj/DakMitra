@@ -717,6 +717,11 @@ function switchDashboardView(viewId) {
         ) {
           closePastBatchesModal();
         } else if (
+          topModal.id === "ref-viewer-modal-overlay" &&
+          window.closeRefViewerModal
+        ) {
+          closeRefViewerModal();
+        } else if (
           topModal.id === "batch-ref-modal-overlay" &&
           window.closeBatchRefModal
         ) {
@@ -1818,6 +1823,10 @@ function filterHelpGuide(resetScroll = false) {
       }
     }
 
+    if (currentInput.id === "refv-find-input") {
+      return;
+    }
+
     if (currentInput.id === "learn-pin-input") {
       if (typeof submitPinSniperAnswer === "function") submitPinSniperAnswer();
       return;
@@ -1888,7 +1897,9 @@ function filterHelpGuide(resetScroll = false) {
       input.id === "feedback-search-input" ||
       input.id === "approvals-search-input" ||
       input.id === "help-search-input" ||
-      input.id === "dup-search-input"
+      input.id === "dup-search-input" ||
+      input.id === "refv-find-input" ||
+      input.id === "refv-batch-filter"
     ) {
       input.setAttribute("enterkeyhint", "search");
       return;

@@ -36,6 +36,9 @@ function updateSettingsStatusUI() {
   if (typeof syncSettingsThemeUI === "function") {
     syncSettingsThemeUI(localStorage.getItem("app-theme") || "system");
   }
+  if (typeof updateReferenceFilesCacheUI === "function") {
+    updateReferenceFilesCacheUI();
+  }
 }
 
 window.addEventListener("online", updateSettingsStatusUI);
@@ -115,6 +118,9 @@ function clearAppCache() {
       }
       if (typeof clearBatchReferenceUrlCache === "function") {
         clearBatchReferenceUrlCache();
+      }
+      if (typeof clearReferenceFilesCache === "function") {
+        clearReferenceFilesCache();
       }
 
       loadSearchHistory();

@@ -746,10 +746,21 @@ async function viewHistory(postOfficeId) {
           `${batchInfo.row_count} ${batchInfo.row_count === 1 ? "row" : "rows"}`
         );
       }
+      const recordAddrForRef =
+        log.new_data?.Address ||
+        log.old_data?.Address ||
+        livePoRow?.Address ||
+        "";
       const batchRefBtnHtml =
         batchInfo?.reference_path &&
         typeof buildBatchReferenceButtonHTML === "function"
-          ? buildBatchReferenceButtonHTML(batchInfo)
+          ? buildBatchReferenceButtonHTML(batchInfo, {
+              batchId,
+              batchDescription: batchInfo.description || "",
+              highlightPoId: postOfficeId,
+              highlightAddress: recordAddrForRef,
+              uploadedAddress: uploadedAddr || recordAddrForRef,
+            })
           : "";
 
       const batchDetailsHtml =

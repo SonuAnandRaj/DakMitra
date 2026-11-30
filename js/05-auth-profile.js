@@ -456,6 +456,9 @@ function clearSessionCachesAndState() {
   if (typeof clearBatchReferenceUrlCache === "function") {
     clearBatchReferenceUrlCache();
   }
+  if (typeof clearReferenceFilesCache === "function") {
+    clearReferenceFilesCache();
+  }
   if (typeof clearBatchRefFile === "function") {
     clearBatchRefFile("bulk");
     clearBatchRefFile("quick-add");

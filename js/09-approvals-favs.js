@@ -1313,9 +1313,16 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
           searchQuery
         )}</span>`
       : "";
+    const addAddrForRef = String(prop.Address || prop.address || "").trim();
     const batchRefBtnHtml =
       effectiveBatchRef && typeof buildBatchReferenceButtonHTML === "function"
-        ? buildBatchReferenceButtonHTML(effectiveBatchRef)
+        ? buildBatchReferenceButtonHTML(effectiveBatchRef, {
+            batchId: batchIdVal,
+            batchDescription: effectiveBatchDesc,
+            highlightPoId: req.post_office_id || null,
+            highlightAddress: addAddrForRef,
+            uploadedAddress: addAddrForRef,
+          })
         : "";
     const batchDescHtml =
       effectiveBatchDesc || batchRefBtnHtml

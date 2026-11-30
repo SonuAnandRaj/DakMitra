@@ -1,4 +1,5 @@
-const CACHE_NAME = "po-directory-v70";
+const CACHE_NAME = "po-directory-v71";
+const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
 
 const IS_LOCAL_DEV =
   self.location.hostname === "localhost" ||
@@ -29,8 +30,9 @@ const LOCAL_ASSETS = [
   "./js/09-approvals-favs.js",
   "./js/11-feedback.js",
   "./js/12-learn-quiz.js",
-  "./js/10-settings-boot.js",
   "./js/13-superadmin.js",
+  "./js/14-ref-viewer.js",
+  "./js/10-settings-boot.js",
 ];
 
 const CDN_ASSETS = [
@@ -64,7 +66,9 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys.map((key) => {
-            if (key !== CACHE_NAME) return caches.delete(key);
+            if (key !== CACHE_NAME && key !== REF_FILES_CACHE_NAME) {
+              return caches.delete(key);
+            }
           })
         )
       )

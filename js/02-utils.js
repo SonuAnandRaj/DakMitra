@@ -798,7 +798,7 @@ async function prepareBatchReferenceFile(file) {
   };
 }
 
-function buildBatchReferenceButtonHTML(ref) {
+function buildBatchReferenceButtonHTML(ref, ctx = {}) {
   const path = String(ref?.path || ref?.reference_path || "").trim();
   if (!path) return "";
   const name =
@@ -808,12 +808,29 @@ function buildBatchReferenceButtonHTML(ref) {
   const sizeStr = formatFileSizeCompact(ref?.size ?? ref?.reference_size);
   const { icon } = getBatchReferenceTypeMeta(mime, name);
 
+  const batchId = String(ctx?.batchId ?? ref?.id ?? ref?.batch_id ?? "").trim();
+  const batchDesc = String(
+    ctx?.batchDescription ?? ref?.description ?? ref?.batch_description ?? ""
+  ).trim();
+  const poId =
+    ctx?.highlightPoId !== undefined && ctx?.highlightPoId !== null
+      ? String(ctx.highlightPoId)
+      : "";
+  const hlAddr = String(ctx?.highlightAddress || "").trim();
+  const upAddr = String(ctx?.uploadedAddress || "").trim();
+
   return `<button
     type="button"
     class="dm-batch-ref-btn"
-    onclick="event.stopPropagation(); openBatchReferenceFile('${escapeForOnclick(
-      path
-    )}', '${escapeForOnclick(name)}', '${escapeForOnclick(mime)}')"
+    data-ref-path="${escapeHTML(path)}"
+    data-ref-name="${escapeHTML(name)}"
+    data-ref-mime="${escapeHTML(mime)}"
+    data-ref-batch-id="${escapeHTML(batchId)}"
+    data-ref-batch-desc="${escapeHTML(batchDesc)}"
+    data-ref-po-id="${escapeHTML(poId)}"
+    data-ref-addr="${escapeHTML(hlAddr)}"
+    data-ref-uploaded-addr="${escapeHTML(upAddr)}"
+    onclick="event.stopPropagation(); openBatchReferenceFromEl(this)"
     title="Open reference: ${escapeHTML(name)}"
   >
     <span>${icon}</span>
@@ -826,12 +843,42 @@ function buildBatchReferenceButtonHTML(ref) {
   </button>`;
 }
 
+function openBatchReferenceFromEl(btnEl) {
+  if (!btnEl) return;
+  openBatchReferenceFile(
+    btnEl.getAttribute("data-ref-path") || "",
+    btnEl.getAttribute("data-ref-name") || "Reference File",
+    btnEl.getAttribute("data-ref-mime") || "",
+    {
+      batchId: btnEl.getAttribute("data-ref-batch-id") || null,
+      batchDescription: btnEl.getAttribute("data-ref-batch-desc") || "",
+      highlightPoId: btnEl.getAttribute("data-ref-po-id") || null,
+      highlightAddress: btnEl.getAttribute("data-ref-addr") || "",
+      uploadedAddress: btnEl.getAttribute("data-ref-uploaded-addr") || "",
+    }
+  );
+}
+
 async function openBatchReferenceFile(
   path,
   name = "Reference File",
-  mime = ""
+  mime = "",
+  ctx = null
 ) {
   if (!path) return;
+
+  if (typeof openRefViewerModal === "function") {
+    return openRefViewerModal({
+      path,
+      name,
+      mime,
+      batchId: ctx?.batchId || null,
+      batchDescription: ctx?.batchDescription || "",
+      highlightPoId: ctx?.highlightPoId ?? null,
+      highlightAddress: ctx?.highlightAddress || "",
+      uploadedAddress: ctx?.uploadedAddress || "",
+    });
+  }
 
   const { kind } = getBatchReferenceTypeMeta(mime, name);
   const useDownload = kind === "excel" || kind === "csv" || kind === "file";
@@ -1076,6 +1123,25 @@ async function cleanupOrphanedBatchReferencePaths(paths = []) {
         batchReferenceSignedUrlCache.delete(`${p}|view`);
         batchReferenceSignedUrlCache.delete(`${p}|dl`);
       });
+      if (
+        "caches" in window &&
+        typeof REF_FILES_CACHE_NAME === "string" &&
+        typeof getRefCacheRequestUrl === "function"
+      ) {
+        caches
+          .open(REF_FILES_CACHE_NAME)
+          .then((cache) =>
+            Promise.all(
+              orphans.map((p) => cache.delete(getRefCacheRequestUrl(p)))
+            )
+          )
+          .then(() => {
+            if (typeof updateReferenceFilesCacheUI === "function") {
+              updateReferenceFilesCacheUI();
+            }
+          })
+          .catch(() => {});
+      }
     }
     return orphans;
   } catch (_) {

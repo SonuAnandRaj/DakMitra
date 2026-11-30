@@ -8440,3 +8440,659 @@ body.keyboard-open .dup-office-list {
     border-top: 1px dashed var(--border);
   }
 }
+
+/* =========================================================
+   IN-APP REFERENCE FILE VIEWER MODAL (PDF / EXCEL / CSV / IMG)
+   ========================================================= */
+
+#ref-viewer-modal-overlay {
+  z-index: 3300;
+}
+
+.modal-card.refv-modal-card {
+  width: min(96vw, 880px);
+  max-width: 880px;
+  height: min(92dvh, 860px);
+  max-height: 92dvh;
+  padding: 14px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  overflow: hidden;
+}
+
+body.keyboard-open #ref-viewer-modal-overlay .refv-modal-card {
+  height: calc(var(--vvh, 100dvh) - 20px);
+  max-height: calc(var(--vvh, 100dvh) - 20px);
+}
+
+/* Header */
+.refv-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.refv-header-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.refv-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.refv-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.refv-sub-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.refv-subtitle {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-light);
+}
+
+.refv-cache-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid var(--success-border);
+}
+
+.refv-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.refv-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--btn-secondary);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.18s ease, border-color 0.18s ease,
+    transform 0.15s ease;
+}
+
+.refv-icon-btn:hover {
+  border-color: var(--primary);
+  background: rgba(79, 70, 229, 0.1);
+}
+
+.refv-icon-btn:active {
+  transform: scale(0.92);
+}
+
+/* Collapsible Batch Addresses Strip */
+.refv-batch-section {
+  flex-shrink: 0;
+  background: var(--bg);
+  border: 1px solid var(--dm-border-tint);
+  border-radius: 14px;
+  padding: 8px 10px;
+}
+
+.refv-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.refv-batch-toggle-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.refv-chevron {
+  display: inline-block;
+  font-size: 11px;
+  color: var(--text-light);
+  transition: transform 0.2s ease;
+}
+
+.refv-batch-section.is-collapsed .refv-chevron {
+  transform: rotate(-90deg);
+}
+
+.refv-batch-section.is-collapsed .refv-batch-body {
+  display: none;
+}
+
+.refv-focus-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  max-width: 210px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-theme="dark"] .refv-focus-pill {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.refv-batch-body {
+  margin-top: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.refv-batch-note {
+  font-size: 11.5px;
+  color: var(--text-light);
+  line-height: 1.4;
+}
+
+.refv-batch-filter-row {
+  display: flex;
+}
+
+.refv-mini-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--input-border);
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.refv-mini-input:focus {
+  border-color: var(--primary);
+}
+
+.refv-batch-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 1px 4px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+.refv-addr-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease,
+    transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.refv-addr-chip:hover {
+  border-color: var(--primary);
+}
+
+.refv-addr-chip:active {
+  transform: scale(0.95);
+}
+
+.refv-addr-chip.is-focused {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.18);
+  color: #92400e;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.24);
+}
+
+[data-theme="dark"] .refv-addr-chip.is-focused {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.22);
+  color: #fef3c7;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.26);
+}
+
+.refv-addr-chip.is-active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.refv-addr-chip.is-pending {
+  border-style: dashed;
+}
+
+.refv-addr-chip-alt {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.78;
+}
+
+/* Find & Controls Toolbar */
+.refv-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.refv-find-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.refv-find-input-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--input-bg);
+  border: 1.5px solid var(--input-border);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.refv-find-input-wrap:focus-within {
+  border-color: var(--primary);
+  background: var(--card-bg);
+}
+
+.refv-find-icon {
+  font-size: 13.5px;
+  flex-shrink: 0;
+}
+
+.refv-find-input-wrap .dm-clear-wrap {
+  flex: 1;
+  height: 100%;
+}
+
+.refv-find-input-wrap input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.refv-find-count {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.refv-nav-btn {
+  min-width: 34px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--btn-secondary);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease,
+    transform 0.14s ease;
+}
+
+.refv-nav-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.refv-nav-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.refv-nav-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.refv-fit-btn {
+  font-size: 11.5px;
+  padding: 0 9px;
+}
+
+.refv-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.refv-ctrl-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.refv-ctrl-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.refv-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.refv-sheet-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.refv-sheet-tab {
+  flex-shrink: 0;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text-light);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.refv-sheet-tab.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+/* Notice Banner */
+.refv-notice {
+  flex-shrink: 0;
+  padding: 7px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px dashed var(--dm-border-tint);
+  background: rgba(79, 70, 229, 0.07);
+  color: var(--text);
+}
+
+.refv-notice.is-warning {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #92400e;
+}
+
+[data-theme="dark"] .refv-notice.is-warning {
+  background: rgba(251, 191, 36, 0.14);
+  color: #fde68a;
+}
+
+/* Main Document Viewport */
+.refv-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  position: relative;
+}
+
+.refv-state-box {
+  min-height: 220px;
+  padding: 28px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  color: var(--text-light);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* Excel / CSV Sheet View */
+.refv-excel-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  background: var(--card-bg);
+}
+
+.refv-excel-table th,
+.refv-excel-table td {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  max-width: 280px;
+  word-break: break-word;
+  color: var(--text);
+}
+
+.refv-excel-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--input-bg);
+  color: var(--text-light);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.refv-excel-table .refv-rownum-col {
+  width: 40px;
+  min-width: 40px;
+  text-align: right;
+  color: var(--text-light);
+  background: var(--input-bg);
+  font-size: 11px;
+  font-weight: 700;
+  user-select: none;
+}
+
+.refv-excel-table tr.refv-row-hit td {
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.refv-excel-table td.refv-cell-hit {
+  background: rgba(245, 158, 11, 0.18);
+}
+
+.refv-excel-table td.refv-cell-hit-active {
+  background: rgba(245, 158, 11, 0.34);
+  outline: 2px solid #f59e0b;
+  outline-offset: -2px;
+}
+
+mark.refv-mark {
+  background: #fde047;
+  color: #0f172a;
+  padding: 0 2px;
+  border-radius: 3px;
+  font-weight: 800;
+}
+
+mark.refv-mark.is-active {
+  background: #f97316;
+  color: #ffffff;
+}
+
+/* PDF Canvas + Highlight Overlay */
+.refv-pdf-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 8px 18px;
+  min-width: 100%;
+  width: max-content;
+}
+
+.refv-pdf-page-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.refv-pdf-page-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-light);
+}
+
+.refv-pdf-canvas-wrap {
+  position: relative;
+  background: #ffffff;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--border);
+}
+
+.refv-pdf-canvas {
+  display: block;
+}
+
+.refv-pdf-hl-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.refv-pdf-hl-box {
+  position: absolute;
+  background: rgba(250, 204, 21, 0.45);
+  border: 1.5px solid rgba(217, 119, 6, 0.8);
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+
+.refv-pdf-hl-box.is-active {
+  background: rgba(249, 115, 22, 0.42);
+  border: 2px solid #ea580c;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.35);
+}
+
+/* Image Viewer Inside Modal */
+.refv-img-stage {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.refv-img-el {
+  display: block;
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+  transform-origin: top left;
+  transition: width 0.15s ease;
+}
+
+@media (max-width: 480px) {
+  .modal-card.refv-modal-card {
+    width: 98vw;
+    height: 94dvh;
+    max-height: 94dvh;
+    padding: 11px 10px 10px;
+    border-radius: 18px;
+  }
+
+  .refv-title {
+    font-size: 14px;
+  }
+
+  .refv-icon-btn,
+  .refv-nav-btn {
+    height: 32px;
+    min-width: 32px;
+  }
+}
