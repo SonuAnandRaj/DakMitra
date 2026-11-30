@@ -41,6 +41,448 @@ function switchToSignUpFromAlert() {
   }, 80);
 }
 
+// --- FORGOT PASSWORD (LINK + RECOVERY SESSION) & CHANGE PASSWORD ---
+let isPasswordRecoveryMode = false;
+let fpCooldownTimer = null;
+let fpCooldownRemaining = 0;
+
+function hasRecoveryUrlParams() {
+  const hash = String(window.location.hash || "");
+  const search = String(window.location.search || "");
+  return /type=recovery/i.test(hash) || /type=recovery/i.test(search);
+}
+
+function setModalAlert(boxId, message, type = "error") {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  if (!message) {
+    box.className = "alert";
+    box.textContent = "";
+    return;
+  }
+  box.className = `alert ${type}`;
+  box.textContent = message;
+  if (type === "error" && navigator.vibrate) {
+    navigator.vibrate([50, 50, 50]);
+  }
+}
+
+function syncForgotPasswordStepUI(mode = "request") {
+  const isReset = mode === "reset";
+  const titleEl = document.getElementById("fp-modal-title");
+  const subEl = document.getElementById("fp-modal-subtitle");
+  document
+    .getElementById("fp-request-step")
+    ?.classList.toggle("hidden", isReset);
+  document
+    .getElementById("fp-reset-step")
+    ?.classList.toggle("hidden", !isReset);
+
+  if (titleEl) {
+    titleEl.textContent = isReset ? "Set New Password" : "Forgot Password";
+  }
+  if (subEl) {
+    subEl.textContent = isReset
+      ? "Enter a new password for your account"
+      : "Receive a password reset link by email";
+  }
+}
+
+function updateForgotCooldownUI() {
+  const btn = document.getElementById("fp-send-btn");
+  if (
+    !btn ||
+    btn.classList.contains("is-loading") ||
+    btn.classList.contains("is-success")
+  ) {
+    return;
+  }
+  if (fpCooldownRemaining > 0) {
+    btn.disabled = true;
+    btn.textContent = `Resend in ${fpCooldownRemaining}s`;
+  } else {
+    btn.disabled = false;
+    btn.textContent = "Send Reset Link";
+  }
+}
+
+function startForgotCooldown(seconds = 60) {
+  clearInterval(fpCooldownTimer);
+  fpCooldownRemaining = Math.max(1, Number(seconds) || 60);
+  updateForgotCooldownUI();
+
+  fpCooldownTimer = setInterval(() => {
+    fpCooldownRemaining--;
+    if (fpCooldownRemaining <= 0) {
+      fpCooldownRemaining = 0;
+      clearInterval(fpCooldownTimer);
+      fpCooldownTimer = null;
+    }
+    updateForgotCooldownUI();
+  }, 1000);
+}
+
+function openForgotPasswordModal(forceResetStep = false) {
+  setModalAlert("fp-alert-box", "");
+  const emailInput = document.getElementById("fp-email-input");
+  const authEmail = document.getElementById("email")?.value.trim() || "";
+  if (emailInput && authEmail) {
+    emailInput.value = authEmail;
+  }
+
+  const newPw = document.getElementById("fp-new-password");
+  const confPw = document.getElementById("fp-confirm-password");
+  if (newPw) newPw.value = "";
+  if (confPw) confPw.value = "";
+
+  const sendBtn = document.getElementById("fp-send-btn");
+  if (sendBtn) {
+    delete sendBtn.dataset.originalHtml;
+    setButtonState(sendBtn, "idle");
+  }
+  const saveBtn = document.getElementById("fp-save-btn");
+  if (saveBtn) {
+    delete saveBtn.dataset.originalHtml;
+    setButtonState(saveBtn, "idle", "Update Password");
+  }
+
+  syncForgotPasswordStepUI(
+    forceResetStep || isPasswordRecoveryMode ? "reset" : "request"
+  );
+  updateForgotCooldownUI();
+
+  document
+    .getElementById("forgot-password-modal-overlay")
+    ?.classList.add("show");
+  setTimeout(() => {
+    if (forceResetStep || isPasswordRecoveryMode) {
+      newPw?.focus();
+    } else {
+      emailInput?.focus();
+    }
+  }, 120);
+}
+
+async function closeForgotPasswordModal() {
+  document
+    .getElementById("forgot-password-modal-overlay")
+    ?.classList.remove("show");
+  if (isPasswordRecoveryMode) {
+    isPasswordRecoveryMode = false;
+    try {
+      await ensureSupabaseReady();
+      if (supabaseClient) await supabaseClient.auth.signOut({ scope: "local" });
+    } catch (_) {}
+  }
+}
+
+async function sendForgotPasswordLink() {
+  if (fpCooldownRemaining > 0) {
+    return showToast(
+      `⏳ Please wait ${fpCooldownRemaining}s before requesting again.`,
+      "info"
+    );
+  }
+  if (!(await ensureOnline("Connect to internet to send a reset link.")))
+    return;
+
+  const emailEl = document.getElementById("fp-email-input");
+  const email = (emailEl?.value || "").trim();
+  setModalAlert("fp-alert-box", "");
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setModalAlert(
+      "fp-alert-box",
+      "Please enter a valid registered email address."
+    );
+    emailEl?.focus();
+    return;
+  }
+
+  const btn = document.getElementById("fp-send-btn");
+  delete btn.dataset.originalHtml;
+  setButtonState(btn, "loading", "Checking...");
+
+  try {
+    await ensureSupabaseReady();
+
+    // Protect Supabase free-tier email quota against unregistered/typo emails
+    let accountExists = null;
+    try {
+      const { data, error: chkErr } = await supabaseClient.rpc(
+        "check_login_account_exists",
+        { p_email: email }
+      );
+      if (!chkErr && typeof data === "boolean") {
+        accountExists = data;
+      }
+    } catch (_) {}
+
+    if (accountExists === false) {
+      setButtonState(btn, "idle");
+      setModalAlert(
+        "fp-alert-box",
+        "No account found for this email. Check spelling or create an account on the Sign Up tab."
+      );
+      return;
+    }
+
+    setButtonState(btn, "loading", "Sending...");
+    const redirectTo = window.location.origin + window.location.pathname;
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+      redirectTo,
+    });
+    if (error) throw error;
+
+    setButtonState(btn, "success", "Link Sent!");
+    setModalAlert(
+      "fp-alert-box",
+      `Reset link sent to ${email} (check Spam/Junk too). Open the link in your email to set a new password.`,
+      "success"
+    );
+    showToast("✉️ Password reset link sent!", "success");
+
+    setTimeout(() => {
+      delete btn.dataset.originalHtml;
+      setButtonState(btn, "idle");
+      startForgotCooldown(60);
+    }, 1500);
+  } catch (err) {
+    delete btn.dataset.originalHtml;
+    setButtonState(btn, "idle");
+    updateForgotCooldownUI();
+    const rawMsg = String(err?.message || "Could not send reset link.");
+    if (/rate limit|too many requests|429/i.test(rawMsg)) {
+      startForgotCooldown(60);
+      setModalAlert(
+        "fp-alert-box",
+        "Too many email requests right now. Please wait a minute or ask the admin for a password reset."
+      );
+    } else {
+      setModalAlert("fp-alert-box", rawMsg);
+    }
+  }
+}
+
+async function submitRecoveryNewPassword() {
+  if (!(await ensureOnline("Connect to internet to update password."))) return;
+
+  const newPw = document.getElementById("fp-new-password")?.value || "";
+  const confPw = document.getElementById("fp-confirm-password")?.value || "";
+  setModalAlert("fp-alert-box", "");
+
+  if (newPw.length < 6) {
+    setModalAlert(
+      "fp-alert-box",
+      "New password must be at least 6 characters."
+    );
+    document.getElementById("fp-new-password")?.focus();
+    return;
+  }
+  if (newPw !== confPw) {
+    setModalAlert("fp-alert-box", "New passwords do not match.");
+    document.getElementById("fp-confirm-password")?.focus();
+    return;
+  }
+
+  const btn = document.getElementById("fp-save-btn");
+  delete btn.dataset.originalHtml;
+  setButtonState(btn, "loading", "Updating...");
+
+  try {
+    await ensureSupabaseReady();
+    const { data: sessData } = await supabaseClient.auth.getSession();
+    if (!sessData?.session) {
+      throw new Error(
+        "Recovery session expired or invalid. Please request a fresh reset link."
+      );
+    }
+
+    const { error } = await supabaseClient.auth.updateUser({ password: newPw });
+    if (error) throw error;
+
+    // Cleanly scrub recovery tokens from URL and end temporary recovery session
+    isPasswordRecoveryMode = false;
+    try {
+      window.history.replaceState(
+        {},
+        document.title,
+        window.location.pathname + window.location.search
+      );
+    } catch (_) {}
+    await supabaseClient.auth.signOut({ scope: "local" }).catch(() => {});
+
+    setButtonState(btn, "success", "Updated!");
+    showToast(
+      "🔑 Password updated! Please sign in with your new password.",
+      "success"
+    );
+
+    setTimeout(() => {
+      document
+        .getElementById("forgot-password-modal-overlay")
+        ?.classList.remove("show");
+      delete btn.dataset.originalHtml;
+      setButtonState(btn, "idle", "Update Password");
+      const pwInput = document.getElementById("password");
+      if (pwInput) {
+        pwInput.value = "";
+        pwInput.focus();
+      }
+      if (typeof checkUserSession === "function") checkUserSession();
+    }, 650);
+  } catch (err) {
+    delete btn.dataset.originalHtml;
+    setButtonState(btn, "idle", "Update Password");
+    setModalAlert("fp-alert-box", err?.message || "Could not update password.");
+  }
+}
+
+function openChangePasswordModal() {
+  setModalAlert("cp-alert-box", "");
+  ["cp-current-password", "cp-new-password", "cp-confirm-password"].forEach(
+    (id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    }
+  );
+  const btn = document.getElementById("cp-save-btn");
+  if (btn) {
+    delete btn.dataset.originalHtml;
+    setButtonState(btn, "idle", "Save Password");
+  }
+  document
+    .getElementById("change-password-modal-overlay")
+    ?.classList.add("show");
+  setTimeout(() => {
+    document.getElementById("cp-current-password")?.focus();
+  }, 120);
+}
+
+function closeChangePasswordModal() {
+  document
+    .getElementById("change-password-modal-overlay")
+    ?.classList.remove("show");
+}
+
+async function submitChangePassword() {
+  if (!(await ensureOnline("Connect to internet to change password."))) return;
+
+  const curPw = document.getElementById("cp-current-password")?.value || "";
+  const newPw = document.getElementById("cp-new-password")?.value || "";
+  const confPw = document.getElementById("cp-confirm-password")?.value || "";
+  setModalAlert("cp-alert-box", "");
+
+  if (!curPw) {
+    setModalAlert("cp-alert-box", "Please enter your current password.");
+    document.getElementById("cp-current-password")?.focus();
+    return;
+  }
+  if (newPw.length < 6) {
+    setModalAlert(
+      "cp-alert-box",
+      "New password must be at least 6 characters."
+    );
+    document.getElementById("cp-new-password")?.focus();
+    return;
+  }
+  if (newPw !== confPw) {
+    setModalAlert("cp-alert-box", "New passwords do not match.");
+    document.getElementById("cp-confirm-password")?.focus();
+    return;
+  }
+  if (curPw === newPw) {
+    setModalAlert(
+      "cp-alert-box",
+      "New password must be different from your current password."
+    );
+    document.getElementById("cp-new-password")?.focus();
+    return;
+  }
+
+  const btn = document.getElementById("cp-save-btn");
+  delete btn.dataset.originalHtml;
+  setButtonState(btn, "loading", "Verifying...");
+
+  try {
+    await ensureSupabaseReady();
+    const {
+      data: { session },
+    } = await supabaseClient.auth.getSession();
+    const email = session?.user?.email;
+    if (!email) {
+      throw new Error("Session expired. Please sign in again.");
+    }
+
+    // Re-authenticate with current password before changing password
+    const { error: reauthErr } = await supabaseClient.auth.signInWithPassword({
+      email,
+      password: curPw,
+    });
+    if (reauthErr) {
+      throw new Error("Current password is incorrect.");
+    }
+
+    setButtonState(btn, "loading", "Updating...");
+    const { error: updErr } = await supabaseClient.auth.updateUser({
+      password: newPw,
+    });
+    if (updErr) throw updErr;
+
+    setButtonState(btn, "success", "Password Changed!");
+    showToast("✅ Password updated successfully!", "success");
+
+    setTimeout(() => {
+      closeChangePasswordModal();
+    }, 650);
+  } catch (err) {
+    delete btn.dataset.originalHtml;
+    setButtonState(btn, "idle", "Save Password");
+    setModalAlert("cp-alert-box", err?.message || "Could not change password.");
+  }
+}
+
+(function initPasswordRecoveryListener() {
+  const activateRecoveryUI = () => {
+    isPasswordRecoveryMode = true;
+    document.getElementById("dashboard-view")?.classList.add("hidden");
+    document.getElementById("auth-view")?.classList.remove("hidden");
+    document.getElementById("splash-screen")?.classList.add("hidden-splash");
+    if (typeof switchTab === "function") switchTab("signin");
+    openForgotPasswordModal(true);
+  };
+
+  if (hasRecoveryUrlParams()) {
+    isPasswordRecoveryMode = true;
+    if (document.readyState === "loading") {
+      window.addEventListener("DOMContentLoaded", activateRecoveryUI, {
+        once: true,
+      });
+    } else {
+      setTimeout(activateRecoveryUI, 0);
+    }
+  }
+
+  const attachAuthListener = () => {
+    const client =
+      supabaseClient ||
+      (typeof initSupabaseClient === "function" ? initSupabaseClient() : null);
+    if (!client?.auth?.onAuthStateChange || client._dmRecoveryBound) return;
+    client._dmRecoveryBound = true;
+
+    client.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY" || hasRecoveryUrlParams()) {
+        activateRecoveryUI();
+      }
+    });
+  };
+
+  window.addEventListener("DOMContentLoaded", attachAuthListener, {
+    once: true,
+  });
+  setTimeout(attachAuthListener, 250);
+})();
+
 function showAlert(message, type = "error", action = null) {
   const box = document.getElementById("alert-box");
   if (!box) return;
@@ -261,7 +703,12 @@ async function handleAuth() {
           );
           splashScreen.classList.add("hidden-splash");
           return showAlert(
-            "Incorrect password. Please try again or contact the admin to reset your password."
+            "Incorrect password. Try again, reset your password via email, or contact the admin.",
+            "error",
+            {
+              label: "Forgot Password?",
+              onClick: () => openForgotPasswordModal(false),
+            }
           );
         }
       }

@@ -836,6 +836,17 @@ function bootAppInstantly() {
 }
 
 async function checkUserSession() {
+  if (
+    typeof isPasswordRecoveryMode !== "undefined" &&
+    (isPasswordRecoveryMode ||
+      (typeof hasRecoveryUrlParams === "function" && hasRecoveryUrlParams()))
+  ) {
+    document.getElementById("dashboard-view")?.classList.add("hidden");
+    document.getElementById("auth-view")?.classList.remove("hidden");
+    document.getElementById("splash-screen")?.classList.add("hidden-splash");
+    return;
+  }
+
   if (!navigator.onLine) {
     wasOffline = true;
   }

@@ -722,6 +722,16 @@ function switchDashboardView(viewId) {
         ) {
           closeRefViewerModal();
         } else if (
+          topModal.id === "forgot-password-modal-overlay" &&
+          window.closeForgotPasswordModal
+        ) {
+          closeForgotPasswordModal();
+        } else if (
+          topModal.id === "change-password-modal-overlay" &&
+          window.closeChangePasswordModal
+        ) {
+          closeChangePasswordModal();
+        } else if (
           topModal.id === "batch-ref-modal-overlay" &&
           window.closeBatchRefModal
         ) {

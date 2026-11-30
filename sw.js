@@ -1,4 +1,4 @@
-const CACHE_NAME = "po-directory-v71";
+const CACHE_NAME = "po-directory-v72";
 const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
 
 const IS_LOCAL_DEV =
