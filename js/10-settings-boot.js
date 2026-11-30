@@ -113,6 +113,9 @@ function clearAppCache() {
       if (typeof invalidateFeedbackCache === "function") {
         invalidateFeedbackCache();
       }
+      if (typeof clearBatchReferenceUrlCache === "function") {
+        clearBatchReferenceUrlCache();
+      }
 
       loadSearchHistory();
       invalidateApprovalsCache();

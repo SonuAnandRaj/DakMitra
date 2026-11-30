@@ -448,7 +448,7 @@ async function viewHistory(postOfficeId) {
       const { data: batchData } = await supabaseClient
         .from("upload_batches")
         .select(
-          "id, upload_type, description, file_name, target_office, row_count, reverted_at"
+          "id, upload_type, description, file_name, target_office, row_count, reverted_at, reference_path, reference_name, reference_mime, reference_size"
         )
         .in("id", Array.from(batchIdsToFetch));
       if (Array.isArray(batchData)) {
@@ -676,8 +676,14 @@ async function viewHistory(postOfficeId) {
           `${batchInfo.row_count} ${batchInfo.row_count === 1 ? "row" : "rows"}`
         );
       }
+      const batchRefBtnHtml =
+        batchInfo?.reference_path &&
+        typeof buildBatchReferenceButtonHTML === "function"
+          ? buildBatchReferenceButtonHTML(batchInfo)
+          : "";
+
       const batchDetailsHtml =
-        batchInfo?.description || batchMetaParts.length > 0
+        batchInfo?.description || batchMetaParts.length > 0 || batchRefBtnHtml
           ? `<div class="dm-batch-note">
                ${
                  batchInfo?.description
@@ -691,6 +697,7 @@ async function viewHistory(postOfficeId) {
                      };">${batchMetaParts.join(" • ")}</div>`
                    : ""
                }
+               ${batchRefBtnHtml}
              </div>`
           : "";
 
@@ -1575,6 +1582,103 @@ async function executeMultipleRecordsSubmit(finalItems) {
   updateManualSubmitCount();
 }
 
+// --- SHARED BATCH REFERENCE FILE PICKER STATE (BULK, QUICK-ADD & EXCEL) ---
+const batchRefFiles = {
+  bulk: null,
+  "quick-add": null,
+  excel: null,
+};
+
+function getBatchRefFile(scope) {
+  return batchRefFiles[scope] || null;
+}
+
+async function handleBatchRefFileSelect(scope, event) {
+  const file = event?.target?.files?.[0];
+  if (!file) {
+    clearBatchRefFile(scope);
+    return;
+  }
+
+  try {
+    const prepared = await prepareBatchReferenceFile(file);
+    if (!prepared) return;
+
+    if (batchRefFiles[scope]?.previewUrl) {
+      URL.revokeObjectURL(batchRefFiles[scope].previewUrl);
+    }
+    batchRefFiles[scope] = prepared;
+
+    const { kind, badge } = getBatchReferenceTypeMeta(
+      prepared.mime,
+      prepared.name
+    );
+    const badgeEl = document.getElementById(`${scope}-ref-badge`);
+    const nameEl = document.getElementById(`${scope}-ref-name`);
+    const metaEl = document.getElementById(`${scope}-ref-meta`);
+
+    if (badgeEl) {
+      if (kind === "image" && prepared.previewUrl) {
+        badgeEl.innerHTML = `<img src="${escapeHTML(
+          prepared.previewUrl
+        )}" alt="Preview" onclick="previewPendingBatchRefImage('${escapeForOnclick(
+          scope
+        )}')" title="Tap to preview image" />`;
+      } else {
+        badgeEl.textContent = badge;
+      }
+    }
+    if (nameEl) nameEl.textContent = prepared.name;
+    if (metaEl) {
+      metaEl.textContent = `${formatFileSizeCompact(
+        prepared.size
+      )} • Ready to attach`;
+    }
+
+    document.getElementById(`${scope}-ref-picker-btn`)?.classList.add("hidden");
+    document.getElementById(`${scope}-ref-preview`)?.classList.remove("hidden");
+  } catch (err) {
+    if (event?.target) event.target.value = "";
+    showToast(`⚠️ ${err.message || "Could not attach file."}`, "warning");
+  }
+}
+
+function clearBatchRefFile(scope) {
+  if (batchRefFiles[scope]?.previewUrl) {
+    URL.revokeObjectURL(batchRefFiles[scope].previewUrl);
+  }
+  batchRefFiles[scope] = null;
+
+  const input = document.getElementById(`${scope}-ref-file-input`);
+  if (input) input.value = "";
+  const badgeEl = document.getElementById(`${scope}-ref-badge`);
+  if (badgeEl) badgeEl.textContent = "FILE";
+
+  document.getElementById(`${scope}-ref-preview`)?.classList.add("hidden");
+  document
+    .getElementById(`${scope}-ref-picker-btn`)
+    ?.classList.remove("hidden");
+}
+
+function previewPendingBatchRefImage(scope) {
+  const ref = batchRefFiles[scope];
+  if (!ref?.previewUrl || typeof openProfilePhotoModal !== "function") return;
+  openProfilePhotoModal({
+    src: ref.previewUrl,
+    name: ref.name || "Reference Image",
+    readOnly: true,
+    isScreenshot: true,
+  });
+}
+
+function toggleExcelSelfReference(enabled) {
+  const isSelf = Boolean(enabled);
+  if (isSelf) clearBatchRefFile("excel");
+  document
+    .getElementById("excel-ref-picker-group")
+    ?.classList.toggle("hidden", isSelf);
+}
+
 // --- BULK SAME OFFICE UPLOAD TAB ---
 let bulkAddPriority = 1;
 
@@ -1762,6 +1866,7 @@ async function submitBulkSameOffice() {
   const batchDesc =
     document.getElementById("bulk-batch-description")?.value.trim() || "";
   const selectedPriority = bulkAddPriority;
+  const referenceFile = getBatchRefFile("bulk");
 
   confirmBulkSameOfficeUpload({
     office,
@@ -1771,6 +1876,7 @@ async function submitBulkSameOffice() {
     rawCount: countRawDelimitedEntries(rawText),
     skippedSelfParentCount: rawAddresses.length - addresses.length,
     batchDesc,
+    referenceFile,
     onConfirm: (finalAddresses) => {
       if (!finalAddresses || finalAddresses.length === 0) return;
       executeBulkSameOfficeSubmit({
@@ -1778,6 +1884,7 @@ async function submitBulkSameOffice() {
         addresses: finalAddresses,
         priority: selectedPriority,
         batchDesc,
+        referenceFile,
       });
     },
   });
@@ -1788,6 +1895,7 @@ async function executeBulkSameOfficeSubmit({
   addresses,
   priority,
   batchDesc,
+  referenceFile = null,
 }) {
   if (!(await ensureOnline("Connect to internet to save changes."))) return;
 
@@ -1814,6 +1922,7 @@ async function executeBulkSameOfficeSubmit({
       targetOffice: office,
       rowCount: addresses.length,
       userId: session.user.id,
+      referenceFile,
     });
 
     const payloads = addresses.map((addr) => ({
@@ -1827,6 +1936,14 @@ async function executeBulkSameOfficeSubmit({
         upload_method: "bulk_same_office",
         batch_id: batch.id,
         ...(batch.description ? { batch_description: batch.description } : {}),
+        ...(batch.reference_path
+          ? {
+              reference_path: batch.reference_path,
+              reference_name: batch.reference_name,
+              reference_mime: batch.reference_mime,
+              reference_size: batch.reference_size,
+            }
+          : {}),
       },
       requested_by: session.user.id,
     }));
@@ -1853,6 +1970,7 @@ async function executeBulkSameOfficeSubmit({
     invalidateApprovalsCache();
     setBulkPriority(1, true);
     clearBulkAddresses();
+    clearBatchRefFile("bulk");
     const descEl = document.getElementById("bulk-batch-description");
     if (descEl) descEl.value = "";
 
@@ -2156,6 +2274,21 @@ async function uploadExcel() {
     return alert(err.message || "Failed to load Excel library.");
   }
 
+  const saveSelfRef = Boolean(
+    document.getElementById("excel-save-self-ref")?.checked
+  );
+  let excelReferenceFile = null;
+  if (saveSelfRef) {
+    try {
+      excelReferenceFile = await prepareBatchReferenceFile(file);
+    } catch (refErr) {
+      setButtonState(uploadBtn, "idle");
+      return showToast(`⚠️ ${refErr.message}`, "warning");
+    }
+  } else {
+    excelReferenceFile = getBatchRefFile("excel");
+  }
+
   const reader = new FileReader();
   reader.onload = function (e) {
     try {
@@ -2403,43 +2536,65 @@ async function uploadExcel() {
         ? `<strong>📝 ${escapeHTML(batchDesc)}</strong>`
         : `<strong style="color:var(--text-light); font-weight:600;">No batch note added</strong>`;
 
-      const bodyHtml = `
-        <div class="confirm-hero-box">
-          <div class="confirm-hero-office">📄 ${escapeHTML(file.name)}</div>
-          <div class="confirm-hero-meta">${officeSummary}</div>
-        </div>
+      const excelRefMeta = excelReferenceFile
+        ? getBatchReferenceTypeMeta(
+            excelReferenceFile.mime,
+            excelReferenceFile.name
+          )
+        : null;
+      const excelRefTileHtml = excelReferenceFile
+        ? `<div class="confirm-stat-tile is-full">
+                 <span>Reference File</span>
+                 <strong>${excelRefMeta.icon} ${escapeHTML(
+            excelReferenceFile.name
+          )}${
+            excelReferenceFile.size
+              ? ` (${escapeHTML(
+                  formatFileSizeCompact(excelReferenceFile.size)
+                )})`
+              : ""
+          }${saveSelfRef ? " • Imported Sheet" : ""}</strong>
+               </div>`
+        : "";
 
-        <div class="confirm-stat-grid">
-          <div class="confirm-stat-tile">
-            <span>Rows to Upload</span>
-            <strong id="confirm-upload-count-val">${
-              defaultSkipDups ? newCount : analysis.totalCount
-            } ready</strong>
-            <div style="font-size:11px; color:var(--text-light); margin-top:2px;">of ${
-              jsonData.length
-            } sheet rows</div>
-          </div>
-          <div class="confirm-stat-tile">
-            <span>Offices Covered</span>
-            <strong>${uniqueOffices.length} ${
+      const bodyHtml = `
+            <div class="confirm-hero-box">
+              <div class="confirm-hero-office">📄 ${escapeHTML(file.name)}</div>
+              <div class="confirm-hero-meta">${officeSummary}</div>
+            </div>
+    
+            <div class="confirm-stat-grid">
+              <div class="confirm-stat-tile">
+                <span>Rows to Upload</span>
+                <strong id="confirm-upload-count-val">${
+                  defaultSkipDups ? newCount : analysis.totalCount
+                } ready</strong>
+                <div style="font-size:11px; color:var(--text-light); margin-top:2px;">of ${
+                  jsonData.length
+                } sheet rows</div>
+              </div>
+              <div class="confirm-stat-tile">
+                <span>Offices Covered</span>
+                <strong>${uniqueOffices.length} ${
         uniqueOffices.length === 1 ? "office" : "offices"
       }</strong>
-          </div>
-          <div class="confirm-stat-tile is-full">
-            <span>Row Tiers</span>
-            <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:4px;">${tierPills.join(
-              ""
-            )}</div>
-          </div>
-          <div class="confirm-stat-tile is-full">
-            <span>Duplicate Check (Same Office)</span>
-            <strong style="font-size:12.5px;">${dupStatusText}</strong>
-          </div>
-          <div class="confirm-stat-tile is-full">
-            <span>Batch Description</span>
-            ${batchNoteHtml}
-          </div>
-        </div>
+              </div>
+              <div class="confirm-stat-tile is-full">
+                <span>Row Tiers</span>
+                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:4px;">${tierPills.join(
+                  ""
+                )}</div>
+              </div>
+              <div class="confirm-stat-tile is-full">
+                <span>Duplicate Check (Same Office)</span>
+                <strong style="font-size:12.5px;">${dupStatusText}</strong>
+              </div>
+              <div class="confirm-stat-tile is-full">
+                <span>Batch Description</span>
+                ${batchNoteHtml}
+              </div>
+              ${excelRefTileHtml}
+            </div>
 
         ${
           sheetNotes.length > 0
@@ -2478,6 +2633,7 @@ async function uploadExcel() {
             entries: finalEntries,
             fileName: file.name || null,
             batchDesc,
+            referenceFile: excelReferenceFile,
           });
         },
         {
@@ -2524,7 +2680,12 @@ async function uploadExcel() {
   reader.readAsArrayBuffer(file);
 }
 
-async function executeExcelUpload({ entries, fileName, batchDesc }) {
+async function executeExcelUpload({
+  entries,
+  fileName,
+  batchDesc,
+  referenceFile = null,
+}) {
   if (!(await ensureOnline("Connect to internet to save changes."))) return;
 
   const uploadBtn = document.getElementById("upload-excel-btn");
@@ -2548,6 +2709,7 @@ async function executeExcelUpload({ entries, fileName, batchDesc }) {
       fileName,
       rowCount: entries.length,
       userId: session.user.id,
+      referenceFile,
     });
 
     const formattedData = entries.map((it) => ({
@@ -2587,6 +2749,10 @@ async function executeExcelUpload({ entries, fileName, batchDesc }) {
     showToast(`✅ Uploaded ${uploadedCount} rows (${batch.id})!`);
     if (fileInput) fileInput.value = "";
     clearExcelFileSelection();
+    clearBatchRefFile("excel");
+    const selfRefChk = document.getElementById("excel-save-self-ref");
+    if (selfRefChk) selfRefChk.checked = false;
+    toggleExcelSelfReference(false);
     const excelDescEl = document.getElementById("excel-batch-description");
     if (excelDescEl) excelDescEl.value = "";
     const verifyChkEl = document.getElementById("excel-mark-verified");

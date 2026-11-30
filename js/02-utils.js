@@ -583,6 +583,214 @@ function generateUploadBatchId(uploadType = "bulk_same_office") {
   return `${prefix}-${y}${m}${d}-${rand}`;
 }
 
+const BATCH_REFERENCES_BUCKET = "batch-references";
+const BATCH_REF_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+const BATCH_REF_EXT_TO_MIME = {
+  pdf: "application/pdf",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xls: "application/vnd.ms-excel",
+  csv: "text/csv",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+const BATCH_REF_ALLOWED_MIMES = new Set(Object.values(BATCH_REF_EXT_TO_MIME));
+const batchReferenceSignedUrlCache = new Map();
+
+function clearBatchReferenceUrlCache() {
+  batchReferenceSignedUrlCache.clear();
+}
+
+function formatFileSizeCompact(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function resolveBatchReferenceMime(file) {
+  const rawType = String(file?.type || "")
+    .trim()
+    .toLowerCase();
+  const ext = String(file?.name || "")
+    .split(".")
+    .pop()
+    .toLowerCase();
+  if (BATCH_REF_ALLOWED_MIMES.has(rawType)) return rawType;
+  return BATCH_REF_EXT_TO_MIME[ext] || "";
+}
+
+function getBatchReferenceTypeMeta(mime = "", name = "") {
+  const m = String(mime || "").toLowerCase();
+  const n = String(name || "").toLowerCase();
+  if (m.startsWith("image/") || /\.(jpe?g|png|webp)$/.test(n)) {
+    return { kind: "image", icon: "🖼️", badge: "IMG" };
+  }
+  if (m === "application/pdf" || /\.pdf$/.test(n)) {
+    return { kind: "pdf", icon: "📄", badge: "PDF" };
+  }
+  if (
+    m.includes("spreadsheet") ||
+    m.includes("excel") ||
+    /\.(xlsx|xls)$/.test(n)
+  ) {
+    return {
+      kind: "excel",
+      icon: "📊",
+      badge: /\.xls$/.test(n) ? "XLS" : "XLSX",
+    };
+  }
+  if (m === "text/csv" || /\.csv$/.test(n)) {
+    return { kind: "csv", icon: "📊", badge: "CSV" };
+  }
+  return { kind: "file", icon: "📎", badge: "FILE" };
+}
+
+async function prepareBatchReferenceFile(file) {
+  if (!file) return null;
+
+  const mime = resolveBatchReferenceMime(file);
+  if (!mime) {
+    throw new Error(
+      "Unsupported file type. Allowed: PDF, Excel (.xlsx/.xls), CSV, or Images (JPG/PNG/WebP)."
+    );
+  }
+
+  let outBlob = file;
+  let outMime = mime;
+  let outName = String(file.name || "reference").trim() || "reference";
+
+  if (
+    mime.startsWith("image/") &&
+    typeof compressFeedbackImage === "function"
+  ) {
+    const compressed = await compressFeedbackImage(file, 1600, 0.84);
+    if (compressed?.blob) {
+      outBlob = compressed.blob;
+      outMime = BATCH_REF_ALLOWED_MIMES.has(compressed.blob.type)
+        ? compressed.blob.type
+        : "image/jpeg";
+    }
+  }
+
+  if (outBlob.size > BATCH_REF_MAX_BYTES) {
+    throw new Error("Reference file exceeds the 5 MB size limit.");
+  }
+
+  const previewUrl = outMime.startsWith("image/")
+    ? URL.createObjectURL(outBlob)
+    : null;
+
+  return {
+    blob: outBlob,
+    name: outName.slice(0, 120),
+    mime: outMime,
+    size: outBlob.size,
+    previewUrl,
+  };
+}
+
+function buildBatchReferenceButtonHTML(ref) {
+  const path = String(ref?.path || ref?.reference_path || "").trim();
+  if (!path) return "";
+  const name =
+    String(ref?.name || ref?.reference_name || "Reference File").trim() ||
+    "Reference File";
+  const mime = String(ref?.mime || ref?.reference_mime || "").trim();
+  const sizeStr = formatFileSizeCompact(ref?.size ?? ref?.reference_size);
+  const { icon } = getBatchReferenceTypeMeta(mime, name);
+
+  return `<button
+    type="button"
+    class="dm-batch-ref-btn"
+    onclick="event.stopPropagation(); openBatchReferenceFile('${escapeForOnclick(
+      path
+    )}', '${escapeForOnclick(name)}', '${escapeForOnclick(mime)}')"
+    title="Open reference: ${escapeHTML(name)}"
+  >
+    <span>${icon}</span>
+    <span class="dm-batch-ref-name">${escapeHTML(name)}</span>
+    ${
+      sizeStr
+        ? `<span class="dm-batch-ref-size">${escapeHTML(sizeStr)}</span>`
+        : ""
+    }
+  </button>`;
+}
+
+async function openBatchReferenceFile(
+  path,
+  name = "Reference File",
+  mime = ""
+) {
+  if (!path) return;
+
+  const { kind } = getBatchReferenceTypeMeta(mime, name);
+  const useDownload = kind === "excel" || kind === "csv" || kind === "file";
+  const cacheKey = `${path}|${useDownload ? "dl" : "view"}`;
+  const cached = batchReferenceSignedUrlCache.get(cacheKey);
+  let signedUrl = cached && cached.expiresAt > Date.now() ? cached.url : null;
+
+  if (!signedUrl) {
+    if (!(await ensureOnline("Connect to internet to open reference file."))) {
+      return;
+    }
+    showToast("⏳ Opening reference file...", "info");
+    try {
+      await ensureSupabaseReady();
+      const opts = useDownload ? { download: name || true } : undefined;
+      const { data, error } = await supabaseClient.storage
+        .from(BATCH_REFERENCES_BUCKET)
+        .createSignedUrl(path, 3600, opts);
+      if (error || !data?.signedUrl) {
+        throw error || new Error("Could not generate secure link.");
+      }
+      signedUrl = data.signedUrl;
+      batchReferenceSignedUrlCache.set(cacheKey, {
+        url: signedUrl,
+        expiresAt: Date.now() + 45 * 60 * 1000,
+      });
+    } catch (err) {
+      return showToast("❌ Could not open file: " + err.message, "error");
+    }
+  }
+
+  if (kind === "image" && typeof openProfilePhotoModal === "function") {
+    openProfilePhotoModal({
+      src: signedUrl,
+      name: name || "Reference Image",
+      readOnly: true,
+      isScreenshot: true,
+    });
+    return;
+  }
+
+  if (useDownload) {
+    const a = document.createElement("a");
+    a.href = signedUrl;
+    a.download = name || "reference";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    showToast(`📥 Downloading ${name}...`, "success");
+    return;
+  }
+
+  const win = window.open(signedUrl, "_blank", "noopener,noreferrer");
+  if (!win) {
+    const a = document.createElement("a");
+    a.href = signedUrl;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+}
+
 async function createUploadBatchRecord({
   uploadType,
   description = "",
@@ -590,12 +798,44 @@ async function createUploadBatchRecord({
   targetOffice = null,
   rowCount = 0,
   userId,
+  referenceFile = null,
 }) {
   const cleanDesc =
     String(description || "")
       .trim()
       .slice(0, 160) || null;
   const batchId = generateUploadBatchId(uploadType);
+
+  let referencePath = null;
+  let referenceName = null;
+  let referenceMime = null;
+  let referenceSize = null;
+
+  if (referenceFile && referenceFile.blob) {
+    const ext =
+      Object.keys(BATCH_REF_EXT_TO_MIME).find(
+        (k) => BATCH_REF_EXT_TO_MIME[k] === referenceFile.mime
+      ) || "bin";
+    const baseSafe =
+      String(referenceFile.name || "ref")
+        .replace(/\.[^.]+$/, "")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 48) || "ref";
+    referencePath = `${userId}/${batchId}_${baseSafe}.${ext}`;
+
+    const { error: uploadErr } = await supabaseClient.storage
+      .from(BATCH_REFERENCES_BUCKET)
+      .upload(referencePath, referenceFile.blob, {
+        contentType: referenceFile.mime,
+        upsert: false,
+      });
+    if (uploadErr) throw uploadErr;
+
+    referenceName = referenceFile.name;
+    referenceMime = referenceFile.mime;
+    referenceSize = referenceFile.size;
+  }
 
   const { error } = await supabaseClient.from("upload_batches").insert({
     id: batchId,
@@ -605,10 +845,30 @@ async function createUploadBatchRecord({
     target_office: targetOffice || null,
     row_count: Math.max(0, Number(rowCount) || 0),
     created_by: userId,
+    reference_path: referencePath,
+    reference_name: referenceName,
+    reference_mime: referenceMime,
+    reference_size: referenceSize,
   });
 
-  if (error) throw error;
-  return { id: batchId, description: cleanDesc };
+  if (error) {
+    if (referencePath) {
+      supabaseClient.storage
+        .from(BATCH_REFERENCES_BUCKET)
+        .remove([referencePath])
+        .catch(() => {});
+    }
+    throw error;
+  }
+
+  return {
+    id: batchId,
+    description: cleanDesc,
+    reference_path: referencePath,
+    reference_name: referenceName,
+    reference_mime: referenceMime,
+    reference_size: referenceSize,
+  };
 }
 
 // --- SHARED BULK ADDRESS PARSER & LIVE DUPLICATE PREVIEW ---
@@ -945,6 +1205,7 @@ function confirmBulkSameOfficeUpload({
   rawCount = null,
   skippedSelfParentCount = 0,
   batchDesc = "",
+  referenceFile = null,
   onConfirm,
 }) {
   const isPriority = Number(priority) === 1;
@@ -1073,45 +1334,60 @@ function confirmBulkSameOfficeUpload({
     ? `<strong>📝 ${escapeHTML(batchDesc)}</strong>`
     : `<strong style="color:var(--text-light); font-weight:600;">No batch note added</strong>`;
 
+  const refMeta = referenceFile
+    ? getBatchReferenceTypeMeta(referenceFile.mime, referenceFile.name)
+    : null;
+  const refTileHtml = referenceFile
+    ? `<div class="confirm-stat-tile is-full">
+           <span>Reference File</span>
+           <strong>${refMeta.icon} ${escapeHTML(referenceFile.name)}${
+        referenceFile.size
+          ? ` (${escapeHTML(formatFileSizeCompact(referenceFile.size))})`
+          : ""
+      }</strong>
+         </div>`
+    : "";
+
   const bodyHtml = `
-    <div class="confirm-hero-box">
-      <div class="confirm-hero-office">🏢 ${escapeHTML(office)}</div>
-      <div class="confirm-hero-meta">
-        <span>📍 PIN: ${escapeHTML(pin || "N/A")}</span>
-        <span>•</span>
-        <span>Currently ${currentOfficeCount} ${
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office">🏢 ${escapeHTML(office)}</div>
+        <div class="confirm-hero-meta">
+          <span>📍 PIN: ${escapeHTML(pin || "N/A")}</span>
+          <span>•</span>
+          <span>Currently ${currentOfficeCount} ${
     currentOfficeCount === 1 ? "address" : "addresses"
   }</span>
+        </div>
       </div>
-    </div>
-
-    <div class="confirm-stat-grid">
-      <div class="confirm-stat-tile">
-        <span>Addresses</span>
-        <strong id="confirm-upload-count-val">${
-          defaultSkipDups ? newCount : analysis.totalCount
-        } ready</strong>
-        ${
-          breakdownParts.length
-            ? `<div style="font-size:11px; color:var(--text-light); margin-top:2px;">${breakdownParts.join(
-                " • "
-              )}</div>`
-            : ""
-        }
+  
+      <div class="confirm-stat-grid">
+        <div class="confirm-stat-tile">
+          <span>Addresses</span>
+          <strong id="confirm-upload-count-val">${
+            defaultSkipDups ? newCount : analysis.totalCount
+          } ready</strong>
+          ${
+            breakdownParts.length
+              ? `<div style="font-size:11px; color:var(--text-light); margin-top:2px;">${breakdownParts.join(
+                  " • "
+                )}</div>`
+              : ""
+          }
+        </div>
+        <div class="confirm-stat-tile">
+          <span>Upload Type</span>
+          <div style="margin-top:2px;">${typePillHtml}</div>
+        </div>
+        <div class="confirm-stat-tile is-full">
+          <span>Duplicate Check (Same Office)</span>
+          <strong style="font-size:12.5px;">${dupStatusText}</strong>
+        </div>
+        <div class="confirm-stat-tile is-full">
+          <span>Batch Description</span>
+          ${batchNoteHtml}
+        </div>
+        ${refTileHtml}
       </div>
-      <div class="confirm-stat-tile">
-        <span>Upload Type</span>
-        <div style="margin-top:2px;">${typePillHtml}</div>
-      </div>
-      <div class="confirm-stat-tile is-full">
-        <span>Duplicate Check (Same Office)</span>
-        <strong style="font-size:12.5px;">${dupStatusText}</strong>
-      </div>
-      <div class="confirm-stat-tile is-full">
-        <span>Batch Description</span>
-        ${batchNoteHtml}
-      </div>
-    </div>
 
     ${
       autoCleanNotes.length > 0

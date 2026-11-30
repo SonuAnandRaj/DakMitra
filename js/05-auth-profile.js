@@ -453,6 +453,14 @@ function clearSessionCachesAndState() {
     resetApprovalsFiltersStateOnly();
   }
   if (typeof invalidateFeedbackCache === "function") invalidateFeedbackCache();
+  if (typeof clearBatchReferenceUrlCache === "function") {
+    clearBatchReferenceUrlCache();
+  }
+  if (typeof clearBatchRefFile === "function") {
+    clearBatchRefFile("bulk");
+    clearBatchRefFile("quick-add");
+    clearBatchRefFile("excel");
+  }
   if (typeof updateSidebarFeedbackBadge === "function") {
     updateSidebarFeedbackBadge(0);
   }

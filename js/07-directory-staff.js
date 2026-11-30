@@ -2174,6 +2174,7 @@ function quickAddForOffice(officeName, pinNumber) {
   if (textarea) textarea.value = "";
   const descInput = document.getElementById("quick-add-batch-description");
   if (descInput) descInput.value = "";
+  if (typeof clearBatchRefFile === "function") clearBatchRefFile("quick-add");
   saveBtn.classList.remove("is-loading", "is-success");
   saveBtn.disabled = false;
   setQuickAddPriority(1, true);
@@ -2184,6 +2185,7 @@ function quickAddForOffice(officeName, pinNumber) {
 }
 
 function closeQuickAddModal() {
+  if (typeof clearBatchRefFile === "function") clearBatchRefFile("quick-add");
   document.getElementById("quick-add-modal-overlay")?.classList.remove("show");
 }
 
@@ -2271,6 +2273,8 @@ async function submitQuickAddModal() {
   const batchDesc =
     document.getElementById("quick-add-batch-description")?.value.trim() || "";
   const selectedPriority = activeQuickAddPriority;
+  const referenceFile =
+    typeof getBatchRefFile === "function" ? getBatchRefFile("quick-add") : null;
 
   confirmBulkSameOfficeUpload({
     office: officeRec.office_name,
@@ -2280,6 +2284,7 @@ async function submitQuickAddModal() {
     rawCount: countRawDelimitedEntries(rawText),
     skippedSelfParentCount: rawAddresses.length - addresses.length,
     batchDesc,
+    referenceFile,
     onConfirm: (finalAddresses) => {
       if (!finalAddresses || finalAddresses.length === 0) return;
       executeQuickAddSubmit({
@@ -2287,6 +2292,7 @@ async function submitQuickAddModal() {
         addresses: finalAddresses,
         priority: selectedPriority,
         batchDesc,
+        referenceFile,
       });
     },
   });
@@ -2297,6 +2303,7 @@ async function executeQuickAddSubmit({
   addresses,
   priority,
   batchDesc,
+  referenceFile = null,
 }) {
   if (!(await ensureOnline("Connect to internet to save changes."))) return;
 
@@ -2329,6 +2336,7 @@ async function executeQuickAddSubmit({
       targetOffice: officeRec.office_name,
       rowCount: addresses.length,
       userId: session.user.id,
+      referenceFile,
     });
 
     const payloads = addresses.map((addr) => ({
@@ -2342,6 +2350,14 @@ async function executeQuickAddSubmit({
         upload_method: "quick_add",
         batch_id: batch.id,
         ...(batch.description ? { batch_description: batch.description } : {}),
+        ...(batch.reference_path
+          ? {
+              reference_path: batch.reference_path,
+              reference_name: batch.reference_name,
+              reference_mime: batch.reference_mime,
+              reference_size: batch.reference_size,
+            }
+          : {}),
       },
       requested_by: session.user.id,
     }));

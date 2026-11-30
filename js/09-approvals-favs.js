@@ -1299,12 +1299,24 @@ function buildApprovalCardHTML(req, searchQuery) {
           searchQuery
         )}</span>`
       : "";
-    const batchDescHtml = prop.batch_description
-      ? `<div class="dm-batch-note" style="margin-top: 6px;">📝 ${highlightApprovalText(
-          prop.batch_description,
-          searchQuery
-        )}</div>`
-      : "";
+    const batchRefBtnHtml =
+      prop.reference_path && typeof buildBatchReferenceButtonHTML === "function"
+        ? buildBatchReferenceButtonHTML(prop)
+        : "";
+    const batchDescHtml =
+      prop.batch_description || batchRefBtnHtml
+        ? `<div class="dm-batch-note" style="margin-top: 6px;">
+             ${
+               prop.batch_description
+                 ? `<div>📝 ${highlightApprovalText(
+                     prop.batch_description,
+                     searchQuery
+                   )}</div>`
+                 : ""
+             }
+             ${batchRefBtnHtml}
+           </div>`
+        : "";
 
     changesHtml = `
       <div>${badge}${prioBadge}${batchIdBadge}</div>

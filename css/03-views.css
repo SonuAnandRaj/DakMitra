@@ -6207,6 +6207,96 @@ body.keyboard-open #view-help #help-display-area {
   line-height: 1.4;
 }
 
+/* Clickable Batch Reference Pill (Record History & Approvals) */
+.dm-batch-ref-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(79, 70, 229, 0.28);
+  background: rgba(79, 70, 229, 0.09);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.18s ease, border-color 0.18s ease,
+    transform 0.15s ease;
+}
+
+[data-theme="dark"] .dm-batch-ref-btn {
+  background: rgba(129, 140, 248, 0.16);
+  border-color: rgba(129, 140, 248, 0.34);
+}
+
+.dm-batch-ref-btn:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.dm-batch-ref-btn:active {
+  transform: scale(0.96);
+}
+
+.dm-batch-ref-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-batch-ref-size {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  opacity: 0.78;
+}
+
+/* Compact Reference File Picker & Preview (Bulk, Quick-Add & Excel) */
+.batch-ref-picker-btn {
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 12.5px;
+}
+
+.batch-ref-preview-row {
+  padding: 8px 10px;
+  border-radius: 12px;
+  gap: 10px;
+}
+
+.batch-ref-file-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(79, 70, 229, 0.12);
+  color: var(--primary);
+  border: 1px solid rgba(79, 70, 229, 0.28);
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .batch-ref-file-badge {
+  background: rgba(129, 140, 248, 0.18);
+  border-color: rgba(129, 140, 248, 0.34);
+}
+
+.batch-ref-file-badge img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  cursor: pointer;
+}
+
 /* Search Card Right-Column Stacked Actions (Priority + Verify) */
 .search-card-layout {
   display: flex;
