@@ -298,6 +298,9 @@ function syncApprovalsFilterUI() {
     .getElementById("appr-chip-rejected")
     ?.classList.toggle("hidden", isPending);
   document
+    .getElementById("appr-chip-reverted")
+    ?.classList.toggle("hidden", isPending);
+  document
     .getElementById("appr-chip-my-resolved")
     ?.classList.toggle("hidden", isPending);
 
@@ -341,6 +344,12 @@ function syncApprovalsFilterUI() {
     ?.classList.toggle(
       "active",
       approvalsFilters.resolvedStatus === "REJECTED"
+    );
+  document
+    .getElementById("appr-chip-reverted")
+    ?.classList.toggle(
+      "active",
+      approvalsFilters.resolvedStatus === "REVERTED"
     );
   document
     .getElementById("appr-chip-my-resolved")
@@ -915,7 +924,10 @@ function setApprovalsVoteProgress(val) {
 
 function setApprovalsApprovalSource(val) {
   approvalsFilters.approvalSource = val || "all";
-  if (approvalsFilters.approvalSource !== "all") {
+  if (
+    approvalsFilters.approvalSource !== "all" &&
+    approvalsFilters.resolvedStatus === "REJECTED"
+  ) {
     approvalsFilters.resolvedStatus = "APPROVED";
   }
   if (navigator.vibrate) navigator.vibrate(15);
@@ -1214,12 +1226,7 @@ function switchApprovalTab(tab, forceLoad = false) {
 const approvalsItemsById = new Map();
 
 function buildApprovalCardHTML(req, searchQuery) {
-  if (
-    req &&
-    req.status === "PENDING" &&
-    req.id !== undefined &&
-    req.id !== null
-  ) {
+  if (req && req.id !== undefined && req.id !== null) {
     const reqKey = String(req.id);
     if (approvalsItemsById.has(reqKey)) {
       approvalsItemsById.delete(reqKey);
@@ -1393,7 +1400,11 @@ function buildApprovalCardHTML(req, searchQuery) {
   const requesterId = req.requester_emp_id || "No ID";
 
   let approverDetailsHtml = "";
-  if (req.status === "APPROVED" && req.finalizer_id && req.finalizer_name) {
+  if (
+    (req.status === "APPROVED" || req.status === "REVERTED") &&
+    req.finalizer_id &&
+    req.finalizer_name
+  ) {
     const approverLink = renderUserProfileLink(
       req.finalizer_id,
       req.finalizer_name
@@ -1408,6 +1419,40 @@ function buildApprovalCardHTML(req, searchQuery) {
     }
   }
 
+  let revertDetailsHtml = "";
+  if (req.status === "REVERTED") {
+    const revDateStr = req.reverted_at
+      ? new Date(req.reverted_at).toLocaleString("en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+        })
+      : "";
+    const revLink = req.reverted_by
+      ? renderUserProfileLink(req.reverted_by, req.reverter_name || "Admin")
+      : `<b>${escapeHTML(req.reverter_name || "Admin")}</b>`;
+    const revEmp = req.reverter_emp_id
+      ? ` - ${escapeHTML(req.reverter_emp_id)}`
+      : "";
+    revertDetailsHtml = `
+      <div class="dm-revert-box">
+        <div>↩️ <b>Undone by Admin:</b> ${revLink}${revEmp}${
+      revDateStr ? ` • ${escapeHTML(revDateStr)}` : ""
+    }</div>
+        ${
+          req.revert_reason
+            ? `<div style="margin-top: 3px;">📝 Reason: ${highlightApprovalText(
+                req.revert_reason,
+                searchQuery
+              )}</div>`
+            : ""
+        }
+      </div>`;
+  }
+
+  const canAdminUndo = Boolean(isCurrentUserAdmin || isCurrentUserSuperadmin);
+  const safeReqIdJs = escapeForOnclick(req.id);
+  const batchIdVal = String(req.proposed_data?.batch_id || "").trim();
+
   let actionBarHtml = "";
   if (req.status === "PENDING") {
     const isOwnRequest =
@@ -1419,17 +1464,17 @@ function buildApprovalCardHTML(req, searchQuery) {
         ${
           isOwnRequest
             ? `<span style="font-size: 12px; color: var(--text-light); font-weight: 600; margin-right: auto;">⏳ Your request (awaiting votes)</span>
-               <button onclick="deleteOwnRequest('${req.id}')" class="dm-btn dm-btn-danger-soft dm-btn-sm">🗑️ Delete Request</button>`
+               <button onclick="deleteOwnRequest('${safeReqIdJs}')" class="dm-btn dm-btn-danger-soft dm-btn-sm">🗑️ Delete Request</button>`
             : ""
         }
         ${
           isCurrentUserAdmin && !isOwnRequest
-            ? `<button onclick="rejectRequest('${req.id}')" class="dm-btn dm-btn-danger-soft dm-btn-sm">👎 Reject</button>`
+            ? `<button onclick="rejectRequest('${safeReqIdJs}')" class="dm-btn dm-btn-danger-soft dm-btn-sm">👎 Reject</button>`
             : ""
         }
         ${
           !isOwnRequest && !hasAlreadyVoted
-            ? `<button onclick="approveRequest('${req.id}')" class="dm-btn dm-btn-primary dm-btn-sm">👍 Approve</button>`
+            ? `<button onclick="approveRequest('${safeReqIdJs}')" class="dm-btn dm-btn-primary dm-btn-sm">👍 Approve</button>`
             : ""
         }
         ${
@@ -1439,7 +1484,48 @@ function buildApprovalCardHTML(req, searchQuery) {
         }
       </div>`;
   } else if (req.status === "APPROVED") {
-    actionBarHtml = `<div style="text-align: right; color: var(--success-text); font-weight: 600; font-size: 13px; margin-top: 12px;">✅ Request Approved & Merged</div>`;
+    const undoBtns = [];
+    if (canAdminUndo && req.post_office_id) {
+      const canUndoAddOrEdit =
+        (req.action_type === "ADD" || req.action_type === "EDIT") &&
+        req.po_is_deleted !== true;
+      const canUndoDelete =
+        req.action_type === "DELETE" && req.po_is_deleted === true;
+
+      if (canUndoAddOrEdit) {
+        undoBtns.push(
+          `<button type="button" onclick="undoApprovedRequest('${safeReqIdJs}')" class="dm-btn dm-btn-danger-soft dm-btn-sm">↩️ Undo</button>`
+        );
+      } else if (canUndoDelete) {
+        undoBtns.push(
+          `<button type="button" onclick="undoApprovedRequest('${safeReqIdJs}')" class="dm-btn dm-btn-success-soft dm-btn-sm">↩️ Restore</button>`
+        );
+      }
+
+      if (
+        req.action_type === "ADD" &&
+        batchIdVal &&
+        req.po_is_deleted !== true
+      ) {
+        undoBtns.push(
+          `<button type="button" onclick="undoUploadBatch('${escapeForOnclick(
+            batchIdVal
+          )}')" class="dm-btn dm-btn-secondary dm-btn-sm" title="Undo entire upload batch ${escapeHTML(
+            batchIdVal
+          )}">📦 Undo Batch</button>`
+        );
+      }
+    }
+
+    actionBarHtml = `
+      <div class="appr-resolved-footer">
+        <span class="appr-resolved-status" style="color: var(--success-text);">✅ Request Approved & Merged</span>
+        ${
+          undoBtns.length > 0
+            ? `<div class="appr-resolved-actions">${undoBtns.join("")}</div>`
+            : ""
+        }
+      </div>`;
   } else if (req.status === "REJECTED") {
     let rejecterText = "";
     if (req.finalizer_id && req.finalizer_name) {
@@ -1451,13 +1537,38 @@ function buildApprovalCardHTML(req, searchQuery) {
         req.finalizer_emp_id || "No ID"
       )})`;
     }
-    actionBarHtml = `<div style="text-align: right; color: #b91c1c; font-weight: 600; font-size: 13px; margin-top: 12px;">❌ Request Rejected${rejecterText}</div>`;
+    const canReopen =
+      canAdminUndo &&
+      (req.action_type === "ADD" ||
+        (req.post_office_id && req.po_is_deleted !== true));
+
+    actionBarHtml = `
+      <div class="appr-resolved-footer">
+        <span class="appr-resolved-status" style="color: #b91c1c;">❌ Request Rejected${rejecterText}</span>
+        ${
+          canReopen
+            ? `<div class="appr-resolved-actions"><button type="button" onclick="reopenRejectedRequest('${safeReqIdJs}')" class="dm-btn dm-btn-secondary dm-btn-sm">🔄 Re-open</button></div>`
+            : ""
+        }
+      </div>`;
+  } else if (req.status === "REVERTED") {
+    actionBarHtml = `
+      <div class="appr-resolved-footer">
+        <span class="appr-resolved-status" style="color: #d97706;">↩️ Change Undone by Admin</span>
+      </div>`;
   }
 
+  const cardExtraCls =
+    req.status === "REVERTED"
+      ? "is-reverted"
+      : req.action_type === "DELETE"
+      ? "is-delete"
+      : "";
+
   return `
-    <div id="approval-card-${req.id}" class="approval-card ${
-    req.action_type === "DELETE" ? "is-delete" : ""
-  }">
+    <div id="approval-card-${escapeHTML(
+      req.id
+    )}" class="approval-card ${cardExtraCls}">
       <div style="font-size: 14px; margin-bottom: 12px; color: var(--text); line-height: 1.4;">${changesHtml}</div>
       <div class="approval-meta-box">
         <div>👤 Requested by: ${renderUserProfileLink(
@@ -1471,6 +1582,7 @@ function buildApprovalCardHTML(req, searchQuery) {
             : ""
         }
         ${approverDetailsHtml}
+        ${revertDetailsHtml}
       </div>
       ${actionBarHtml}
     </div>`;
@@ -1959,4 +2071,482 @@ async function deleteOwnRequest(reqId) {
       }
     }
   );
+}
+
+// --- ADMIN UNDO APPROVED CHANGE (ADD / EDIT / DELETE) ---
+function undoApprovedRequest(reqId) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
+    return showToast("🚫 Admin privileges required.", "warning");
+  }
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to undo this change.", true);
+    return;
+  }
+
+  const req = approvalsItemsById.get(String(reqId));
+  if (!req || req.status !== "APPROVED") return;
+
+  const prop = req.proposed_data || {};
+  const orig = req.original_data || {};
+  const actionType = req.action_type;
+  const liveRow = (cachedPostOffices || []).find(
+    (r) => String(r.id) === String(req.post_office_id)
+  );
+
+  const curAddr = liveRow?.Address || req.po_address || "";
+  const curOff = liveRow?.Office || req.po_office || "";
+  const curPin = liveRow?.Pin ?? req.po_pin ?? "";
+
+  const renderDiffLine = (icon, fromVal, toVal) => {
+    const f = String(fromVal ?? "").trim() || "N/A";
+    const t = String(toVal ?? "").trim() || "N/A";
+    if (f !== t) {
+      return `<div class="confirm-diff-row">${icon} <span style="text-decoration:line-through; color:var(--text-light);">${escapeHTML(
+        f
+      )}</span> ➡️ <b>${escapeHTML(t)}</b></div>`;
+    }
+    return `<div class="confirm-diff-row">${icon} ${escapeHTML(t)}</div>`;
+  };
+
+  let title = "Undo Approved Change?";
+  let message = "Review what will be reverted before confirming.";
+  let confirmBtnText = "Undo Change";
+  let tone = "danger";
+  let previewHtml = "";
+  let driftWarningHtml = "";
+
+  if (actionType === "ADD") {
+    title = "Undo Added Address?";
+    confirmBtnText = "Undo Add";
+    tone = "danger";
+    const propAddr = prop.Address || prop.address || curAddr;
+    const propOff = prop.Office || prop.office || curOff;
+
+    previewHtml = `
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office" style="text-decoration:line-through; color:#dc2626;">🗑️ ${escapeHTML(
+          curAddr || propAddr || "Unknown"
+        )}</div>
+        <div class="confirm-hero-meta">
+          <span>🏢 ${escapeHTML(curOff || propOff || "Unknown")}</span>
+          <span>•</span>
+          <span>📍 ${escapeHTML(curPin || prop.Pin || "N/A")}</span>
+        </div>
+      </div>`;
+
+    if (
+      curAddr &&
+      propAddr &&
+      (curAddr.toLowerCase() !== String(propAddr).toLowerCase() ||
+        (curOff &&
+          propOff &&
+          curOff.toLowerCase() !== String(propOff).toLowerCase()))
+    ) {
+      driftWarningHtml = `
+        <div class="confirm-callout is-warning">
+          ⚠️ <strong>Modified Since Added:</strong> This record was later edited to <b>${escapeHTML(
+            curAddr
+          )}</b> (${escapeHTML(
+        curOff
+      )}). Undoing will remove the current record.
+        </div>`;
+    }
+  } else if (actionType === "DELETE") {
+    title = "Restore Deleted Address?";
+    confirmBtnText = "Restore Address";
+    tone = "verify";
+    const restoreAddr = req.po_address || orig.Address || "Unknown";
+    const restoreOff = req.po_office || orig.Office || "Unknown";
+    const restorePin = req.po_pin ?? orig.Pin ?? "N/A";
+
+    previewHtml = `
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office">♻️ ${escapeHTML(restoreAddr)}</div>
+        <div class="confirm-hero-meta">
+          <span>🏢 ${escapeHTML(restoreOff)}</span>
+          <span>•</span>
+          <span>📍 ${escapeHTML(restorePin)}</span>
+        </div>
+      </div>`;
+  } else if (actionType === "EDIT") {
+    title = "Undo Record Edit?";
+    confirmBtnText = "Revert Edit";
+    tone = "priority";
+
+    const targetAddr = orig.Address || orig.address || "";
+    const targetOff = orig.Office || orig.office || "";
+    const targetPin = orig.Pin ?? orig.pin ?? "";
+
+    previewHtml = targetAddr
+      ? `<div class="confirm-hero-box">
+           ${renderDiffLine("📮", curAddr, targetAddr)}
+           ${renderDiffLine("🏢", curOff, targetOff)}
+           ${renderDiffLine("📍", curPin, targetPin)}
+         </div>`
+      : `<div class="confirm-hero-box">
+           <div class="confirm-hero-office">↩️ Revert ${escapeHTML(
+             curAddr || "this record"
+           )}</div>
+           <div class="confirm-hero-meta">Restores exact values saved in Record History before this edit.</div>
+         </div>`;
+
+    const propAddr = prop.Address || prop.address || "";
+    const propOff = prop.Office || prop.office || "";
+    if (
+      curAddr &&
+      propAddr &&
+      (curAddr.toLowerCase() !== String(propAddr).toLowerCase() ||
+        (curOff &&
+          propOff &&
+          curOff.toLowerCase() !== String(propOff).toLowerCase()))
+    ) {
+      driftWarningHtml = `
+        <div class="confirm-callout is-warning">
+          ⚠️ <strong>Newer Edit Detected:</strong> This record was edited again after this request (currently <b>${escapeHTML(
+            curAddr
+          )}</b> in <b>${escapeHTML(
+        curOff
+      )}</b>). Reverting will overwrite those later changes.
+        </div>`;
+    }
+  }
+
+  const bodyHtml = `
+    ${previewHtml}
+    ${driftWarningHtml}
+    <div class="input-group" style="margin-bottom: 0;">
+      <label for="undo-reason-input" style="font-size: 11.5px; margin-bottom: 5px;">Reason for Undo (Optional)</label>
+      <input
+        type="text"
+        id="undo-reason-input"
+        maxlength="200"
+        placeholder="e.g. Wrong office mapping / accidental delete"
+        autocomplete="off"
+        style="padding: 10px 12px; font-size: 13px;"
+      />
+    </div>
+    <div class="confirm-callout is-info">
+      🕒 <strong>Full Audit Preserved:</strong> No history is deleted. This undo is recorded as a new entry in Record History.
+    </div>
+  `;
+
+  let reasonDraft = "";
+  showCustomConfirm(
+    title,
+    message,
+    confirmBtnText,
+    () => executeUndoApprovedRequest(reqId, reasonDraft),
+    {
+      tone,
+      bodyHtml,
+      onReady: ({ bodyEl }) => {
+        const input = bodyEl?.querySelector("#undo-reason-input");
+        if (input) {
+          input.addEventListener("input", () => {
+            reasonDraft = input.value.trim();
+          });
+        }
+      },
+    }
+  );
+}
+
+async function executeUndoApprovedRequest(reqId, reason = "") {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) return;
+  if (!(await ensureOnline("Connect to internet to undo this change."))) return;
+
+  showToast("⏳ Undoing change...", "info");
+  try {
+    const { data, error } = await supabaseClient.rpc(
+      "admin_undo_edit_request",
+      {
+        p_req_id: reqId,
+        p_reason: reason || null,
+      }
+    );
+    if (error) throw error;
+
+    if (data?.post_office_id) {
+      localStorage.removeItem("dakmitra_history_" + data.post_office_id);
+      if (data.is_deleted === true) {
+        removeLocalPostOffice(data.post_office_id);
+      } else if (data.row) {
+        upsertLocalPostOffice(data.row);
+      }
+    }
+
+    invalidateApprovalsCache();
+    if (typeof onLearnDatabaseUpdated === "function") onLearnDatabaseUpdated();
+    switchApprovalTab(currentApprovalTab, true);
+
+    const toastMsg =
+      data?.revert_action === "UNDO_DELETE"
+        ? "♻️ Deleted address restored & logged in history!"
+        : data?.revert_action === "UNDO_ADD"
+        ? "↩️ Added address removed & logged in history!"
+        : "↩️ Edit reverted & logged in history!";
+    showToast(toastMsg, "success");
+  } catch (err) {
+    alert("Could not undo change: " + err.message);
+  }
+}
+
+// --- ADMIN RE-OPEN REJECTED REQUEST ---
+function reopenRejectedRequest(reqId) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
+    return showToast("🚫 Admin privileges required.", "warning");
+  }
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to re-open this request.", true);
+    return;
+  }
+
+  const req = approvalsItemsById.get(String(reqId));
+  const prop = req?.proposed_data || {};
+  const labelAddr =
+    prop.Address ||
+    prop.address ||
+    req?.po_address ||
+    req?.original_data?.Address ||
+    "this request";
+
+  showCustomConfirm(
+    "Re-open Rejected Request?",
+    `Move "${labelAddr}" back to the Pending queue so colleagues or an Admin can approve it?`,
+    "Re-open Request",
+    async () => {
+      if (!(await ensureOnline("Connect to internet to re-open request."))) {
+        return;
+      }
+      try {
+        const { error } = await supabaseClient.rpc(
+          "admin_reopen_rejected_request",
+          { p_req_id: reqId }
+        );
+        if (error) throw error;
+
+        invalidateApprovalsCache();
+        switchApprovalTab(currentApprovalTab, true);
+        showToast("🔄 Request moved back to Pending!", "success");
+      } catch (err) {
+        alert("Could not re-open request: " + err.message);
+      }
+    },
+    { tone: "primary" }
+  );
+}
+
+// --- ADMIN BATCH UNDO (SHARED BY APPROVALS & RECORD HISTORY) ---
+async function undoUploadBatch(batchId, options = {}) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
+    return showToast("🚫 Admin privileges required.", "warning");
+  }
+  const cleanBatchId = String(batchId || "").trim();
+  if (!cleanBatchId) return;
+
+  if (!(await ensureOnline("Connect to internet to inspect upload batch."))) {
+    return;
+  }
+
+  showToast(`⏳ Loading batch ${cleanBatchId}...`, "info");
+  try {
+    const { data: preview, error } = await supabaseClient.rpc(
+      "admin_get_batch_undo_preview",
+      { p_batch_id: cleanBatchId }
+    );
+    if (error) throw error;
+
+    if (preview?.reverted_at) {
+      return showToast(
+        `ℹ️ Batch ${cleanBatchId} has already been undone.`,
+        "info"
+      );
+    }
+
+    const activeCount = Number(preview?.active_count || 0);
+    if (activeCount <= 0) {
+      return showToast(
+        `ℹ️ No active addresses remain in batch ${cleanBatchId}.`,
+        "info"
+      );
+    }
+
+    const samples = Array.isArray(preview.samples) ? preview.samples : [];
+    const sampleChipsHtml = samples
+      .map(
+        (s) => `<span class="confirm-chip is-dup">🗑️ ${escapeHTML(s)}</span>`
+      )
+      .join("");
+    const extraCount = Math.max(0, activeCount - samples.length);
+    const extraChipHtml =
+      extraCount > 0
+        ? `<span class="confirm-chip">+${extraCount} more</span>`
+        : "";
+
+    const dtStr = preview.created_at
+      ? new Date(preview.created_at).toLocaleString("en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+        })
+      : "";
+
+    const editedWarnHtml =
+      Number(preview.edited_since_upload_count || 0) > 0
+        ? `<div class="confirm-callout is-warning">
+             ⚠️ <strong>${preview.edited_since_upload_count} ${
+            preview.edited_since_upload_count === 1
+              ? "address was"
+              : "addresses were"
+          } edited after upload</strong> and will also be soft-deleted.
+           </div>`
+        : "";
+
+    const bodyHtml = `
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office">📦 Batch ${escapeHTML(
+          preview.id
+        )}</div>
+        <div class="confirm-hero-meta">
+          <span>👤 ${escapeHTML(preview.created_by_name || "Admin")}</span>
+          ${dtStr ? `<span>•</span><span>📅 ${escapeHTML(dtStr)}</span>` : ""}
+        </div>
+        ${
+          preview.file_name || preview.target_office
+            ? `<div class="confirm-hero-meta" style="margin-top:2px;">
+                 ${
+                   preview.file_name
+                     ? `<span>📄 ${escapeHTML(preview.file_name)}</span>`
+                     : ""
+                 }
+                 ${
+                   preview.target_office
+                     ? `<span>🏢 ${escapeHTML(preview.target_office)}</span>`
+                     : ""
+                 }
+               </div>`
+            : ""
+        }
+      </div>
+
+      <div class="confirm-stat-grid">
+        <div class="confirm-stat-tile">
+          <span>Active to Remove</span>
+          <strong style="color:#dc2626;">${activeCount}</strong>
+        </div>
+        <div class="confirm-stat-tile">
+          <span>Already Deleted</span>
+          <strong>${Number(preview.already_deleted_count || 0)}</strong>
+        </div>
+        ${
+          preview.description
+            ? `<div class="confirm-stat-tile is-full">
+                 <span>Batch Description</span>
+                 <strong style="font-size:12.5px;">📝 ${escapeHTML(
+                   preview.description
+                 )}</strong>
+               </div>`
+            : ""
+        }
+      </div>
+
+      ${editedWarnHtml}
+
+      ${
+        sampleChipsHtml
+          ? `<div class="confirm-chips-section">
+               <span class="confirm-chips-label">Addresses in This Batch</span>
+               <div class="confirm-chips-wrap">${sampleChipsHtml}${extraChipHtml}</div>
+             </div>`
+          : ""
+      }
+
+      <div class="input-group" style="margin-bottom: 0;">
+        <label for="undo-batch-reason-input" style="font-size: 11.5px; margin-bottom: 5px;">Reason for Batch Undo (Optional)</label>
+        <input
+          type="text"
+          id="undo-batch-reason-input"
+          maxlength="200"
+          placeholder="e.g. Uploaded to wrong office / bad Excel sheet"
+          autocomplete="off"
+          style="padding: 10px 12px; font-size: 13px;"
+        />
+      </div>
+
+      <div class="confirm-callout is-info">
+        🕒 Soft-deletes all ${activeCount} active ${
+      activeCount === 1 ? "address" : "addresses"
+    } and records an Undo Batch entry in Record History.
+      </div>
+    `;
+
+    let reasonDraft = "";
+    showCustomConfirm(
+      `Undo Entire Batch (${activeCount})?`,
+      "All active addresses uploaded in this batch will be soft-deleted.",
+      `Undo ${activeCount} ${activeCount === 1 ? "Address" : "Addresses"}`,
+      () => executeUndoUploadBatch(cleanBatchId, reasonDraft, options),
+      {
+        tone: "danger",
+        bodyHtml,
+        onReady: ({ bodyEl }) => {
+          const input = bodyEl?.querySelector("#undo-batch-reason-input");
+          if (input) {
+            input.addEventListener("input", () => {
+              reasonDraft = input.value.trim();
+            });
+          }
+        },
+      }
+    );
+  } catch (err) {
+    alert("Could not load batch preview: " + err.message);
+  }
+}
+
+async function executeUndoUploadBatch(batchId, reason = "", options = {}) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) return;
+  if (!(await ensureOnline("Connect to internet to undo this batch."))) return;
+
+  showToast(`⏳ Undoing batch ${batchId}...`, "info");
+  try {
+    const { data, error } = await supabaseClient.rpc(
+      "admin_undo_upload_batch",
+      {
+        p_batch_id: batchId,
+        p_reason: reason || null,
+      }
+    );
+    if (error) throw error;
+
+    const revertedIds = Array.isArray(data?.reverted_ids)
+      ? data.reverted_ids
+      : [];
+    revertedIds.forEach((id) => {
+      localStorage.removeItem("dakmitra_history_" + id);
+      removeLocalPostOffice(id);
+    });
+
+    invalidateApprovalsCache();
+    if (typeof onLearnDatabaseUpdated === "function") onLearnDatabaseUpdated();
+
+    if (
+      document.getElementById("view-approvals")?.classList.contains("active")
+    ) {
+      switchApprovalTab(currentApprovalTab, true);
+    }
+
+    if (typeof options.onComplete === "function") {
+      options.onComplete(data);
+    }
+
+    const cnt = Number(data?.reverted_count || revertedIds.length);
+    showToast(
+      `↩️ Batch ${batchId} undone (${cnt} ${
+        cnt === 1 ? "address" : "addresses"
+      } removed)!`,
+      "success"
+    );
+  } catch (err) {
+    alert("Could not undo batch: " + err.message);
+  }
 }

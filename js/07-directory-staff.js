@@ -4696,8 +4696,7 @@ function buildCrossOfficeDuplicateGroups() {
 function refreshDuplicatesModalIfOpen() {
   const overlay = document.getElementById("duplicates-modal-overlay");
   if (!overlay || !overlay.classList.contains("show")) return;
-  populateDuplicatesOfficeSelect();
-  renderCrossOfficeDuplicatesModal(false);
+  renderCrossOfficeDuplicatesModal(false, true);
 }
 
 function onDuplicateResolutionsUpdated() {
@@ -4920,12 +4919,6 @@ function setDuplicatesTypeFilter(filter) {
   dupModalState.typeFilter = allowed.includes(filter) ? filter : "all";
   dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
   if (navigator.vibrate) navigator.vibrate(15);
-  renderCrossOfficeDuplicatesModal(true);
-}
-
-function setDuplicatesOfficeFilter(officeVal) {
-  dupModalState.officeFilter = String(officeVal || "").trim();
-  dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
   renderCrossOfficeDuplicatesModal(true);
 }
 

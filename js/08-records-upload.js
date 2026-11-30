@@ -369,6 +369,8 @@ function deleteRecord(id) {
 }
 
 // --- RECORD HISTORY AUDIT MODAL ---
+const historyEntriesById = new Map();
+
 function closeHistoryModal() {
   document.getElementById("history-modal-overlay").classList.remove("show");
 }
@@ -410,13 +412,19 @@ async function viewHistory(postOfficeId) {
     }
 
     // Collect unique user IDs and upload batch IDs
+    historyEntriesById.clear();
     const userIdsToFetch = new Set();
     const batchIdsToFetch = new Set();
     data.forEach((log) => {
+      if (log.id) historyEntriesById.set(String(log.id), log);
       if (log.changed_by) userIdsToFetch.add(log.changed_by);
       if (log.approved_by) userIdsToFetch.add(log.approved_by);
+      if (log.reverted_by) userIdsToFetch.add(log.reverted_by);
       const bId = log.new_data?.batch_id || log.old_data?.batch_id;
       if (bId) batchIdsToFetch.add(String(bId));
+      if (log.new_data?.reverted_batch_id) {
+        batchIdsToFetch.add(String(log.new_data.reverted_batch_id));
+      }
     });
 
     const profilesMap = {};
@@ -440,7 +448,7 @@ async function viewHistory(postOfficeId) {
       const { data: batchData } = await supabaseClient
         .from("upload_batches")
         .select(
-          "id, upload_type, description, file_name, target_office, row_count"
+          "id, upload_type, description, file_name, target_office, row_count, reverted_at"
         )
         .in("id", Array.from(batchIdsToFetch));
       if (Array.isArray(batchData)) {
@@ -449,6 +457,18 @@ async function viewHistory(postOfficeId) {
         });
       }
     }
+
+    const livePoRow = (cachedPostOffices || []).find(
+      (r) => String(r.id) === String(postOfficeId)
+    );
+    const latestLog = data[0];
+    const latestIsDeleted =
+      latestLog?.action === "DELETE"
+        ? true
+        : latestLog?.new_data && "is_deleted" in latestLog.new_data
+        ? Boolean(latestLog.new_data.is_deleted)
+        : !livePoRow;
+    const canAdminUndo = Boolean(isCurrentUserAdmin || isCurrentUserSuperadmin);
 
     let html = `<div style="display: flex; flex-direction: column; gap: 12px; margin-top: 10px;">`;
 
@@ -528,6 +548,13 @@ async function viewHistory(postOfficeId) {
         return `<div style="margin-bottom: 4px;">${prefix} ${newHtml}</div>`;
       };
 
+      const isRevertLog = Boolean(log.new_data?.is_revert);
+      const revertAction = String(log.new_data?.revert_action || "");
+      const revertLogReason = log.new_data?.revert_reason || "";
+      const revertedBatchId = log.new_data?.reverted_batch_id || "";
+      const oldDel = Boolean(log.old_data?.is_deleted);
+      const newDel = Boolean(log.new_data?.is_deleted);
+
       if (log.action === "INSERT") {
         actionBadge = `<span class="badge" style="background:#dcfce7;color:#166534; padding: 4px 8px; font-size: 12px;">➕ CREATED</span>`;
         const newOff = log.new_data?.Office || log.new_data?.office || "";
@@ -544,7 +571,25 @@ async function viewHistory(postOfficeId) {
           <div>📍 ${renderDirectoryLink(newPin || "N/A", newOff, newPin)}</div>
         `;
       } else if (log.action === "UPDATE") {
-        actionBadge = `<span class="badge" style="background:#fef9c3;color:#854d0e; padding: 4px 8px; font-size: 12px;">✏️ EDITED</span>`;
+        if (isRevertLog) {
+          const revertBadgeMap = {
+            UNDO_ADD: `<span class="badge dm-revert-pill">↩️ UNDO ADD</span>`,
+            UNDO_EDIT: `<span class="badge dm-revert-pill">↩️ UNDO EDIT</span>`,
+            UNDO_DELETE: `<span class="badge" style="background:var(--success-bg);color:var(--success-text); padding: 4px 8px; font-size: 12px;">♻️ RESTORED</span>`,
+            UNDO_BATCH: `<span class="badge dm-revert-pill">📦 UNDO BATCH</span>`,
+            UNDO_RESTORE: `<span class="badge dm-revert-pill">↩️ UNDO RESTORE</span>`,
+          };
+          actionBadge =
+            revertBadgeMap[revertAction] ||
+            `<span class="badge dm-revert-pill">↩️ REVERTED</span>`;
+        } else if (!oldDel && newDel) {
+          actionBadge = `<span class="badge" style="background:#fee2e2;color:#991b1b; padding: 4px 8px; font-size: 12px;">🗑️ DELETED</span>`;
+        } else if (oldDel && !newDel) {
+          actionBadge = `<span class="badge" style="background:#dcfce7;color:#166534; padding: 4px 8px; font-size: 12px;">♻️ RESTORED</span>`;
+        } else {
+          actionBadge = `<span class="badge" style="background:#fef9c3;color:#854d0e; padding: 4px 8px; font-size: 12px;">✏️ EDITED</span>`;
+        }
+
         const oldD = log.old_data || {};
         const newD = log.new_data || {};
         const oldOff = oldD.Office || oldD.office || "";
@@ -569,10 +614,21 @@ async function viewHistory(postOfficeId) {
           formatField(oldOff, newOff, "🏢", "Unknown Office", linkTargets) +
           formatField(oldPin, newPin, "📍", "N/A", linkTargets);
 
-        if (oldD.is_deleted !== newD.is_deleted) {
+        if (oldDel !== newDel) {
           changesHtml += `<div style="margin-top: 8px;"><b>Status:</b> ${
-            newD.is_deleted ? "Marked as Deleted 🗑️" : "Restored ♻️"
+            newDel ? "Marked as Deleted 🗑️" : "Restored ♻️"
           }</div>`;
+        }
+
+        if (isRevertLog && revertedBatchId) {
+          changesHtml += `<div style="margin-top: 6px;">📦 Batch: <span class="dm-batch-id-pill">${escapeHTML(
+            revertedBatchId
+          )}</span></div>`;
+        }
+        if (isRevertLog && revertLogReason) {
+          changesHtml += `<div class="dm-revert-box">📝 Reason: ${escapeHTML(
+            revertLogReason
+          )}</div>`;
         }
       } else if (log.action === "DELETE") {
         actionBadge = `<span class="badge" style="background:#fee2e2;color:#991b1b; padding: 4px 8px; font-size: 12px;">🗑️ DELETED</span>`;
@@ -643,7 +699,13 @@ async function viewHistory(postOfficeId) {
           ? "⚡ Added via Directory Quick-Add"
           : "⚡ Added via Bulk Same-Office Upload";
 
-      const attributionHtml = isBulkExcelUpload
+      const attributionHtml = isRevertLog
+        ? `<div style="font-size: 12px; color: var(--text-light); margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
+             <div>↩️ Undone by Admin ${requesterLink} (${escapeHTML(
+            requesterId
+          )})</div>
+           </div>`
+        : isBulkExcelUpload
         ? `<div style="font-size: 12px; color: var(--success-text); margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
              <div>📊 <b>Added via Excel Bulk Upload</b>${batchPillHtml}</div>
              <div style="color: var(--text-light); margin-top: 3px;">By Admin ${requesterLink} (${escapeHTML(
@@ -664,9 +726,73 @@ async function viewHistory(postOfficeId) {
              ${batchDetailsHtml}
            </div>`;
 
+      let entryRevertedHtml = "";
+      if (log.reverted_at) {
+        const revProf = log.reverted_by ? profilesMap[log.reverted_by] : null;
+        const revLink = log.reverted_by
+          ? renderUserProfileLink(log.reverted_by, revProf?.name || "Admin")
+          : `<b>Admin</b>`;
+        const revDateStr = new Date(log.reverted_at).toLocaleString("en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+        });
+        entryRevertedHtml = `
+          <div class="dm-revert-box">
+            <div>↩️ <b>Already Undone by Admin:</b> ${revLink}${
+          revProf?.employee_id ? ` (${escapeHTML(revProf.employee_id)})` : ""
+        } • ${escapeHTML(revDateStr)}</div>
+            ${
+              log.revert_reason
+                ? `<div style="margin-top: 3px;">📝 Reason: ${escapeHTML(
+                    log.revert_reason
+                  )}</div>`
+                : ""
+            }
+          </div>`;
+      }
+
+      let adminUndoActionsHtml = "";
+      if (canAdminUndo && !isRevertLog && !log.reverted_at && log.id) {
+        const btns = [];
+        const safeLogIdJs = escapeForOnclick(log.id);
+
+        if (log.action === "INSERT" && !latestIsDeleted) {
+          btns.push(
+            `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">↩️ Undo Add</button>`
+          );
+          if (batchId && !batchInfo?.reverted_at) {
+            btns.push(
+              `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="undoBatchFromHistory('${escapeForOnclick(
+                batchId
+              )}', '${escapeForOnclick(postOfficeId)}')">📦 Undo Batch</button>`
+            );
+          }
+        } else if (log.action === "UPDATE") {
+          if (!oldDel && newDel && latestIsDeleted) {
+            btns.push(
+              `<button type="button" class="dm-btn dm-btn-success-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">♻️ Restore</button>`
+            );
+          } else if (oldDel && !newDel && !latestIsDeleted) {
+            btns.push(
+              `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">↩️ Undo Restore</button>`
+            );
+          } else if (oldDel === newDel && !latestIsDeleted) {
+            btns.push(
+              `<button type="button" class="dm-btn dm-btn-danger-soft dm-btn-sm" onclick="undoHistoryEntry('${safeLogIdJs}')">↩️ Undo Edit</button>`
+            );
+          }
+        }
+
+        if (btns.length > 0) {
+          adminUndoActionsHtml = `<div class="history-card-actions">${btns.join(
+            ""
+          )}</div>`;
+        }
+      }
+
       html += `
-        <div style="background: var(--btn-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 12px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+        <div class="history-entry-card ${isRevertLog ? "is-revert-log" : ""}">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;">
             ${actionBadge}
             <span style="font-size: 12px; color: var(--text-light); font-weight: 600;">${dateStr}</span>
           </div>
@@ -674,6 +800,8 @@ async function viewHistory(postOfficeId) {
             ${changesHtml}
           </div>
           ${attributionHtml}
+          ${entryRevertedHtml}
+          ${adminUndoActionsHtml}
         </div>
       `;
     });
@@ -712,6 +840,238 @@ async function viewHistory(postOfficeId) {
       err.message
     )}</li></ul>`;
   }
+}
+
+function undoHistoryEntry(historyId) {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
+    return showToast("🚫 Admin privileges required.", "warning");
+  }
+  if (!navigator.onLine) {
+    showOfflineToast("Connect to internet to undo this change.", true);
+    return;
+  }
+
+  const log = historyEntriesById.get(String(historyId));
+  if (!log || log.reverted_at) return;
+
+  const oldD = log.old_data || {};
+  const newD = log.new_data || {};
+  const oldDel = Boolean(oldD.is_deleted);
+  const newDel = Boolean(newD.is_deleted);
+  const liveRow = (cachedPostOffices || []).find(
+    (r) => String(r.id) === String(log.post_office_id)
+  );
+
+  const curAddr = liveRow?.Address || newD.Address || oldD.Address || "";
+  const curOff = liveRow?.Office || newD.Office || oldD.Office || "";
+  const curPin = liveRow?.Pin ?? newD.Pin ?? oldD.Pin ?? "";
+
+  const renderDiffLine = (icon, fromVal, toVal) => {
+    const f = String(fromVal ?? "").trim() || "N/A";
+    const t = String(toVal ?? "").trim() || "N/A";
+    if (f !== t) {
+      return `<div class="confirm-diff-row">${icon} <span style="text-decoration:line-through; color:var(--text-light);">${escapeHTML(
+        f
+      )}</span> ➡️ <b>${escapeHTML(t)}</b></div>`;
+    }
+    return `<div class="confirm-diff-row">${icon} ${escapeHTML(t)}</div>`;
+  };
+
+  let title = "Undo History Change?";
+  let confirmBtnText = "Undo Change";
+  let tone = "danger";
+  let previewHtml = "";
+  let driftWarningHtml = "";
+
+  if (log.action === "INSERT") {
+    title = "Undo Record Creation?";
+    confirmBtnText = "Undo Add";
+    tone = "danger";
+    previewHtml = `
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office" style="text-decoration:line-through; color:#dc2626;">🗑️ ${escapeHTML(
+          curAddr || "Unknown"
+        )}</div>
+        <div class="confirm-hero-meta">
+          <span>🏢 ${escapeHTML(curOff || "Unknown")}</span>
+          <span>•</span>
+          <span>📍 ${escapeHTML(curPin || "N/A")}</span>
+        </div>
+      </div>`;
+
+    if (
+      liveRow &&
+      newD.Address &&
+      (liveRow.Address.toLowerCase() !== String(newD.Address).toLowerCase() ||
+        (newD.Office &&
+          liveRow.Office.toLowerCase() !== String(newD.Office).toLowerCase()))
+    ) {
+      driftWarningHtml = `
+        <div class="confirm-callout is-warning">
+          ⚠️ <strong>Edited After Creation:</strong> This record was modified later and is now <b>${escapeHTML(
+            liveRow.Address
+          )}</b> (${escapeHTML(liveRow.Office)}).
+        </div>`;
+    }
+  } else if (log.action === "UPDATE" && !oldDel && newDel) {
+    title = "Restore Deleted Record?";
+    confirmBtnText = "Restore Address";
+    tone = "verify";
+    previewHtml = `
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office">♻️ ${escapeHTML(
+          oldD.Address || curAddr || "Unknown"
+        )}</div>
+        <div class="confirm-hero-meta">
+          <span>🏢 ${escapeHTML(oldD.Office || curOff || "Unknown")}</span>
+          <span>•</span>
+          <span>📍 ${escapeHTML(oldD.Pin ?? curPin ?? "N/A")}</span>
+        </div>
+      </div>`;
+  } else if (log.action === "UPDATE" && oldDel && !newDel) {
+    title = "Undo Restore (Delete Again)?";
+    confirmBtnText = "Mark Deleted";
+    tone = "danger";
+    previewHtml = `
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office" style="text-decoration:line-through; color:#dc2626;">🗑️ ${escapeHTML(
+          curAddr || "Unknown"
+        )}</div>
+        <div class="confirm-hero-meta">
+          <span>🏢 ${escapeHTML(curOff || "Unknown")}</span>
+          <span>•</span>
+          <span>📍 ${escapeHTML(curPin || "N/A")}</span>
+        </div>
+      </div>`;
+  } else {
+    title = "Revert to Earlier Version?";
+    confirmBtnText = "Revert Edit";
+    tone = "priority";
+    previewHtml = `
+      <div class="confirm-hero-box">
+        ${renderDiffLine("📮", curAddr, oldD.Address || oldD.address)}
+        ${renderDiffLine("🏢", curOff, oldD.Office || oldD.office)}
+        ${renderDiffLine("📍", curPin, oldD.Pin ?? oldD.pin)}
+      </div>`;
+
+    if (
+      liveRow &&
+      newD.Address &&
+      (liveRow.Address.toLowerCase() !== String(newD.Address).toLowerCase() ||
+        (newD.Office &&
+          liveRow.Office.toLowerCase() !== String(newD.Office).toLowerCase()))
+    ) {
+      driftWarningHtml = `
+        <div class="confirm-callout is-warning">
+          ⚠️ <strong>Newer Edits Exist:</strong> This record changed again after this edit. Reverting will overwrite those newer changes.
+        </div>`;
+    }
+  }
+
+  const bodyHtml = `
+    ${previewHtml}
+    ${driftWarningHtml}
+    <div class="input-group" style="margin-bottom: 0;">
+      <label for="history-undo-reason-input" style="font-size: 11.5px; margin-bottom: 5px;">Reason for Undo (Optional)</label>
+      <input
+        type="text"
+        id="history-undo-reason-input"
+        maxlength="200"
+        placeholder="e.g. Incorrect edit / restore previous spelling"
+        autocomplete="off"
+        style="padding: 10px 12px; font-size: 13px;"
+      />
+    </div>
+    <div class="confirm-callout is-info">
+      🕒 <strong>Full Audit Preserved:</strong> Past entries stay untouched and this rollback is recorded as a new history entry.
+    </div>
+  `;
+
+  let reasonDraft = "";
+  showCustomConfirm(
+    title,
+    "Review what will change before reverting.",
+    confirmBtnText,
+    () => executeUndoHistoryEntry(historyId, reasonDraft),
+    {
+      tone,
+      bodyHtml,
+      onReady: ({ bodyEl }) => {
+        const input = bodyEl?.querySelector("#history-undo-reason-input");
+        if (input) {
+          input.addEventListener("input", () => {
+            reasonDraft = input.value.trim();
+          });
+        }
+      },
+    }
+  );
+}
+
+async function executeUndoHistoryEntry(historyId, reason = "") {
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) return;
+  if (!(await ensureOnline("Connect to internet to undo this change."))) return;
+
+  showToast("⏳ Undoing change...", "info");
+  try {
+    const { data, error } = await supabaseClient.rpc(
+      "admin_undo_history_entry",
+      {
+        p_history_id: historyId,
+        p_reason: reason || null,
+      }
+    );
+    if (error) throw error;
+
+    if (data?.post_office_id) {
+      localStorage.removeItem("dakmitra_history_" + data.post_office_id);
+      if (data.is_deleted === true) {
+        removeLocalPostOffice(data.post_office_id);
+      } else if (data.row) {
+        upsertLocalPostOffice(data.row);
+      }
+    }
+
+    invalidateApprovalsCache();
+    if (typeof onLearnDatabaseUpdated === "function") onLearnDatabaseUpdated();
+
+    if (
+      document.getElementById("view-approvals")?.classList.contains("active") &&
+      typeof switchApprovalTab === "function"
+    ) {
+      switchApprovalTab(currentApprovalTab, true);
+    }
+
+    if (data?.post_office_id) {
+      await viewHistory(data.post_office_id);
+    }
+
+    const toastMsg =
+      data?.revert_action === "UNDO_DELETE"
+        ? "♻️ Address restored & logged in history!"
+        : data?.revert_action === "UNDO_ADD"
+        ? "↩️ Address removed & logged in history!"
+        : "↩️ Change reverted & logged in history!";
+    showToast(toastMsg, "success");
+  } catch (err) {
+    alert("Could not undo change: " + err.message);
+  }
+}
+
+function undoBatchFromHistory(batchId, postOfficeId) {
+  if (typeof undoUploadBatch !== "function") return;
+  undoUploadBatch(batchId, {
+    onComplete: () => {
+      if (
+        postOfficeId &&
+        document
+          .getElementById("history-modal-overlay")
+          ?.classList.contains("show")
+      ) {
+        viewHistory(postOfficeId);
+      }
+    },
+  });
 }
 
 // --- MANUAL ENTRY ROWS ---

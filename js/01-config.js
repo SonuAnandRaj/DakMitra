@@ -3,12 +3,43 @@
 // =========================================================
 
 // --- CENTRAL APP VERSION CONTROL ---
-const APP_VERSION = "1.0.7"; // <-- Change ONLY this when releasing a new version
-const APP_BUILD_CODE = "103"; // <-- Increment for each build (e.g., 101, 102)
+const APP_VERSION = "1.1.0"; // <-- Change ONLY this when releasing a new version
+const APP_BUILD_CODE = "104"; // <-- Increment for each build (e.g., 101, 102)
 const CHANGELOG_SEEN_KEY = "dakmitra_last_seen_changelog";
 
 // Add newest release at the top whenever APP_VERSION is bumped
 const APP_CHANGELOG = [
+  {
+    version: "1.1.0",
+    date: "30 Nov 2026",
+    title: "Admin Undo, Duplicate Audit & Smart Previews",
+    items: [
+      {
+        type: "new",
+        text: "Added Admin Undo & Restore for approved Add, Edit, and Delete changes from Approvals (Resolved) and Record History, plus Batch Undo, Re-open Rejected, and a Reverted filter chip—while keeping full audit history intact.",
+      },
+      {
+        type: "new",
+        text: "Added Cross-Office Duplicates audit in Directory to detect exact or similar-sounding villages across offices with distance cues, inline edits/deletions, and Admin All Valid / Not Duplicate reviews.",
+      },
+      {
+        type: "new",
+        text: "Added rich confirmation previews before Manual, Bulk, Quick-Add, and Excel uploads, edits, approvals, Priority, and Verify updates—with cross-office warnings and a skip-duplicates toggle.",
+      },
+      {
+        type: "improved",
+        text: "Upgraded Search with a faster 5-tier ranking engine, recent-activity default sorting, smarter match highlighting, and cleaner search history commits.",
+      },
+      {
+        type: "improved",
+        text: "Added undo-verification support in Bulk Verify (Show All), automatic clear (✕) buttons on inputs, and clearer Sign-In prompts for unregistered emails or wrong passwords.",
+      },
+      {
+        type: "improved",
+        text: "Optimized offline sync with normalized Delivery Office and Branch Office staff caching for faster startup and lower data usage.",
+      },
+    ],
+  },
   {
     version: "1.0.7",
     date: "29 Nov 2026",

@@ -1,4 +1,4 @@
-const CACHE_NAME = "po-directory-v67";
+const CACHE_NAME = "po-directory-v68";
 
 const IS_LOCAL_DEV =
   self.location.hostname === "localhost" ||
