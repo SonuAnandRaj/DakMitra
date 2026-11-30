@@ -558,11 +558,66 @@ function isUnverifiedRecord(row) {
 }
 
 const VERIFIED_SEAL_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23 12l-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12z"/><polyline fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="8.5 12.5 10.8 14.8 15.8 9.6"/></svg>`;
-const VERIFIED_BADGE_HTML = `<span class="verified-seal" title="Verified address" aria-label="Verified address">${VERIFIED_SEAL_SVG}</span>`;
-const VERIFIED_BADGE_COMPACT_HTML = `<span class="verified-seal is-compact" title="Verified address" aria-label="Verified address">${VERIFIED_SEAL_SVG}</span>`;
 
-function getVerifiedBadgeHTML(compact = false) {
-  return compact ? VERIFIED_BADGE_COMPACT_HTML : VERIFIED_BADGE_HTML;
+function buildVerifiedSealMarkup(variantCls, label, compact = false) {
+  const cls = ["verified-seal", variantCls, compact ? "is-compact" : ""]
+    .filter(Boolean)
+    .join(" ");
+  return `<span class="${cls}" title="${label}" aria-label="${label}">${VERIFIED_SEAL_SVG}</span>`;
+}
+
+const VERIFIED_BADGE_VARIANTS = {
+  regular: {
+    normal: buildVerifiedSealMarkup("", "Verified address", false),
+    compact: buildVerifiedSealMarkup("", "Verified address", true),
+  },
+  office: {
+    normal: buildVerifiedSealMarkup("is-office", "Verified office", false),
+    compact: buildVerifiedSealMarkup("is-office", "Verified office", true),
+  },
+  priority: {
+    normal: buildVerifiedSealMarkup(
+      "is-priority",
+      "Verified priority address",
+      false
+    ),
+    compact: buildVerifiedSealMarkup(
+      "is-priority",
+      "Verified priority address",
+      true
+    ),
+  },
+};
+
+const VERIFIED_BADGE_HTML = VERIFIED_BADGE_VARIANTS.regular.normal;
+const VERIFIED_BADGE_COMPACT_HTML = VERIFIED_BADGE_VARIANTS.regular.compact;
+
+function resolveVerifiedBadgeVariant(rowOrVariant) {
+  if (typeof rowOrVariant === "string") {
+    return VERIFIED_BADGE_VARIANTS[rowOrVariant] ? rowOrVariant : "regular";
+  }
+  if (rowOrVariant && typeof rowOrVariant === "object") {
+    const isOffice = Boolean(
+      rowOrVariant._officeType ||
+        rowOrVariant.officeType ||
+        detectOfficeType(rowOrVariant.Address ?? rowOrVariant.address)
+    );
+    if (isOffice) return "office";
+    if (
+      Boolean(rowOrVariant._isPriority) ||
+      Number(rowOrVariant.priority) >= 1
+    ) {
+      return "priority";
+    }
+  }
+  return "regular";
+}
+
+function getVerifiedBadgeHTML(compact = false, rowOrVariant = null) {
+  const variant = resolveVerifiedBadgeVariant(rowOrVariant);
+  return compact
+    ? VERIFIED_BADGE_VARIANTS[variant].compact
+    : VERIFIED_BADGE_VARIANTS[variant].normal;
 }
 const ADMIN_BADGE_HTML = `<span class="member-admin-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg><span>Admin</span></span>`;
 

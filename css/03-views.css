@@ -6154,7 +6154,7 @@ body.keyboard-open #view-help #help-display-area {
   border-color: rgba(148, 163, 184, 0.36);
 }
 
-/* Verified Superscript Scalloped Emerald Seal (Search List, Table, Favorites & Duplicates) */
+/* Verified Superscript Scalloped Seal — Regular (Emerald), Office (Indigo-Blue), Priority (Amber-Orange) */
 .verified-seal {
   display: inline-flex;
   align-items: center;
@@ -6172,6 +6172,22 @@ body.keyboard-open #view-help #help-display-area {
 
 [data-theme="dark"] .verified-seal {
   color: #10b981;
+}
+
+.verified-seal.is-office {
+  color: #4f46e5;
+}
+
+[data-theme="dark"] .verified-seal.is-office {
+  color: #6366f1;
+}
+
+.verified-seal.is-priority {
+  color: #f59e0b;
+}
+
+[data-theme="dark"] .verified-seal.is-priority {
+  color: #f59e0b;
 }
 
 .verified-seal svg {

@@ -5072,7 +5072,9 @@ function buildDuplicateGroupCardHTML(group) {
         );
       }
 
-      const verifiedSeal = !r._isUnverified ? getVerifiedBadgeHTML(true) : "";
+      const verifiedSeal = !r._isUnverified
+        ? getVerifiedBadgeHTML(true, r)
+        : "";
 
       const verifyBtn = r._isUnverified
         ? `<button type="button" class="dup-mini-btn is-verify" onclick="event.stopPropagation(); verifyDuplicateRow('${safeIdJs}')" title="Verify this address">✓</button>`

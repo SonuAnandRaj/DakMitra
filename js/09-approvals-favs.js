@@ -67,7 +67,7 @@ function renderFavorites() {
     const statusBadgeHtml = liveRec
       ? isUnverifiedRecord(liveRec)
         ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
-        : getVerifiedBadgeHTML(false)
+        : getVerifiedBadgeHTML(false, liveRec)
       : "";
 
     html += `
