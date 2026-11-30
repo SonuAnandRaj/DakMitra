@@ -2186,6 +2186,7 @@ function quickAddForOffice(officeName, pinNumber) {
 
 function closeQuickAddModal() {
   if (typeof clearBatchRefFile === "function") clearBatchRefFile("quick-add");
+  activeQuickAddOffice = { office: "", pin: "" };
   document.getElementById("quick-add-modal-overlay")?.classList.remove("show");
 }
 
@@ -2406,6 +2407,12 @@ async function executeQuickAddSubmit({
         } submitted (${batch.id})!`
       );
     }
+
+    clearQuickAddAddresses();
+    const qaDescEl = document.getElementById("quick-add-batch-description");
+    if (qaDescEl) qaDescEl.value = "";
+    if (typeof clearBatchRefFile === "function") clearBatchRefFile("quick-add");
+    setQuickAddPriority(1, true);
 
     setTimeout(() => {
       closeQuickAddModal();

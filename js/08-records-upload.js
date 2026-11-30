@@ -1785,13 +1785,20 @@ function switchManualUploadTab(tab, silent = false) {
     }
   }
 }
-function clearBulkOffice() {
+function clearBulkOffice(shouldFocus = true) {
   const offInput = document.getElementById("bulk-office-input");
   const pinInput = document.getElementById("bulk-pin-input");
   if (offInput) offInput.value = "";
   if (pinInput) pinInput.value = "";
-  offInput?.focus();
-  handleBulkOfficeInput(offInput);
+  document.getElementById("bulk-office-clear")?.classList.add("hidden");
+
+  if (shouldFocus && offInput) {
+    offInput.focus();
+    handleBulkOfficeInput(offInput);
+  } else {
+    closeAllDropdowns();
+    updateBulkAddressPreview();
+  }
 }
 
 function parseBulkAddresses() {
@@ -1998,6 +2005,7 @@ async function executeBulkSameOfficeSubmit({
 
     invalidateApprovalsCache();
     setBulkPriority(1, true);
+    clearBulkOffice(false);
     clearBulkAddresses();
     clearBatchRefFile("bulk");
     const descEl = document.getElementById("bulk-batch-description");
