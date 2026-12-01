@@ -41,8 +41,10 @@ function switchToSignUpFromAlert() {
   }, 80);
 }
 
-// --- FORGOT PASSWORD (LINK + RECOVERY SESSION) & CHANGE PASSWORD ---
+// --- FORGOT PASSWORD (6-DIGIT OTP CODE) & CHANGE PASSWORD ---
 let isPasswordRecoveryMode = false;
+let fpResetTargetEmail = "";
+let fpOtpVerifiedEmail = null;
 let fpCooldownTimer = null;
 let fpCooldownRemaining = 0;
 
@@ -67,10 +69,37 @@ function setModalAlert(boxId, message, type = "error") {
   }
 }
 
+function setForgotPasswordInputsDisabled(
+  requestDisabled,
+  resetDisabled = requestDisabled
+) {
+  const emailEl = document.getElementById("fp-email-input");
+  const otpEl = document.getElementById("fp-otp-input");
+  const newPwEl = document.getElementById("fp-new-password");
+  const confPwEl = document.getElementById("fp-confirm-password");
+
+  if (emailEl) emailEl.disabled = requestDisabled;
+  if (otpEl) {
+    if (resetDisabled) otpEl.value = "";
+    otpEl.disabled = resetDisabled || Boolean(fpOtpVerifiedEmail);
+  }
+  if (newPwEl) {
+    if (resetDisabled) newPwEl.value = "";
+    newPwEl.disabled = resetDisabled;
+  }
+  if (confPwEl) {
+    if (resetDisabled) confPwEl.value = "";
+    confPwEl.disabled = resetDisabled;
+  }
+}
+
 function syncForgotPasswordStepUI(mode = "request") {
   const isReset = mode === "reset";
   const titleEl = document.getElementById("fp-modal-title");
   const subEl = document.getElementById("fp-modal-subtitle");
+  const emailDisp = document.getElementById("fp-reset-email-display");
+  const otpGroup = document.getElementById("fp-otp-group");
+
   document
     .getElementById("fp-request-step")
     ?.classList.toggle("hidden", isReset);
@@ -78,31 +107,52 @@ function syncForgotPasswordStepUI(mode = "request") {
     .getElementById("fp-reset-step")
     ?.classList.toggle("hidden", !isReset);
 
+  if (emailDisp) {
+    emailDisp.textContent = fpResetTargetEmail || "your email";
+  }
+  if (otpGroup) {
+    otpGroup.classList.toggle("hidden", Boolean(fpOtpVerifiedEmail));
+  }
+
+  setForgotPasswordInputsDisabled(isReset, !isReset);
+
   if (titleEl) {
-    titleEl.textContent = isReset ? "Set New Password" : "Forgot Password";
+    titleEl.textContent = isReset ? "Reset Password" : "Forgot Password";
   }
   if (subEl) {
     subEl.textContent = isReset
-      ? "Enter a new password for your account"
-      : "Receive a password reset link by email";
+      ? "Enter your 6-digit code and new password"
+      : "Receive a 6-digit reset code by email";
   }
 }
 
 function updateForgotCooldownUI() {
-  const btn = document.getElementById("fp-send-btn");
+  const sendBtn = document.getElementById("fp-send-btn");
   if (
-    !btn ||
-    btn.classList.contains("is-loading") ||
-    btn.classList.contains("is-success")
+    sendBtn &&
+    !sendBtn.classList.contains("is-loading") &&
+    !sendBtn.classList.contains("is-success")
   ) {
-    return;
+    if (fpCooldownRemaining > 0) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = `Resend in ${fpCooldownRemaining}s`;
+    } else {
+      sendBtn.disabled = false;
+      sendBtn.textContent = "Send 6-Digit Code";
+    }
   }
-  if (fpCooldownRemaining > 0) {
-    btn.disabled = true;
-    btn.textContent = `Resend in ${fpCooldownRemaining}s`;
-  } else {
-    btn.disabled = false;
-    btn.textContent = "Send Reset Link";
+
+  const resendBtn = document.getElementById("fp-resend-btn");
+  if (resendBtn && resendBtn.dataset.sending !== "1") {
+    if (fpCooldownRemaining > 0) {
+      resendBtn.disabled = true;
+      resendBtn.style.opacity = "0.55";
+      resendBtn.textContent = `Resend in ${fpCooldownRemaining}s`;
+    } else {
+      resendBtn.disabled = false;
+      resendBtn.style.opacity = "";
+      resendBtn.textContent = "Resend Code";
+    }
   }
 }
 
@@ -130,10 +180,15 @@ function openForgotPasswordModal(forceResetStep = false) {
     emailInput.value = authEmail;
   }
 
-  const newPw = document.getElementById("fp-new-password");
-  const confPw = document.getElementById("fp-confirm-password");
-  if (newPw) newPw.value = "";
-  if (confPw) confPw.value = "";
+  fpOtpVerifiedEmail = forceResetStep ? "__LINK_RECOVERY__" : null;
+  if (!forceResetStep) {
+    fpResetTargetEmail = authEmail;
+  }
+
+  ["fp-otp-input", "fp-new-password", "fp-confirm-password"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
 
   const sendBtn = document.getElementById("fp-send-btn");
   if (sendBtn) {
@@ -146,29 +201,52 @@ function openForgotPasswordModal(forceResetStep = false) {
     setButtonState(saveBtn, "idle", "Update Password");
   }
 
-  syncForgotPasswordStepUI(
-    forceResetStep || isPasswordRecoveryMode ? "reset" : "request"
-  );
+  const isReset = Boolean(forceResetStep || isPasswordRecoveryMode);
+  syncForgotPasswordStepUI(isReset ? "reset" : "request");
   updateForgotCooldownUI();
 
   document
     .getElementById("forgot-password-modal-overlay")
     ?.classList.add("show");
   setTimeout(() => {
-    if (forceResetStep || isPasswordRecoveryMode) {
-      newPw?.focus();
+    if (isReset) {
+      const target = fpOtpVerifiedEmail
+        ? document.getElementById("fp-new-password")
+        : document.getElementById("fp-otp-input");
+      target?.focus();
     } else {
       emailInput?.focus();
     }
   }, 120);
 }
 
+async function backToForgotPasswordRequestStep() {
+  setModalAlert("fp-alert-box", "");
+  if (isPasswordRecoveryMode || fpOtpVerifiedEmail) {
+    isPasswordRecoveryMode = false;
+    fpOtpVerifiedEmail = null;
+    try {
+      await ensureSupabaseReady();
+      if (supabaseClient) await supabaseClient.auth.signOut({ scope: "local" });
+    } catch (_) {}
+  }
+  syncForgotPasswordStepUI("request");
+  updateForgotCooldownUI();
+  setTimeout(() => document.getElementById("fp-email-input")?.focus(), 80);
+}
+
 async function closeForgotPasswordModal() {
   document
     .getElementById("forgot-password-modal-overlay")
     ?.classList.remove("show");
-  if (isPasswordRecoveryMode) {
-    isPasswordRecoveryMode = false;
+  const hadRecoverySession = Boolean(
+    isPasswordRecoveryMode || fpOtpVerifiedEmail
+  );
+  isPasswordRecoveryMode = false;
+  fpOtpVerifiedEmail = null;
+  setForgotPasswordInputsDisabled(true);
+
+  if (hadRecoverySession) {
     try {
       await ensureSupabaseReady();
       if (supabaseClient) await supabaseClient.auth.signOut({ scope: "local" });
@@ -176,15 +254,16 @@ async function closeForgotPasswordModal() {
   }
 }
 
-async function sendForgotPasswordLink() {
+async function sendForgotPasswordCode() {
   if (fpCooldownRemaining > 0) {
     return showToast(
       `⏳ Please wait ${fpCooldownRemaining}s before requesting again.`,
       "info"
     );
   }
-  if (!(await ensureOnline("Connect to internet to send a reset link.")))
+  if (!(await ensureOnline("Connect to internet to send a reset code."))) {
     return;
+  }
 
   const emailEl = document.getElementById("fp-email-input");
   const email = (emailEl?.value || "").trim();
@@ -206,7 +285,6 @@ async function sendForgotPasswordLink() {
   try {
     await ensureSupabaseReady();
 
-    // Protect Supabase free-tier email quota against unregistered/typo emails
     let accountExists = null;
     try {
       const { data, error: chkErr } = await supabaseClient.rpc(
@@ -220,6 +298,7 @@ async function sendForgotPasswordLink() {
 
     if (accountExists === false) {
       setButtonState(btn, "idle");
+      updateForgotCooldownUI();
       setModalAlert(
         "fp-alert-box",
         "No account found for this email. Check spelling or create an account on the Sign Up tab."
@@ -228,30 +307,24 @@ async function sendForgotPasswordLink() {
     }
 
     setButtonState(btn, "loading", "Sending...");
-    const redirectTo = window.location.origin + window.location.pathname;
-    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
-      redirectTo,
-    });
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email);
     if (error) throw error;
 
-    setButtonState(btn, "success", "Link Sent!");
-    setModalAlert(
-      "fp-alert-box",
-      `Reset link sent to ${email} (check Spam/Junk too). Open the link in your email to set a new password.`,
-      "success"
-    );
-    showToast("✉️ Password reset link sent!", "success");
+    fpResetTargetEmail = email;
+    fpOtpVerifiedEmail = null;
 
-    setTimeout(() => {
-      delete btn.dataset.originalHtml;
-      setButtonState(btn, "idle");
-      startForgotCooldown(60);
-    }, 1500);
+    delete btn.dataset.originalHtml;
+    setButtonState(btn, "idle");
+    startForgotCooldown(60);
+
+    syncForgotPasswordStepUI("reset");
+    showToast("✉️ 6-digit reset code sent!", "success");
+    setTimeout(() => document.getElementById("fp-otp-input")?.focus(), 100);
   } catch (err) {
     delete btn.dataset.originalHtml;
     setButtonState(btn, "idle");
     updateForgotCooldownUI();
-    const rawMsg = String(err?.message || "Could not send reset link.");
+    const rawMsg = String(err?.message || "Could not send reset code.");
     if (/rate limit|too many requests|429/i.test(rawMsg)) {
       startForgotCooldown(60);
       setModalAlert(
@@ -264,12 +337,84 @@ async function sendForgotPasswordLink() {
   }
 }
 
+async function resendForgotPasswordCode() {
+  if (fpCooldownRemaining > 0) {
+    return showToast(
+      `⏳ Please wait ${fpCooldownRemaining}s before resending.`,
+      "info"
+    );
+  }
+  if (!fpResetTargetEmail) {
+    return backToForgotPasswordRequestStep();
+  }
+  if (!(await ensureOnline("Connect to internet to resend the reset code."))) {
+    return;
+  }
+
+  const resendBtn = document.getElementById("fp-resend-btn");
+  if (resendBtn) {
+    resendBtn.dataset.sending = "1";
+    resendBtn.disabled = true;
+    resendBtn.textContent = "Sending...";
+  }
+  setModalAlert("fp-alert-box", "");
+
+  try {
+    await ensureSupabaseReady();
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(
+      fpResetTargetEmail
+    );
+    if (error) throw error;
+
+    fpOtpVerifiedEmail = null;
+    document.getElementById("fp-otp-group")?.classList.remove("hidden");
+    const otpEl = document.getElementById("fp-otp-input");
+    if (otpEl) {
+      otpEl.disabled = false;
+      otpEl.value = "";
+      otpEl.focus();
+    }
+
+    if (resendBtn) delete resendBtn.dataset.sending;
+    startForgotCooldown(60);
+    showToast("✉️ New 6-digit code sent!", "success");
+  } catch (err) {
+    if (resendBtn) delete resendBtn.dataset.sending;
+    updateForgotCooldownUI();
+    const rawMsg = String(err?.message || "Could not resend code.");
+    if (/rate limit|too many requests|429/i.test(rawMsg)) {
+      startForgotCooldown(60);
+      setModalAlert(
+        "fp-alert-box",
+        "Too many email requests right now. Please wait a minute and try again."
+      );
+    } else {
+      setModalAlert("fp-alert-box", rawMsg);
+    }
+  }
+}
+
 async function submitRecoveryNewPassword() {
   if (!(await ensureOnline("Connect to internet to update password."))) return;
 
+  const otpEl = document.getElementById("fp-otp-input");
+  const otp = (otpEl?.value || "").replace(/\D/g, "");
   const newPw = document.getElementById("fp-new-password")?.value || "";
   const confPw = document.getElementById("fp-confirm-password")?.value || "";
   setModalAlert("fp-alert-box", "");
+
+  const alreadyVerified =
+    fpOtpVerifiedEmail === "__LINK_RECOVERY__" ||
+    (fpOtpVerifiedEmail && fpOtpVerifiedEmail === fpResetTargetEmail);
+
+  if (!alreadyVerified && otp.length !== 6) {
+    setModalAlert(
+      "fp-alert-box",
+      "Please enter the 6-digit verification code from your email."
+    );
+    otpEl?.focus();
+    return;
+  }
 
   if (newPw.length <= 6) {
     setModalAlert(
@@ -287,22 +432,62 @@ async function submitRecoveryNewPassword() {
 
   const btn = document.getElementById("fp-save-btn");
   delete btn.dataset.originalHtml;
-  setButtonState(btn, "loading", "Updating...");
+  setButtonState(
+    btn,
+    "loading",
+    alreadyVerified ? "Updating..." : "Verifying..."
+  );
 
   try {
     await ensureSupabaseReady();
+
+    if (!alreadyVerified) {
+      if (!fpResetTargetEmail) {
+        throw new Error(
+          "Email address missing. Go back and request a new code."
+        );
+      }
+
+      isPasswordRecoveryMode = true;
+      const { error: otpErr } = await supabaseClient.auth.verifyOtp({
+        email: fpResetTargetEmail,
+        token: otp,
+        type: "recovery",
+      });
+
+      if (otpErr) {
+        isPasswordRecoveryMode = false;
+        const msg = String(otpErr.message || "");
+        if (/expired|invalid|token/i.test(msg)) {
+          throw new Error(
+            "Invalid or expired 6-digit code. Check the code or tap Resend Code."
+          );
+        }
+        throw otpErr;
+      }
+
+      // Mark verified so a retry (e.g. same-password error) won't re-submit the spent OTP
+      fpOtpVerifiedEmail = fpResetTargetEmail;
+      document.getElementById("fp-otp-group")?.classList.add("hidden");
+      if (otpEl) otpEl.disabled = true;
+      setButtonState(btn, "loading", "Updating...");
+    }
+
     const { data: sessData } = await supabaseClient.auth.getSession();
     if (!sessData?.session) {
-      throw new Error(
-        "Recovery session expired or invalid. Please request a fresh reset link."
-      );
+      fpOtpVerifiedEmail = null;
+      document.getElementById("fp-otp-group")?.classList.remove("hidden");
+      if (otpEl) otpEl.disabled = false;
+      throw new Error("Recovery session expired. Please request a new code.");
     }
 
     const { error } = await supabaseClient.auth.updateUser({ password: newPw });
     if (error) throw error;
 
-    // Cleanly scrub recovery tokens from URL and end temporary recovery session
+    // Cleanly end temporary recovery session so normal login & device_id lock apply
     isPasswordRecoveryMode = false;
+    fpOtpVerifiedEmail = null;
+    fpResetTargetEmail = "";
     try {
       window.history.replaceState(
         {},
@@ -322,6 +507,7 @@ async function submitRecoveryNewPassword() {
       document
         .getElementById("forgot-password-modal-overlay")
         ?.classList.remove("show");
+      setForgotPasswordInputsDisabled(true);
       delete btn.dataset.originalHtml;
       setButtonState(btn, "idle", "Update Password");
       const pwInput = document.getElementById("password");
@@ -343,7 +529,10 @@ function openChangePasswordModal() {
   ["cp-current-password", "cp-new-password", "cp-confirm-password"].forEach(
     (id) => {
       const el = document.getElementById(id);
-      if (el) el.value = "";
+      if (el) {
+        el.disabled = false;
+        el.value = "";
+      }
     }
   );
   const btn = document.getElementById("cp-save-btn");
@@ -363,6 +552,15 @@ function closeChangePasswordModal() {
   document
     .getElementById("change-password-modal-overlay")
     ?.classList.remove("show");
+  ["cp-current-password", "cp-new-password", "cp-confirm-password"].forEach(
+    (id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.value = "";
+        el.disabled = true;
+      }
+    }
+  );
 }
 
 async function submitChangePassword() {
@@ -444,6 +642,14 @@ async function submitChangePassword() {
 
 (function initPasswordRecoveryListener() {
   const activateRecoveryUI = () => {
+    // Do not wipe the modal if the user is already completing an in-app 6-digit OTP reset
+    if (
+      document
+        .getElementById("forgot-password-modal-overlay")
+        ?.classList.contains("show")
+    ) {
+      return;
+    }
     isPasswordRecoveryMode = true;
     document.getElementById("dashboard-view")?.classList.add("hidden");
     document.getElementById("auth-view")?.classList.remove("hidden");

@@ -1096,6 +1096,11 @@ async function saResetDevice(userId, name) {
 
 function closeSuperadminUserModal() {
   document.getElementById("sa-user-modal-overlay")?.classList.remove("show");
+  const input = document.getElementById("sa-user-modal-input");
+  if (input) {
+    input.value = "";
+    input.type = "text";
+  }
 }
 
 function openSuperadminUserModal({
