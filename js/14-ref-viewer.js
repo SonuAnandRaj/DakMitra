@@ -3,9 +3,8 @@
 // (PDF.js + SheetJS + Images + Find & Highlight + Batch Chips)
 // =========================================================
 
-const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
+// REF_FILES_CACHE_NAME, REF_CACHE_URL_ORIGIN, and getRefCacheRequestUrl() are shared in 02-utils.js
 const REF_CACHE_MAX_FILES = 25;
-const REF_CACHE_URL_ORIGIN = "https://dakmitra-ref-cache.local/";
 const PDFJS_CDN_URL =
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
 const PDFJS_WORKER_URL =
@@ -55,10 +54,6 @@ const refViewerState = {
 };
 
 // --- 1. CACHE STORAGE API ENGINE (OFFLINE REFERENCE FILES) ---
-function getRefCacheRequestUrl(path) {
-  return REF_CACHE_URL_ORIGIN + encodeURIComponent(String(path || "").trim());
-}
-
 async function getCachedRefFile(path) {
   if (!path || !("caches" in window)) return null;
   try {

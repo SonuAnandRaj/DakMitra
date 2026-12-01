@@ -49,6 +49,11 @@ body.keyboard-open #view-superadmin #superadmin-display-area {
   background: rgba(79, 70, 229, 0.1);
   color: var(--primary);
 }
+.sa-announcement-banner.hidden,
+.sa-bell-btn.hidden,
+.sa-bell-badge.hidden {
+  display: none;
+}
 .sa-announcement-banner[data-type="warning"] {
   background: rgba(245, 158, 11, 0.15);
   color: #b45309;

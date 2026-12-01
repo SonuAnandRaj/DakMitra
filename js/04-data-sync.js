@@ -38,6 +38,82 @@ function getDeliveryOfficeByName(officeName) {
   return key ? deliveryOfficeByKeyMap.get(key) || null : null;
 }
 
+function hasValidValue(val) {
+  return (
+    val !== null &&
+    val !== undefined &&
+    String(val).trim() !== "" &&
+    String(val).trim().toLowerCase() !== "null" &&
+    String(val).trim().toLowerCase() !== "n/a"
+  );
+}
+
+function normalizeStaffList(rawList, extraNameKey, extraContactKey) {
+  let entries = [];
+
+  const mapItem = (p) => ({
+    name: p.name || p[extraNameKey] || "",
+    contact: p.contact || p.mobile || p.phone || p[extraContactKey] || "",
+  });
+
+  if (Array.isArray(rawList)) {
+    entries = rawList.map(mapItem);
+  } else if (typeof rawList === "string" && rawList.trim() !== "") {
+    try {
+      const parsed = JSON.parse(rawList);
+      if (Array.isArray(parsed)) {
+        entries = parsed.map(mapItem);
+      }
+    } catch (e) {
+      rawList.split(/[\n,;]+/).forEach((entry) => {
+        const parts = entry.split(/[-:]/);
+        if (parts.length >= 2) {
+          entries.push({
+            name: parts[0].trim(),
+            contact: parts.slice(1).join("-").trim(),
+          });
+        } else if (parts[0].trim()) {
+          entries.push({ name: parts[0].trim(), contact: "" });
+        }
+      });
+    }
+  }
+
+  return entries.filter(
+    (item) => hasValidValue(item.name) || hasValidValue(item.contact)
+  );
+}
+
+function parsePaList(record) {
+  const rawPaList =
+    record?.pa_list || record?.PA_List || record?.postal_assistants;
+  return normalizeStaffList(rawPaList, "pa_name", "pa_contact");
+}
+
+function parseMtsList(record) {
+  const rawMtsList =
+    record?.mts_list || record?.MTS_List || record?.multi_tasking_staff;
+  return normalizeStaffList(rawMtsList, "mts_name", "mts_contact");
+}
+
+function getOfficeStaffCount(officeName) {
+  const rec = getDeliveryOfficeByName(officeName);
+  if (!rec) return 0;
+
+  const officeType =
+    rec.office_type || (detectOfficeType(officeName) === "HO" ? "HO" : "SO");
+
+  let count = 0;
+  if (officeType === "HO") {
+    if (hasValidValue(rec.pm_name) || hasValidValue(rec.pm_contact)) count++;
+  } else {
+    if (hasValidValue(rec.spm_name) || hasValidValue(rec.spm_contact)) count++;
+  }
+  count += parsePaList(rec).length;
+  count += parseMtsList(rec).length;
+  return count;
+}
+
 function persistDeliveryOfficesCache() {
   try {
     localStorage.setItem(
@@ -1334,7 +1410,8 @@ function syncFavoritesWithCache() {
   if (changed) {
     localStorage.setItem(FAV_KEY, JSON.stringify(updatedFavs));
     if (
-      document.getElementById("view-favorites")?.classList.contains("active")
+      document.getElementById("view-favorites")?.classList.contains("active") &&
+      typeof renderFavorites === "function"
     ) {
       renderFavorites();
     }
@@ -1639,7 +1716,8 @@ function initRealtimeSync() {
           if (
             document
               .getElementById("view-approvals")
-              ?.classList.contains("active")
+              ?.classList.contains("active") &&
+            typeof switchApprovalTab === "function"
           ) {
             switchApprovalTab(currentApprovalTab, true);
           }
@@ -2000,7 +2078,8 @@ async function hydrateOnlineState(attempt = 1) {
     }
 
     if (
-      document.getElementById("view-approvals")?.classList.contains("active")
+      document.getElementById("view-approvals")?.classList.contains("active") &&
+      typeof switchApprovalTab === "function"
     ) {
       switchApprovalTab(currentApprovalTab, true);
     }

@@ -153,15 +153,16 @@ self.addEventListener("fetch", (event) => {
         }
         return networkResponse;
       })
-      .catch(() => null);
+      .catch(() => Response.error());
 
   // Local dev (localhost / 127.0.0.1): Network-First for local files, Cache fallback when offline
   if (IS_LOCAL_DEV && (isNavigation || isSameOrigin)) {
-    const responsePromise = fetchAndCache().then((networkResponse) => {
-      if (networkResponse) return networkResponse;
-      return caches
+    const responsePromise = fetchAndCache().then(async (networkResponse) => {
+      if (networkResponse && networkResponse.ok) return networkResponse;
+      const cached = await caches
         .open(CACHE_NAME)
         .then((cache) => cache.match(cacheKey, { ignoreSearch: true }));
+      return cached || networkResponse;
     });
     event.respondWith(responsePromise);
     event.waitUntil(responsePromise.then(() => pendingCacheWrite));

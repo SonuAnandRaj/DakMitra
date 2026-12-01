@@ -65,6 +65,8 @@ function renderSuperadminView() {
     return;
   }
   syncSuperadminControlsUI();
+  updateSuperadminPendingBadges();
+  updateSuperadminAlertsBadge(saState.openAlertsCount);
   switchSuperadminTab(saState.activeTab);
 }
 

@@ -818,6 +818,12 @@ function bootAppInstantly() {
           deferBootWork(() => {
             if (typeof updateSidebarLearnBadge === "function") {
               updateSidebarLearnBadge();
+            } else if (typeof ensureFeatureScript === "function") {
+              ensureFeatureScript("js/12-learn-quiz.js").then((ok) => {
+                if (ok && typeof updateSidebarLearnBadge === "function") {
+                  updateSidebarLearnBadge();
+                }
+              });
             }
             if (typeof warmSearchIndexInBackground === "function") {
               warmSearchIndexInBackground();

@@ -127,6 +127,9 @@ function initSupabaseClient() {
         },
       }
     );
+    if (typeof window._bindPasswordRecoveryAuthListener === "function") {
+      window._bindPasswordRecoveryAuthListener();
+    }
   }
   return supabaseClient;
 }

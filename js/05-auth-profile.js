@@ -686,11 +686,14 @@ async function submitChangePassword() {
     });
   };
 
-  window.addEventListener("DOMContentLoaded", attachAuthListener, {
-    once: true,
-  });
-  setTimeout(attachAuthListener, 250);
-  if (typeof ensureSupabaseReady === "function") {
+  window._bindPasswordRecoveryAuthListener = attachAuthListener;
+
+  if (supabaseClient) {
+    attachAuthListener();
+  } else if (
+    hasRecoveryUrlParams() &&
+    typeof ensureSupabaseReady === "function"
+  ) {
     ensureSupabaseReady()
       .then(attachAuthListener)
       .catch(() => {});
@@ -764,6 +767,9 @@ async function reportAuthAlert(
             app_version:
               typeof APP_VERSION !== "undefined" ? `v${APP_VERSION}` : "",
             viewport: `${window.innerWidth}x${window.innerHeight}`,
+            standalone:
+              window.matchMedia("(display-mode: standalone)").matches ||
+              window.navigator.standalone === true,
             ua_short: String(navigator.userAgent || "").slice(0, 160),
           };
 
@@ -1182,6 +1188,8 @@ function clearSessionCachesAndState() {
   }
   if (typeof clearReferenceFilesCache === "function") {
     clearReferenceFilesCache();
+  } else if ("caches" in window && typeof REF_FILES_CACHE_NAME === "string") {
+    caches.delete(REF_FILES_CACHE_NAME).catch(() => {});
   }
   if (typeof clearBatchRefFile === "function") {
     clearBatchRefFile("bulk");

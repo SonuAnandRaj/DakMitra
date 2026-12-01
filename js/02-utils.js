@@ -640,6 +640,20 @@ function getEffectivePriority(row) {
   return 1;
 }
 
+function getDirectoryItemFlags(item) {
+  const isObj = Boolean(item && typeof item === "object");
+  const officeType =
+    isObj && item.officeType !== undefined
+      ? item.officeType
+      : detectOfficeType(isObj ? item.Address : item);
+  const isOffice = Boolean(officeType);
+  const prio = isObj ? Number(item.priority) : 0;
+  const isPriority = prio >= 1;
+  const isUnverified = !isOffice && prio === -1;
+  const isRegular = !isOffice && !isPriority && !isUnverified;
+  return { officeType, isOffice, isPriority, isUnverified, isRegular };
+}
+
 function generateUploadBatchId(uploadType = "bulk_same_office") {
   const prefix =
     uploadType === "excel_bulk"
@@ -678,6 +692,12 @@ const BATCH_REF_EXT_TO_MIME = {
 };
 const BATCH_REF_ALLOWED_MIMES = new Set(Object.values(BATCH_REF_EXT_TO_MIME));
 const batchReferenceSignedUrlCache = new Map();
+const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
+const REF_CACHE_URL_ORIGIN = "https://dakmitra-ref-cache.local/";
+
+function getRefCacheRequestUrl(path) {
+  return REF_CACHE_URL_ORIGIN + encodeURIComponent(String(path || "").trim());
+}
 
 function clearBatchReferenceUrlCache() {
   batchReferenceSignedUrlCache.clear();
@@ -739,6 +759,132 @@ async function computeBlobSha256(blob) {
       .join("");
   } catch (_) {
     return null;
+  }
+}
+
+function isCanvasSolidWhite(ctx, w, h) {
+  try {
+    const sampleRows = [0.2, 0.35, 0.5, 0.65, 0.8];
+    for (const ratio of sampleRows) {
+      const y = Math.min(h - 1, Math.max(0, Math.floor(h * ratio)));
+      const data = ctx.getImageData(0, y, w, 1).data;
+      for (let i = 0; i < data.length; i += 16) {
+        if (data[i] < 252 || data[i + 1] < 252 || data[i + 2] < 252) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function loadDecodedImage(blob) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.decoding = "sync";
+
+    img.onload = async () => {
+      try {
+        if (typeof img.decode === "function") {
+          await img.decode().catch(() => {});
+        }
+        resolve({
+          source: img,
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          cleanup: () => URL.revokeObjectURL(objectUrl),
+        });
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not read selected image."));
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+async function compressFeedbackImage(file, maxEdge = 1280, quality = 0.82) {
+  // Read Android Photo Picker stream fully into RAM first
+  const buffer = await file.arrayBuffer();
+  const safeBlob = new Blob([buffer], { type: file.type || "image/jpeg" });
+
+  let decoded = null;
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(safeBlob);
+      decoded = {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => bitmap.close(),
+      };
+    } catch (_) {
+      decoded = null;
+    }
+  }
+
+  if (!decoded) {
+    decoded = await loadDecodedImage(safeBlob);
+  }
+
+  try {
+    const origW = decoded.width;
+    const origH = decoded.height;
+    let w = origW;
+    let h = origH;
+
+    if (w > maxEdge || h > maxEdge) {
+      const scale = maxEdge / Math.max(w, h);
+      w = Math.round(w * scale);
+      h = Math.round(h * scale);
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(decoded.source, 0, 0, w, h);
+
+    const allowedOriginalTypes = new Set([
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ]);
+    if (
+      isCanvasSolidWhite(ctx, w, h) &&
+      safeBlob.size <= 2 * 1024 * 1024 &&
+      allowedOriginalTypes.has(safeBlob.type)
+    ) {
+      return { blob: safeBlob, width: origW, height: origH };
+    }
+
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (b) => {
+          if (!b) return reject(new Error("Image compression failed."));
+          resolve(b);
+        },
+        "image/jpeg",
+        quality
+      );
+    });
+
+    return { blob, width: w, height: h };
+  } finally {
+    decoded.cleanup();
   }
 }
 

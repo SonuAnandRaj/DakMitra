@@ -62,19 +62,7 @@ function getDirectoryBatchSize() {
     : DIRECTORY_PAGE_SIZE;
 }
 
-function getDirectoryItemFlags(item) {
-  const officeType =
-    item && item.officeType !== undefined
-      ? item.officeType
-      : detectOfficeType(typeof item === "object" ? item.Address : item);
-  const isOffice = Boolean(officeType);
-  const prio = typeof item === "object" ? Number(item.priority) : 0;
-  const isPriority = prio >= 1;
-  const isUnverified = !isOffice && prio === -1;
-  const isRegular = !isOffice && !isPriority && !isUnverified;
-  return { officeType, isOffice, isPriority, isUnverified, isRegular };
-}
-
+// getDirectoryItemFlags() is shared in 02-utils.js
 function matchesCategoryFilterSet(item, filterSet) {
   if (!filterSet || filterSet.size === 0) return true;
   const { isOffice, isPriority, isUnverified, isRegular } =
@@ -1484,27 +1472,7 @@ let activeOfficeMode = "child"; // "parent" (office_staff) | "child" (post_offic
 let activeOfficeKey = null;
 let activeParentOfficeMeta = { office: "", pin: "" };
 
-function getOfficeStaffCount(officeName) {
-  const rec =
-    typeof getDeliveryOfficeByName === "function"
-      ? getDeliveryOfficeByName(officeName)
-      : null;
-  if (!rec) return 0;
-
-  const officeType =
-    rec.office_type || (detectOfficeType(officeName) === "HO" ? "HO" : "SO");
-
-  let count = 0;
-  if (officeType === "HO") {
-    if (hasValidValue(rec.pm_name) || hasValidValue(rec.pm_contact)) count++;
-  } else {
-    if (hasValidValue(rec.spm_name) || hasValidValue(rec.spm_contact)) count++;
-  }
-  count += parsePaList(rec).length;
-  count += parseMtsList(rec).length;
-  return count;
-}
-
+// getOfficeStaffCount(), hasValidValue(), normalizeStaffList(), parsePaList(), and parseMtsList() are shared in 04-data-sync.js
 function showParentOfficeDetailsModal(officeName, pinNumber = "") {
   closeAllDirectoryActionTrays();
   const cleanOffice = String(officeName || "").trim();
@@ -1580,64 +1548,6 @@ function showParentOfficeDetailsModal(officeName, pinNumber = "") {
 
   renderOfficeStaffViewMode();
   document.getElementById("office-details-modal-overlay").classList.add("show");
-}
-
-function hasValidValue(val) {
-  return (
-    val !== null &&
-    val !== undefined &&
-    String(val).trim() !== "" &&
-    String(val).trim().toLowerCase() !== "null" &&
-    String(val).trim().toLowerCase() !== "n/a"
-  );
-}
-
-function normalizeStaffList(rawList, extraNameKey, extraContactKey) {
-  let entries = [];
-
-  const mapItem = (p) => ({
-    name: p.name || p[extraNameKey] || "",
-    contact: p.contact || p.mobile || p.phone || p[extraContactKey] || "",
-  });
-
-  if (Array.isArray(rawList)) {
-    entries = rawList.map(mapItem);
-  } else if (typeof rawList === "string" && rawList.trim() !== "") {
-    try {
-      const parsed = JSON.parse(rawList);
-      if (Array.isArray(parsed)) {
-        entries = parsed.map(mapItem);
-      }
-    } catch (e) {
-      rawList.split(/[\n,;]+/).forEach((entry) => {
-        const parts = entry.split(/[-:]/);
-        if (parts.length >= 2) {
-          entries.push({
-            name: parts[0].trim(),
-            contact: parts.slice(1).join("-").trim(),
-          });
-        } else if (parts[0].trim()) {
-          entries.push({ name: parts[0].trim(), contact: "" });
-        }
-      });
-    }
-  }
-
-  return entries.filter(
-    (item) => hasValidValue(item.name) || hasValidValue(item.contact)
-  );
-}
-
-function parsePaList(record) {
-  const rawPaList =
-    record?.pa_list || record?.PA_List || record?.postal_assistants;
-  return normalizeStaffList(rawPaList, "pa_name", "pa_contact");
-}
-
-function parseMtsList(record) {
-  const rawMtsList =
-    record?.mts_list || record?.MTS_List || record?.multi_tasking_staff;
-  return normalizeStaffList(rawMtsList, "mts_name", "mts_contact");
 }
 
 function buildStaffCardHTML(roleLabel, personName, contactNumber) {
