@@ -544,9 +544,8 @@ function stripPostalSuffixes(text) {
 }
 
 function isUnverifiedRecord(row) {
-  if (!row) return false;
-  if (detectOfficeType(row.Address)) return false;
-  return Number(row.priority) === -1;
+  if (!row || Number(row.priority) !== -1) return false;
+  return !detectOfficeType(row.Address);
 }
 
 const VERIFIED_SEAL_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23 12l-2.44-2.79.34-3.69-3.61-.82-1.89-3.2L12 2.96 8.6 1.5 6.71 4.69 3.1 5.5l.34 3.7L1 12l2.44 2.79-.34 3.7 3.61.82L8.6 22.5l3.4-1.47 3.4 1.46 1.89-3.19 3.61-.82-.34-3.69L23 12z"/><polyline fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="8.5 12.5 10.8 14.8 15.8 9.6"/></svg>`;
@@ -555,7 +554,7 @@ function buildVerifiedSealMarkup(variantCls, label, compact = false) {
   const cls = ["verified-seal", variantCls, compact ? "is-compact" : ""]
     .filter(Boolean)
     .join(" ");
-  return `<span class="${cls}" title="${label}" aria-label="${label}">${VERIFIED_SEAL_SVG}</span>`;
+  return `<span class="${cls}" role="img" title="${label}" aria-label="${label}">${VERIFIED_SEAL_SVG}</span>`;
 }
 
 const VERIFIED_BADGE_VARIANTS = {
@@ -858,6 +857,13 @@ async function openBatchReferenceFile(
   ctx = null
 ) {
   if (!path) return;
+
+  if (
+    typeof openRefViewerModal !== "function" &&
+    typeof ensureFeatureScript === "function"
+  ) {
+    await ensureFeatureScript("js/14-ref-viewer.js");
+  }
 
   if (typeof openRefViewerModal === "function") {
     return openRefViewerModal({

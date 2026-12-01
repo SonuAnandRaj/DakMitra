@@ -1651,13 +1651,16 @@ async function updateAvatarInDatabase(avatarUrlOrBlob) {
 
   try {
     if (avatarUrlOrBlob instanceof Blob) {
-      uploadedFileName = `avatar_${Date.now()}.jpg`;
+      const isWebp = avatarUrlOrBlob.type === "image/webp";
+      const ext = isWebp ? "webp" : "jpg";
+      const contentType = isWebp ? "image/webp" : "image/jpeg";
+      uploadedFileName = `avatar_${Date.now()}.${ext}`;
       uploadedPath = `${userId}/${uploadedFileName}`;
 
       const { error: uploadErr } = await supabaseClient.storage
         .from(AVATAR_BUCKET)
         .upload(uploadedPath, avatarUrlOrBlob, {
-          contentType: "image/jpeg",
+          contentType,
           cacheControl: "31536000",
           upsert: false,
         });
@@ -1939,13 +1942,18 @@ async function applyCropAndUpload() {
   btn.disabled = true;
 
   try {
-    const blob = await new Promise((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("Image encoding failed."))),
-        "image/jpeg",
-        0.85
-      );
+    let blob = await new Promise((resolve) => {
+      canvas.toBlob((b) => resolve(b), "image/webp", 0.82);
     });
+    if (!blob || blob.type !== "image/webp") {
+      blob = await new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Image encoding failed."))),
+          "image/jpeg",
+          0.85
+        );
+      });
+    }
 
     const ok = await updateAvatarInDatabase(blob);
     if (ok) closeCropModal();

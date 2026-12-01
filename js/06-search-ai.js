@@ -910,6 +910,24 @@ function runFastTextSearch(
   }
 
   // Stage 2: Lazy Fuse.js typo fallback ONLY when Stage 1 found fewer than 12 matches
+  if (rankedMap.size < 12 && cleanQuery.length >= 3 && !window.Fuse) {
+    if (typeof ensureFuseReady === "function") {
+      ensureFuseReady().then(() => {
+        if (!window.Fuse) return;
+        if (
+          document
+            .getElementById("view-directory")
+            ?.classList.contains("active")
+        ) {
+          if (typeof applyDirectoryFilters === "function") {
+            applyDirectoryFilters({ preserveScroll: true });
+          }
+        } else if (typeof refreshSearchInPlace === "function") {
+          refreshSearchInPlace(true);
+        }
+      });
+    }
+  }
   if (rankedMap.size < 12 && cleanQuery.length >= 3 && window.Fuse) {
     const localFuse = !isFilteredDataset
       ? getCachedFuseInstance(filterVal, false)
@@ -1956,6 +1974,7 @@ function scheduleSearchHistoryCommit(delayMs = 1200) {
     document.getElementById("advanced-filters-panel").classList.add("hidden");
     document.getElementById("search-history-panel").classList.add("hidden");
     closeAllDropdowns();
+    if (typeof ensureFuseReady === "function") ensureFuseReady();
   });
 
   let searchTimeout;

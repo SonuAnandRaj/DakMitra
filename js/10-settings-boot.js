@@ -115,6 +115,8 @@ function clearAppCache() {
       }
       if (typeof clearReferenceFilesCache === "function") {
         clearReferenceFilesCache();
+      } else if ("caches" in window) {
+        caches.delete("dakmitra-batch-refs-v1").catch(() => {});
       }
 
       loadSearchHistory();
@@ -777,8 +779,6 @@ function bootAppInstantly() {
 
     renderUserProfileUI(profileData, userEmail);
 
-    switchDashboardView("search");
-
     if (typeof loadOfficeStaffFromCache === "function") {
       loadOfficeStaffFromCache();
     }
@@ -792,9 +792,13 @@ function bootAppInstantly() {
         }
         document.getElementById("stat-addresses").textContent =
           cachedPostOffices.length;
-        document.getElementById("stat-offices").textContent = new Set(
-          cachedPostOffices.map((o) => o.Office)
-        ).size;
+        const officeSet = new Set();
+        for (let i = 0; i < cachedPostOffices.length; i++) {
+          if (cachedPostOffices[i].Office) {
+            officeSet.add(cachedPostOffices[i].Office);
+          }
+        }
+        document.getElementById("stat-offices").textContent = officeSet.size;
 
         currentFilteredData =
           typeof getDefaultSortedResults === "function"
@@ -802,17 +806,20 @@ function bootAppInstantly() {
             : cachedPostOffices.map((item) => ({ item, matches: [] }));
         renderResults(false, false, true);
 
-        const deferBootWork =
-          window.requestIdleCallback || ((cb) => setTimeout(cb, 80));
-        deferBootWork(() => {
-          if (typeof buildPinSuffixIndex === "function") buildPinSuffixIndex();
-          if (typeof warmSearchIndexInBackground === "function") {
-            warmSearchIndexInBackground();
-          }
-          if (typeof updateSidebarLearnBadge === "function") {
-            updateSidebarLearnBadge();
-          }
-        });
+        setTimeout(() => {
+          const deferBootWork =
+            window.requestIdleCallback || ((cb) => setTimeout(cb, 50));
+          deferBootWork(() => {
+            if (typeof buildPinSuffixIndex === "function")
+              buildPinSuffixIndex();
+            if (typeof updateSidebarLearnBadge === "function") {
+              updateSidebarLearnBadge();
+            }
+            if (typeof warmSearchIndexInBackground === "function") {
+              warmSearchIndexInBackground();
+            }
+          });
+        }, 400);
       } catch (e) {}
     }
   } else {
@@ -956,15 +963,20 @@ async function checkUserSession() {
         if (prof) renderUserProfileUI(merged, userEmail);
 
         if (isCurrentUserSuperadmin) {
-          if (typeof refreshSuperadminPendingBadge === "function") {
-            refreshSuperadminPendingBadge();
-          }
-          if (typeof refreshSuperadminAlertsBadge === "function") {
-            refreshSuperadminAlertsBadge();
-          }
-          if (typeof initSuperadminAlertsRealtime === "function") {
-            initSuperadminAlertsRealtime();
-          }
+          setTimeout(() => {
+            ensureFeatureScript("js/13-superadmin.js").then((ok) => {
+              if (!ok || !isCurrentUserSuperadmin) return;
+              if (typeof refreshSuperadminPendingBadge === "function") {
+                refreshSuperadminPendingBadge();
+              }
+              if (typeof refreshSuperadminAlertsBadge === "function") {
+                refreshSuperadminAlertsBadge();
+              }
+              if (typeof initSuperadminAlertsRealtime === "function") {
+                initSuperadminAlertsRealtime();
+              }
+            });
+          }, 1500);
         }
       });
 

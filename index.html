@@ -5,9 +5,13 @@
     <!-- Edge-to-edge viewport so content blends seamlessly behind the notch -->
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <title>DakMitra</title>
+    <meta
+      name="description"
+      content="DakMitra — Offline-first Postal Directory, address lookup, verification, and sorting quiz PWA for India Post staff."
+    />
 
     <!-- PWA Requirements -->
     <link rel="manifest" href="manifest.json" />
@@ -44,32 +48,44 @@
       })();
     </script>
 
-    <!-- Non-blocking Google Fonts (prevents text jump on splash screen) -->
+    <!-- Preconnect to external origins used on boot -->
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link
+      rel="preconnect"
+      href="https://mbaxhhpktidwkxvnvcgx.supabase.co"
+      crossorigin
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
       media="print"
-      onload="this.media = 'all'"
+      onload="this.onload = null; this.media = 'all'"
     />
 
-    <!-- DEFERRED SDKs: App UI renders immediately in 0ms while these load in background -->
+    <!-- DEFERRED SDK: App UI renders immediately in 0ms while Supabase loads in background -->
     <script
       defer
       src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
     ></script>
-    <script
-      defer
-      src="https://cdn.jsdelivr.net/npm/fuse.js/dist/fuse.js"
-    ></script>
 
-    <!-- Modular Stylesheets -->
+    <!-- Modular Stylesheets (04 & 05 load non-blocking while preserving exact 01->05 cascade) -->
     <link rel="stylesheet" href="css/01-base-layout.css" />
     <link rel="stylesheet" href="css/02-components.css" />
     <link rel="stylesheet" href="css/03-views.css" />
-    <link rel="stylesheet" href="css/04-learn.css" />
-    <link rel="stylesheet" href="css/05-superadmin.css" />
+    <link
+      rel="stylesheet"
+      href="css/04-learn.css"
+      media="print"
+      onload="this.onload = null; this.media = 'all'"
+    />
+    <link
+      rel="stylesheet"
+      href="css/05-superadmin.css"
+      media="print"
+      onload="this.onload = null; this.media = 'all'"
+    />
   </head>
   <body>
     <!-- Seamless top notch backdrop -->
@@ -5052,7 +5068,6 @@
                 >
                   <img
                     id="fb-screenshot-preview-img"
-                    src=""
                     alt="Screenshot preview"
                     onclick="previewPendingFeedbackScreenshot()"
                     title="Tap to view full screenshot"
@@ -9003,7 +9018,7 @@
         </div>
 
         <div class="crop-stage" id="crop-stage">
-          <img id="crop-source-img" src="" alt="Crop preview" />
+          <img id="crop-source-img" alt="Crop preview" />
           <div class="crop-cutout" id="crop-cutout"></div>
         </div>
 
@@ -9029,7 +9044,6 @@
                 <img
                   id="crop-preview-square-img"
                   class="crop-preview-img"
-                  src=""
                   alt="Square profile preview"
                 />
               </div>
@@ -9052,7 +9066,6 @@
                 <img
                   id="crop-preview-round-img"
                   class="crop-preview-img"
-                  src=""
                   alt="Round profile preview"
                 />
               </div>
@@ -9827,9 +9840,6 @@
     <script defer src="js/08-records-upload.js"></script>
     <script defer src="js/09-approvals-favs.js"></script>
     <script defer src="js/11-feedback.js"></script>
-    <script defer src="js/12-learn-quiz.js"></script>
-    <script defer src="js/13-superadmin.js"></script>
-    <script defer src="js/14-ref-viewer.js"></script>
     <script defer src="js/10-settings-boot.js"></script>
   </body>
 </html>

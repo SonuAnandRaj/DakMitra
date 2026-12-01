@@ -155,6 +155,52 @@ function loadScriptDynamically(src) {
   });
 }
 
+const _featureScriptPromises = new Map();
+
+function ensureFeatureScript(src) {
+  const existing = document.querySelector(`script[src="${src}"]`);
+  if (existing && existing.dataset.loaded === "1") {
+    return Promise.resolve(true);
+  }
+  if (_featureScriptPromises.has(src)) {
+    return _featureScriptPromises.get(src);
+  }
+  const promise = loadScriptDynamically(src)
+    .then(() => true)
+    .catch((err) => {
+      _featureScriptPromises.delete(src);
+      console.error("Failed to lazy-load module:", src, err);
+      if (typeof showToast === "function") {
+        showToast(
+          "⚠️ Could not load module. Check connection and retry.",
+          "warning"
+        );
+      }
+      return false;
+    });
+  _featureScriptPromises.set(src, promise);
+  return promise;
+}
+
+const FUSE_CDN_URL =
+  "https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js";
+
+function ensureFuseReady() {
+  if (window.Fuse) return Promise.resolve(window.Fuse);
+  if (!_fuseSdkPromise) {
+    _fuseSdkPromise = loadScriptDynamically(FUSE_CDN_URL)
+      .then(() => {
+        if (typeof clearFuseCache === "function") clearFuseCache();
+        return window.Fuse;
+      })
+      .catch(() => {
+        _fuseSdkPromise = null;
+        return null;
+      });
+  }
+  return _fuseSdkPromise;
+}
+
 async function ensureSupabaseReady() {
   if (!window.supabase) {
     if (!_supabaseSdkPromise) {
@@ -166,19 +212,6 @@ async function ensureSupabaseReady() {
       });
     }
     await _supabaseSdkPromise;
-  }
-
-  // Load Fuse.js in background so a CDN hiccup never blocks Supabase DB writes
-  if (!window.Fuse && !_fuseSdkPromise) {
-    _fuseSdkPromise = loadScriptDynamically(
-      "https://cdn.jsdelivr.net/npm/fuse.js/dist/fuse.js"
-    )
-      .then(() => {
-        if (typeof clearFuseCache === "function") clearFuseCache();
-      })
-      .catch(() => {
-        _fuseSdkPromise = null;
-      });
   }
 
   return initSupabaseClient();

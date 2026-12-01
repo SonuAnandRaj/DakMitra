@@ -1,4 +1,4 @@
-const CACHE_NAME = "po-directory-v73";
+const CACHE_NAME = "po-directory-v74";
 const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
 const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v1";
 
@@ -8,7 +8,6 @@ const IS_LOCAL_DEV =
   self.location.hostname === "[::1]";
 
 const LOCAL_ASSETS = [
-  "./",
   "./index.html",
   "./manifest.json",
   "./icon-192.png",
@@ -38,25 +37,29 @@ const LOCAL_ASSETS = [
 
 const CDN_ASSETS = [
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
-  "https://cdn.jsdelivr.net/npm/fuse.js/dist/fuse.js",
+  "https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js",
 ];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      // Bypass browser HTTP cache on install so GitHub Pages always delivers the latest CSS/JS
-      await cache.addAll(
-        LOCAL_ASSETS.map((url) => new Request(url, { cache: "no-cache" }))
-      );
-      await Promise.allSettled(
-        CDN_ASSETS.map((url) =>
-          fetch(url).then((res) => {
-            if (res && res.status === 200) return cache.put(url, res);
+    Promise.all([
+      caches.open(CACHE_NAME).then((cache) =>
+        // Bypass browser HTTP cache on install so GitHub Pages always delivers the latest CSS/JS
+        cache.addAll(
+          LOCAL_ASSETS.map((url) => new Request(url, { cache: "no-cache" }))
+        )
+      ),
+      caches.open(VENDOR_CDN_CACHE_NAME).then((vendorCache) =>
+        Promise.allSettled(
+          CDN_ASSETS.map(async (url) => {
+            if (await vendorCache.match(url)) return;
+            const res = await fetch(url);
+            if (res && res.status === 200) return vendorCache.put(url, res);
           })
         )
-      );
-    })
+      ),
+    ])
   );
 });
 
@@ -101,12 +104,16 @@ self.addEventListener("fetch", (event) => {
   const isSameOrigin = reqUrl.origin === self.location.origin;
   const isNavigation =
     event.request.mode === "navigate" ||
-    reqUrl.pathname.endsWith("/index.html") ||
-    reqUrl.pathname === "/index.html";
+    (isSameOrigin &&
+      (reqUrl.pathname.endsWith("/") ||
+        reqUrl.pathname.endsWith("/index.html")));
   const isPersistentVendorCdn =
-    reqUrl.hostname === "cdn.jsdelivr.net" &&
-    (reqUrl.pathname.includes("/pdfjs-dist@") ||
-      reqUrl.pathname.includes("/xlsx/"));
+    (reqUrl.hostname === "cdn.jsdelivr.net" &&
+      (reqUrl.pathname.includes("/@supabase/supabase-js") ||
+        reqUrl.pathname.includes("/fuse.js") ||
+        reqUrl.pathname.includes("/pdfjs-dist@") ||
+        reqUrl.pathname.includes("/xlsx/"))) ||
+    reqUrl.hostname === "fonts.gstatic.com";
   const targetCacheName = isPersistentVendorCdn
     ? VENDOR_CDN_CACHE_NAME
     : CACHE_NAME;

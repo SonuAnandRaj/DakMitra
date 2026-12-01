@@ -514,15 +514,40 @@ function switchDashboardView(viewId) {
     feedbackHeroController.setCollapsed(false, true);
     if (typeof renderFeedbackView === "function") renderFeedbackView();
   } else if (viewId === "learn") {
-    if (typeof renderLearnView === "function") renderLearnView();
+    ensureFeatureScript("js/12-learn-quiz.js").then((ok) => {
+      if (
+        ok &&
+        document.getElementById("view-learn")?.classList.contains("active") &&
+        typeof renderLearnView === "function"
+      ) {
+        renderLearnView();
+      }
+    });
   } else if (viewId === "superadmin") {
     superadminHeroController.setCollapsed(false, true);
-    if (typeof renderSuperadminView === "function") renderSuperadminView();
+    ensureFeatureScript("js/13-superadmin.js").then((ok) => {
+      if (
+        ok &&
+        document
+          .getElementById("view-superadmin")
+          ?.classList.contains("active") &&
+        typeof renderSuperadminView === "function"
+      ) {
+        renderSuperadminView();
+      }
+    });
   } else if (viewId === "settings") {
     settingsHeroController.setCollapsed(false, true);
     if (typeof updateSettingsStatusUI === "function") updateSettingsStatusUI();
+    ensureFeatureScript("js/14-ref-viewer.js").then((ok) => {
+      if (ok && typeof updateReferenceFilesCacheUI === "function") {
+        updateReferenceFilesCacheUI();
+      }
+    });
   } else if (viewId === "upload") {
     uploadHeroController.setCollapsed(false, true);
+    if (typeof ensureManualEntriesInitialized === "function")
+      ensureManualEntriesInitialized();
     if (typeof syncUploadAdminUI === "function") syncUploadAdminUI();
     if (typeof updateManualSubmitCount === "function")
       updateManualSubmitCount();
@@ -535,6 +560,27 @@ function switchDashboardView(viewId) {
 
   closeSidebar();
 }
+
+function practiceOfficeFromDirectoryProxy(officeName) {
+  ensureFeatureScript("js/12-learn-quiz.js").then((ok) => {
+    if (
+      ok &&
+      window.practiceOfficeFromDirectory !== practiceOfficeFromDirectoryProxy
+    ) {
+      window.practiceOfficeFromDirectory(officeName);
+    }
+  });
+}
+window.practiceOfficeFromDirectory = practiceOfficeFromDirectoryProxy;
+
+function openSuperadminAlertsProxy() {
+  ensureFeatureScript("js/13-superadmin.js").then((ok) => {
+    if (ok && window.openSuperadminAlerts !== openSuperadminAlertsProxy) {
+      window.openSuperadminAlerts();
+    }
+  });
+}
+window.openSuperadminAlerts = openSuperadminAlertsProxy;
 
 // --- PWA ANDROID / BROWSER BACK BUTTON HANDLER ---
 (function initPwaBackNavigation() {
@@ -2279,8 +2325,14 @@ function filterHelpGuide(resetScroll = false) {
   }
 
   function syncInputClearButton(input) {
-    const meta = clearMetaMap.get(input);
-    if (!meta) return;
+    if (!input || input.tagName !== "INPUT") return;
+    let meta = clearMetaMap.get(input);
+    if (!meta) {
+      if (input.value.length === 0 || isExcludedInput(input)) return;
+      enhanceInput(input);
+      meta = clearMetaMap.get(input);
+      if (!meta) return;
+    }
 
     const blocked = isExcludedInput(input) || input.disabled || input.readOnly;
     const hasValue = input.value.length > 0;
@@ -2384,8 +2436,7 @@ function filterHelpGuide(resetScroll = false) {
     container.querySelectorAll("input").forEach(syncInputClearButton);
   }
 
-  // Initial scan for all static inputs
-  scanTree(document.body);
+  // Lazy enhancement: inputs are enhanced on first focus or non-empty value
 
   // Delegated listeners for typing, focus, blur & programmatic changes
   document.addEventListener("input", (e) => syncInputClearButton(e.target));

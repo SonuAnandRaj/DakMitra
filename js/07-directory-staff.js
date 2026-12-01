@@ -4766,6 +4766,18 @@ function openCrossOfficeDuplicatesModal(preselectOffice = "") {
   buildCrossOfficeDuplicateGroups();
   renderCrossOfficeDuplicatesModal(true, true);
 
+  if (
+    typeof findOfficeCoord !== "function" &&
+    typeof ensureFeatureScript === "function"
+  ) {
+    ensureFeatureScript("js/12-learn-quiz.js").then((ok) => {
+      if (ok) {
+        buildCrossOfficeDuplicateGroups();
+        refreshDuplicatesModalIfOpen();
+      }
+    });
+  }
+
   const overlay = document.getElementById("duplicates-modal-overlay");
   overlay?.classList.add("show");
   if (navigator.vibrate) navigator.vibrate(18);

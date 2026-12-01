@@ -1443,6 +1443,11 @@ body.keyboard-open .toast {
   animation: splashIndeterminate 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+.splash-screen.hidden-splash .splash-logo-badge,
+.splash-screen.hidden-splash .splash-progress-bar {
+  animation: none;
+}
+
 @keyframes splashLogoIn {
   0% {
     opacity: 0;

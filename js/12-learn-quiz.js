@@ -311,7 +311,13 @@ function updateSidebarLearnBadge() {
     return;
   }
 
-  const m = computeLearnSummaryMetrics();
+  const prog = getLearnProgress();
+  if (!prog?.cards || Object.keys(prog.cards).length === 0) {
+    badge.classList.add("hidden");
+    return;
+  }
+
+  const m = computeLearnSummaryMetrics(prog);
   if (m.studiedCount > 0) {
     badge.textContent = `${m.masteryPct}%`;
     badge.title = `${m.masteredCount} of ${m.totalAddresses} addresses mastered`;

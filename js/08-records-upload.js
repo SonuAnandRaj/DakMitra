@@ -1409,13 +1409,13 @@ function updateManualSubmitCount() {
   btn.innerHTML = `${UPLOAD_ICON_UP_SVG}<span>${escapeHTML(label)}</span>`;
 }
 
-(function initManualEntries() {
+function ensureManualEntriesInitialized() {
   const container = document.getElementById("manual-entries-container");
-  if (container) {
+  if (container && !container.querySelector(".manual-entry-row")) {
     container.innerHTML = getManualEntryRowHTML(1);
     updateManualSubmitCount();
   }
-})();
+}
 
 function addInputRow() {
   const container = document.getElementById("manual-entries-container");

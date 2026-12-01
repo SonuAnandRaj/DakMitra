@@ -38,6 +38,18 @@ jobs:
           sed -i -E "s|^const CACHE_NAME = [\"'][^\"']+[\"'];|const CACHE_NAME = \"po-directory-b${BUILD_NUM}-${SHORT_SHA}\";|" sw.js
           sed -i -E "s|^const APP_BUILD_CODE = [\"'][^\"']+[\"'];|const APP_BUILD_CODE = \"${BUILD_NUM}\";|" js/01-config.js
           echo "Stamped CACHE_NAME=po-directory-b${BUILD_NUM}-${SHORT_SHA}, APP_BUILD_CODE=${BUILD_NUM}"
+      - name: Minify CSS & JS for production deploy
+        run: |
+          npm --prefix /tmp/dm-min install --no-save esbuild
+          ESBUILD="/tmp/dm-min/node_modules/.bin/esbuild"
+          for f in css/*.css; do
+            "$ESBUILD" "$f" --minify --allow-overwrite --outfile="$f"
+          done
+          for f in js/*.js sw.js; do
+            "$ESBUILD" "$f" --minify --allow-overwrite --outfile="$f"
+            node --check "$f"
+          done
+          echo "Minified CSS, JS & Service Worker cleanly"
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:

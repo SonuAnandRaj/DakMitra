@@ -876,9 +876,21 @@ function clearFuseCache() {
 function getDefaultSortedResults(sortByRecent = false) {
   if (sortByRecent) {
     if (!cachedDefaultRecentResults) {
-      cachedDefaultRecentResults = (cachedPostOffices || [])
-        .map((item) => ({ item, matches: [] }))
-        .sort((a, b) => compareByRecentActivity(a.item, b.item));
+      const rows = cachedPostOffices || [];
+      const keyed = new Array(rows.length);
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        keyed[i] = {
+          item: r,
+          ts: getRowRecentTs(r),
+          id: Number(r?.id) || 0,
+        };
+      }
+      keyed.sort((a, b) => b.ts - a.ts || b.id - a.id);
+      cachedDefaultRecentResults = keyed.map((k) => ({
+        item: k.item,
+        matches: [],
+      }));
     }
     return cachedDefaultRecentResults;
   }
@@ -1000,21 +1012,32 @@ function warmSearchIndexInBackground() {
   if (!rows || rows.length === 0) return;
 
   let i = 0;
-  const CHUNK_SIZE = 350;
+  const CHUNK_SIZE = 45;
   const schedule = window.requestIdleCallback
-    ? (fn) => window.requestIdleCallback(fn, { timeout: 120 })
-    : (fn) => setTimeout(fn, 16);
+    ? (fn) => window.requestIdleCallback(fn, { timeout: 1000 })
+    : (fn) => setTimeout(() => fn({ timeRemaining: () => 12 }), 32);
 
-  function step() {
+  function step(deadline) {
     if (seq !== _searchIndexWarmSeq || rows !== cachedPostOffices) return;
-    const end = Math.min(i + CHUNK_SIZE, rows.length);
-    for (; i < end; i++) {
-      const row = rows[i];
+    const startMs = performance.now();
+    let count = 0;
+    while (i < rows.length) {
+      const row = rows[i++];
       if (row && row.id !== undefined && row.id !== null) {
         const key = String(row.id);
         if (!searchIndexMap.has(key)) {
           searchIndexMap.set(key, createSearchMeta(row));
         }
+      }
+      count++;
+      if (
+        count >= CHUNK_SIZE ||
+        (deadline &&
+          typeof deadline.timeRemaining === "function" &&
+          deadline.timeRemaining() <= 6) ||
+        performance.now() - startMs >= 16
+      ) {
+        break;
       }
     }
     if (i < rows.length) schedule(step);
