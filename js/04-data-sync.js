@@ -14,8 +14,6 @@ function normalizeOfficeKey(name) {
 function rebuildDeliveryOfficesMaps() {
   deliveryOfficeByIdMap.clear();
   deliveryOfficeByKeyMap.clear();
-  cachedOfficeStaff = cachedDeliveryOffices;
-  officeStaffByKeyMap = deliveryOfficeByKeyMap;
 
   if (!Array.isArray(cachedDeliveryOffices)) return;
   for (let i = 0; i < cachedDeliveryOffices.length; i++) {
@@ -283,6 +281,15 @@ async function fetchServerSyncMeta() {
   }
 }
 
+async function hasActiveSupabaseSession() {
+  try {
+    const { data } = await supabaseClient.auth.getSession();
+    return Boolean(data?.session);
+  } catch (_) {
+    return false;
+  }
+}
+
 async function fetchDeliveryOfficesBackground(triggerRefresh = true) {
   if (!navigator.onLine || !supabaseClient) return false;
   try {
@@ -293,6 +300,17 @@ async function fetchDeliveryOfficesBackground(triggerRefresh = true) {
 
     if (error) throw error;
     const rows = Array.isArray(data) ? data : [];
+    if (
+      rows.length === 0 &&
+      cachedDeliveryOffices.length > 0 &&
+      !(await hasActiveSupabaseSession())
+    ) {
+      console.warn(
+        "Skipping empty delivery offices overwrite: no active session."
+      );
+      return false;
+    }
+
     const newJson = JSON.stringify(rows);
     const oldJson = localStorage.getItem(DELIVERY_OFFICES_CACHE_KEY);
 
@@ -322,6 +340,15 @@ async function fetchBranchOfficeStaffBackground() {
 
     if (error) throw error;
     const rows = Array.isArray(data) ? data : [];
+    if (
+      rows.length === 0 &&
+      cachedBranchOfficeStaff.length > 0 &&
+      !(await hasActiveSupabaseSession())
+    ) {
+      console.warn("Skipping empty branch staff overwrite: no active session.");
+      return false;
+    }
+
     const newJson = JSON.stringify(rows);
     const oldJson = localStorage.getItem(BRANCH_OFFICE_STAFF_CACHE_KEY);
 
@@ -347,6 +374,17 @@ async function fetchDuplicateResolutionsBackground() {
 
     if (error) throw error;
     const rows = Array.isArray(data) ? data : [];
+    if (
+      rows.length === 0 &&
+      cachedDuplicateResolutions.length > 0 &&
+      !(await hasActiveSupabaseSession())
+    ) {
+      console.warn(
+        "Skipping empty duplicate resolutions overwrite: no active session."
+      );
+      return false;
+    }
+
     const newJson = JSON.stringify(rows);
     const oldJson = localStorage.getItem(DUPLICATE_RESOLUTIONS_CACHE_KEY);
 

@@ -142,8 +142,10 @@ function removeSingleFilter(type) {
     document.getElementById("clear-office-btn")?.classList.add("hidden");
   } else if (type === "pin") {
     const el = document.getElementById("filter-pin");
-    if (el) el.value = "";
-    document.getElementById("clear-pin-btn")?.classList.add("hidden");
+    if (el) {
+      el.value = "";
+      window.syncInputClearButton?.(el);
+    }
   } else if (type === "smart-office") {
     const searchEl = document.getElementById("search-input");
     if (searchEl && window.activeCleanSearchQuery !== undefined) {
@@ -165,10 +167,12 @@ function clearAllSearchFilters() {
   const offEl = document.getElementById("filter-office");
   const pinEl = document.getElementById("filter-pin");
   if (offEl) offEl.value = "";
-  if (pinEl) pinEl.value = "";
+  if (pinEl) {
+    pinEl.value = "";
+    window.syncInputClearButton?.(pinEl);
+  }
 
   document.getElementById("clear-office-btn")?.classList.add("hidden");
-  document.getElementById("clear-pin-btn")?.classList.add("hidden");
 
   if (window.activeSmartOfficeFilter) {
     const searchEl = document.getElementById("search-input");
@@ -1542,23 +1546,15 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
       const staffLabel =
         staffCount > 0 ? `👥 Staff (${staffCount})` : "👥 Staff";
 
-      let titleHtml = escapeHTML(item.office);
-      if (activeQuery && !/^\d+$/.test(activeQuery)) {
-        const ranges = computeSmartHighlightRanges(item.office, activeQuery);
-        if (ranges.length > 0) {
-          let out = "";
-          let last = 0;
-          for (const [s, e] of ranges) {
-            out += escapeHTML(item.office.substring(last, s));
-            out += `<span class="highlight-text">${escapeHTML(
-              item.office.substring(s, e + 1)
-            )}</span>`;
-            last = e + 1;
-          }
-          out += escapeHTML(item.office.substring(last));
-          titleHtml = out;
-        }
-      }
+      const titleHtml =
+        activeQuery && !/^\d+$/.test(activeQuery)
+          ? highlightText(
+              item.office,
+              [{ key: "Office" }],
+              "Office",
+              activeQuery
+            )
+          : escapeHTML(item.office);
 
       return `
         <div class="search-office-card${silent ? " no-anim" : ""}">

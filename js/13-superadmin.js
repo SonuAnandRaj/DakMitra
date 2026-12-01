@@ -568,30 +568,35 @@ async function saRunBulkAction(action) {
       msg: `Reset device lock for ${ids.length} selected user(s)? Test accounts with NO_LOCK will remain unlocked.`,
       btn: "Reset Devices",
       done: "device lock(s) reset",
+      tone: "priority",
     },
     APPROVE: {
       title: "Approve Selected Users?",
       msg: `Approve ${ids.length} selected user(s)? Already approved users will be skipped.`,
       btn: "Approve All",
       done: "user(s) approved",
+      tone: "verify",
     },
     HIDE_DIRECTORY: {
       title: "Hide in Employees Tab?",
       msg: `Hide ${ids.length} selected user(s) from the Employees directory?`,
       btn: "Hide Selected",
       done: "user(s) hidden from Employees",
+      tone: "primary",
     },
     SHOW_DIRECTORY: {
       title: "Show in Employees Tab?",
       msg: `Make ${ids.length} selected user(s) visible in the Employees directory?`,
       btn: "Show Selected",
       done: "user(s) shown in Employees",
+      tone: "primary",
     },
     SUSPEND: {
       title: "Suspend Selected Users?",
       msg: `Suspend ${ids.length} selected user(s)? They will be blocked from using DakMitra.`,
       btn: "Suspend All",
       done: "user(s) suspended",
+      tone: "danger",
     },
   };
 
@@ -656,9 +661,15 @@ async function saRunBulkAction(action) {
     return;
   }
 
-  showCustomConfirm(meta.title, meta.msg, meta.btn, () => {
-    executeBulk(null);
-  });
+  showCustomConfirm(
+    meta.title,
+    meta.msg,
+    meta.btn,
+    () => {
+      executeBulk(null);
+    },
+    { tone: meta.tone }
+  );
 }
 
 function renderSuperadminUsersList() {
@@ -1031,12 +1042,13 @@ async function invokeSuperadminAuthOp(payload) {
 
 async function saApproveAndVerify(userId, makeAdmin = false) {
   try {
-    showToast("⏳ Approving user...", "info");
-    await invokeSuperadminAuthOp({
+    if (navigator.onLine) showToast("⏳ Approving user...", "info");
+    const res = await invokeSuperadminAuthOp({
       action: "approve_and_verify",
       targetUserId: userId,
       makeAdmin,
     });
+    if (!res) return;
     showToast("✅ User approved & email verified!", "success");
     await loadSuperadminUsers(true);
   } catch (err) {
@@ -1075,7 +1087,8 @@ async function saToggleAdmin(userId, makeAdmin, name) {
       } catch (err) {
         showToast("❌ " + err.message, "error");
       }
-    }
+    },
+    { tone: makeAdmin ? "primary" : "danger" }
   );
 }
 
@@ -1193,11 +1206,12 @@ function saPromptPasswordReset(userId, name) {
         return showToast("⚠️ Minimum 6 characters.", "warning");
       setButtonState(btn, "loading", "Updating...");
       try {
-        await invokeSuperadminAuthOp({
+        const res = await invokeSuperadminAuthOp({
           action: "reset_password",
           targetUserId: userId,
           newPassword: pw,
         });
+        if (!res) return;
         closeSuperadminUserModal();
         showToast("🔑 Password updated successfully!", "success");
       } catch (err) {
@@ -1216,11 +1230,12 @@ function saDeleteUserAccount(userId, name) {
     "Delete Permanently",
     async () => {
       try {
-        showToast("⏳ Deleting account...", "info");
-        await invokeSuperadminAuthOp({
+        if (navigator.onLine) showToast("⏳ Deleting account...", "info");
+        const res = await invokeSuperadminAuthOp({
           action: "delete_user",
           targetUserId: userId,
         });
+        if (!res) return;
         showToast("🗑️ Account deleted.", "success");
         await loadSuperadminUsers(true);
       } catch (err) {
@@ -1417,6 +1432,38 @@ async function loadSuperadminTableRows(reset = false) {
   }
 }
 
+function formatPgArrayInputValue(val) {
+  if (val === null || val === undefined) return "";
+  if (!Array.isArray(val)) return String(val);
+  const items = val.map((el) => {
+    if (el === null || el === undefined) return "NULL";
+    const s = String(el);
+    if (s === "" || /^null$/i.test(s) || /[{},"\s\\]/.test(s)) {
+      return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+    }
+    return s;
+  });
+  return `{${items.join(",")}}`;
+}
+
+function normalizePgArrayLiteral(rawInput) {
+  const trimmed = String(rawInput ?? "").trim();
+  if (trimmed === "") return null;
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) return trimmed;
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    const parsed = JSON.parse(trimmed);
+    if (!Array.isArray(parsed)) {
+      throw new Error("Expected a JSON array or Postgres {a,b} literal.");
+    }
+    return formatPgArrayInputValue(parsed);
+  }
+  const parts = trimmed
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  return formatPgArrayInputValue(parts);
+}
+
 function openSuperadminDbRowModal(op, rowIdx = null) {
   const tMeta = getActiveDbTableMeta();
   if (!tMeta) return;
@@ -1447,6 +1494,7 @@ function openSuperadminDbRowModal(op, rowIdx = null) {
       const rawVal = saState.dbModalRow ? saState.dbModalRow[col.name] : null;
       const isJson = col.type === "jsonb" || col.type === "json";
       const isBool = col.type === "boolean";
+      const isPgArray = String(col.type || "").endsWith("[]");
 
       let controlHtml = "";
       if (isBool) {
@@ -1481,12 +1529,23 @@ function openSuperadminDbRowModal(op, rowIdx = null) {
         )}</textarea>`;
       } else {
         const strVal =
-          rawVal === null || rawVal === undefined ? "" : String(rawVal);
+          rawVal === null || rawVal === undefined
+            ? ""
+            : isPgArray
+            ? formatPgArrayInputValue(rawVal)
+            : String(rawVal);
+        const ph = isPgArray
+          ? col.nullable
+            ? "{val1,val2} or empty for NULL"
+            : "{val1,val2}"
+          : col.nullable
+          ? "NULL"
+          : col.type;
         controlHtml = `<input type="text" class="sa-db-field" data-col="${escapeHTML(
           col.name
         )}" data-type="${escapeHTML(col.type)}" value="${escapeHTML(
           strVal
-        )}" ${disabled} placeholder="${col.nullable ? "NULL" : col.type}" />`;
+        )}" ${disabled} placeholder="${escapeHTML(ph)}" />`;
       }
 
       return `<div class="input-group" style="margin-bottom:10px;">
@@ -1525,6 +1584,7 @@ async function saveSuperadminDbRow() {
 
     if (!isUpdate && val.trim() === "") continue;
 
+    const isPgArray = String(type || "").endsWith("[]");
     let parsedVal;
     if (type === "boolean") {
       parsedVal = val === "" ? null : val === "true";
@@ -1537,6 +1597,12 @@ async function saveSuperadminDbRow() {
         } catch (e) {
           return showToast(`⚠️ Invalid JSON in "${col}"`, "warning");
         }
+      }
+    } else if (isPgArray) {
+      try {
+        parsedVal = normalizePgArrayLiteral(val);
+      } catch (e) {
+        return showToast(`⚠️ Invalid array in "${col}"`, "warning");
       }
     } else {
       parsedVal = val === "" ? null : val;
@@ -1554,6 +1620,12 @@ async function saveSuperadminDbRow() {
         ) {
           continue;
         }
+      } else if (isPgArray) {
+        const origArrLiteral =
+          origVal === null || origVal === undefined
+            ? null
+            : formatPgArrayInputValue(origVal);
+        if (parsedVal === origArrLiteral) continue;
       } else {
         const origStr =
           origVal === null || origVal === undefined ? "" : String(origVal);
@@ -2110,7 +2182,8 @@ function saResolveAllAuthAlerts() {
       } catch (err) {
         showToast("❌ " + err.message, "error");
       }
-    }
+    },
+    { tone: "verify" }
   );
 }
 
@@ -2142,12 +2215,13 @@ function saAlertResetDevice(alertId, userId, name) {
 
 async function saAlertApproveUser(alertId, userId) {
   try {
-    showToast("⏳ Approving user...", "info");
-    await invokeSuperadminAuthOp({
+    if (navigator.onLine) showToast("⏳ Approving user...", "info");
+    const res = await invokeSuperadminAuthOp({
       action: "approve_and_verify",
       targetUserId: userId,
       makeAdmin: false,
     });
+    if (!res) return;
     await supabaseClient.rpc("superadmin_resolve_auth_alert", {
       p_user_id: userId,
     });

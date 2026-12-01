@@ -108,7 +108,7 @@ const APP_CHANGELOG = [
 ];
 
 // --- SPLASH TIMING ---
-const SPLASH_START_TIME = performance.now();
+let SPLASH_START_TIME = performance.now();
 const SPLASH_MIN_DURATION_MS = 280; // Prevents harsh 1-frame flicker on fast cache loads
 
 // --- SUPABASE CONFIGURATION ---
@@ -190,7 +190,6 @@ const FAV_KEY = "dakmitra_favorites";
 const DELIVERY_OFFICES_CACHE_KEY = "dakmitra_offline_delivery_offices";
 const BRANCH_OFFICE_STAFF_CACHE_KEY = "dakmitra_offline_branch_staff";
 const DUPLICATE_RESOLUTIONS_CACHE_KEY = "dakmitra_duplicate_resolutions";
-const OFFICE_STAFF_CACHE_KEY = DELIVERY_OFFICES_CACHE_KEY;
 
 const ICON_STAR_FILLED = `<svg height="18px" viewBox="0 0 24 24" width="18px" fill="#f59e0b"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`;
 const ICON_STAR_OUTLINE = `<svg height="18px" viewBox="0 0 24 24" width="18px" fill="currentColor"><path d="M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z"/></svg>`;
@@ -320,8 +319,6 @@ let cachedBranchOfficeStaff = [];
 let branchOfficeStaffByPoIdMap = new Map();
 let cachedDuplicateResolutions = [];
 let duplicateResolutionByKeyMap = new Map();
-let cachedOfficeStaff = cachedDeliveryOffices;
-let officeStaffByKeyMap = deliveryOfficeByKeyMap;
 let viewMode = "list";
 
 // Navigation order for swipe gestures

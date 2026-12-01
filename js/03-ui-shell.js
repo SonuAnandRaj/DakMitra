@@ -13,6 +13,7 @@ function showSplashScreen() {
       : window.innerHeight;
     if (h > 0) content.style.top = Math.round(h / 2) + "px";
   }
+  SPLASH_START_TIME = performance.now();
   splash.classList.remove("hidden-splash");
 }
 
@@ -635,23 +636,33 @@ function switchDashboardView(viewId) {
     };
   }
 
-  ["openDirectoryChipActions", "openDirectoryOfficeActions"].forEach(
-    (fnName) => {
-      const origFn = window[fnName];
-      if (typeof origFn !== "function") return;
-      window[fnName] = function () {
-        const bar = document.getElementById("directory-floating-bar");
-        const wasOpen = bar?.classList.contains("open");
-        origFn.apply(this, arguments);
-        if (!wasOpen && bar?.classList.contains("open")) {
-          pushNavStep("popover");
-        }
-      };
-    }
-  );
+  const MODAL_CLOSE_HANDLERS = {
+    "edit-record-modal-overlay": "closeEditRecordModal",
+    "quick-add-modal-overlay": "closeQuickAddModal",
+    "quick-delete-modal-overlay": "closeQuickDeleteModal",
+    "quick-priority-modal-overlay": "closeQuickPriorityModal",
+    "quick-verify-modal-overlay": "closeQuickVerifyModal",
+    "duplicates-modal-overlay": "closeCrossOfficeDuplicatesModal",
+    "past-batches-modal-overlay": "closePastBatchesModal",
+    "ref-viewer-modal-overlay": "closeRefViewerModal",
+    "forgot-password-modal-overlay": "closeForgotPasswordModal",
+    "change-password-modal-overlay": "closeChangePasswordModal",
+    "batch-ref-modal-overlay": "closeBatchRefModal",
+    "feedback-admin-modal-overlay": "closeFeedbackAdminModal",
+    "office-details-modal-overlay": "closeOfficeDetailsModal",
+    "history-modal-overlay": "closeHistoryModal",
+    "user-profile-modal-overlay": "closeUserProfileModal",
+    "sa-db-modal-overlay": "closeSuperadminDbModal",
+    "sa-user-modal-overlay": "closeSuperadminUserModal",
+    "crop-modal-overlay": "closeCropModal",
+    "avatar-lightbox-overlay": "closeProfilePhotoModal",
+    "confirm-modal-overlay": "closeConfirmModal",
+    "changelog-modal-overlay": "closeChangelogModal",
+    "support-modal-overlay": "closeSupportModal",
+    "alert-modal-overlay": "closeAlertModal",
+  };
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+  function getTopDismissibleModal() {
     const openModals = Array.from(
       document.querySelectorAll(DISMISSIBLE_MODAL_SELECTOR)
     ).sort(
@@ -659,9 +670,25 @@ function switchDashboardView(viewId) {
         (parseInt(getComputedStyle(a).zIndex, 10) || 0) -
         (parseInt(getComputedStyle(b).zIndex, 10) || 0)
     );
-    if (openModals.length === 0) return;
+    return openModals.length > 0 ? openModals[openModals.length - 1] : null;
+  }
+
+  function closeModalElement(modalEl) {
+    if (!modalEl) return;
+    const fnName = MODAL_CLOSE_HANDLERS[modalEl.id];
+    if (fnName && typeof window[fnName] === "function") {
+      window[fnName]();
+    } else {
+      modalEl.classList.remove("show");
+    }
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const topModal = getTopDismissibleModal();
+    if (!topModal) return;
     e.preventDefault();
-    openModals[openModals.length - 1].classList.remove("show");
+    closeModalElement(topModal);
   });
 
   const modalObserver = new MutationObserver((mutations) => {
@@ -701,133 +728,9 @@ function switchDashboardView(viewId) {
     let shouldSkipStaleStep = false;
 
     try {
-      const openModals = Array.from(
-        document.querySelectorAll(DISMISSIBLE_MODAL_SELECTOR)
-      ).sort((a, b) => {
-        const za = parseInt(getComputedStyle(a).zIndex, 10) || 0;
-        const zb = parseInt(getComputedStyle(b).zIndex, 10) || 0;
-        return za - zb;
-      });
-      if (openModals.length > 0) {
-        const topModal = openModals[openModals.length - 1];
-        if (
-          topModal.id === "edit-record-modal-overlay" &&
-          window.closeEditRecordModal
-        ) {
-          closeEditRecordModal();
-        } else if (
-          topModal.id === "quick-add-modal-overlay" &&
-          window.closeQuickAddModal
-        ) {
-          closeQuickAddModal();
-        } else if (
-          topModal.id === "quick-delete-modal-overlay" &&
-          window.closeQuickDeleteModal
-        ) {
-          closeQuickDeleteModal();
-        } else if (
-          topModal.id === "quick-priority-modal-overlay" &&
-          window.closeQuickPriorityModal
-        ) {
-          closeQuickPriorityModal();
-        } else if (
-          topModal.id === "quick-verify-modal-overlay" &&
-          window.closeQuickVerifyModal
-        ) {
-          closeQuickVerifyModal();
-        } else if (
-          topModal.id === "duplicates-modal-overlay" &&
-          window.closeCrossOfficeDuplicatesModal
-        ) {
-          closeCrossOfficeDuplicatesModal();
-        } else if (
-          topModal.id === "past-batches-modal-overlay" &&
-          window.closePastBatchesModal
-        ) {
-          closePastBatchesModal();
-        } else if (
-          topModal.id === "ref-viewer-modal-overlay" &&
-          window.closeRefViewerModal
-        ) {
-          closeRefViewerModal();
-        } else if (
-          topModal.id === "forgot-password-modal-overlay" &&
-          window.closeForgotPasswordModal
-        ) {
-          closeForgotPasswordModal();
-        } else if (
-          topModal.id === "change-password-modal-overlay" &&
-          window.closeChangePasswordModal
-        ) {
-          closeChangePasswordModal();
-        } else if (
-          topModal.id === "batch-ref-modal-overlay" &&
-          window.closeBatchRefModal
-        ) {
-          closeBatchRefModal();
-        } else if (
-          topModal.id === "feedback-admin-modal-overlay" &&
-          window.closeFeedbackAdminModal
-        ) {
-          closeFeedbackAdminModal();
-        } else if (
-          topModal.id === "office-details-modal-overlay" &&
-          window.closeOfficeDetailsModal
-        ) {
-          closeOfficeDetailsModal();
-        } else if (
-          topModal.id === "history-modal-overlay" &&
-          window.closeHistoryModal
-        ) {
-          closeHistoryModal();
-        } else if (
-          topModal.id === "user-profile-modal-overlay" &&
-          window.closeUserProfileModal
-        ) {
-          closeUserProfileModal();
-        } else if (
-          topModal.id === "sa-db-modal-overlay" &&
-          window.closeSuperadminDbModal
-        ) {
-          closeSuperadminDbModal();
-        } else if (
-          topModal.id === "sa-user-modal-overlay" &&
-          window.closeSuperadminUserModal
-        ) {
-          closeSuperadminUserModal();
-        } else if (
-          topModal.id === "crop-modal-overlay" &&
-          window.closeCropModal
-        ) {
-          closeCropModal();
-        } else if (
-          topModal.id === "avatar-lightbox-overlay" &&
-          window.closeProfilePhotoModal
-        ) {
-          closeProfilePhotoModal();
-        } else if (
-          topModal.id === "confirm-modal-overlay" &&
-          window.closeConfirmModal
-        ) {
-          closeConfirmModal();
-        } else if (
-          topModal.id === "changelog-modal-overlay" &&
-          window.closeChangelogModal
-        ) {
-          closeChangelogModal();
-        } else if (
-          topModal.id === "support-modal-overlay" &&
-          window.closeSupportModal
-        ) {
-          closeSupportModal();
-        } else if (
-          topModal.id === "alert-modal-overlay" &&
-          window.closeAlertModal
-        ) {
-          closeAlertModal();
-        } else {
-          topModal.classList.remove("show");
-        }
+      const topModal = getTopDismissibleModal();
+      if (topModal) {
+        closeModalElement(topModal);
         return;
       }
 
@@ -1675,21 +1578,13 @@ function setHelpCategory(cat) {
   filterHelpGuide(true);
 }
 
-function clearHelpSearch() {
-  const input = document.getElementById("help-search-input");
-  if (input) {
-    input.value = "";
-    input.focus();
-  }
-  document.getElementById("clear-help-search-btn")?.classList.add("hidden");
-  filterHelpGuide(true);
-}
-
 function resetHelpGuideFilters(silent = false) {
   activeHelpCategory = "all";
   const input = document.getElementById("help-search-input");
-  if (input) input.value = "";
-  document.getElementById("clear-help-search-btn")?.classList.add("hidden");
+  if (input) {
+    input.value = "";
+    window.syncInputClearButton?.(input);
+  }
 
   const chipsEl = document.getElementById("help-filter-chips");
   if (chipsEl) chipsEl.scrollLeft = 0;
@@ -1700,12 +1595,9 @@ function resetHelpGuideFilters(silent = false) {
 
 function filterHelpGuide(resetScroll = false) {
   const input = document.getElementById("help-search-input");
-  const clearBtn = document.getElementById("clear-help-search-btn");
   const rawQuery = input ? input.value : "";
   const query = rawQuery.trim().toLowerCase();
   const terms = query ? query.split(/\s+/).filter(Boolean) : [];
-
-  if (clearBtn) clearBtn.classList.toggle("hidden", rawQuery.length === 0);
 
   document
     .querySelectorAll("#help-filter-chips [data-help-cat]")
@@ -2381,7 +2273,9 @@ function filterHelpGuide(resetScroll = false) {
   function isSearchOrFilterInput(input) {
     if (input.closest(".search-input-wrapper")) return true;
     const id = (input.id || "").toLowerCase();
-    return id.includes("search") || id.includes("filter");
+    return (
+      id.includes("search") || id.includes("filter") || id.includes("find")
+    );
   }
 
   function syncInputClearButton(input) {
@@ -2399,6 +2293,8 @@ function filterHelpGuide(resetScroll = false) {
       input.classList.toggle("dm-has-clear-visible", shouldShow);
     }
   }
+
+  window.syncInputClearButton = syncInputClearButton;
 
   function enhanceInput(input) {
     if (!input || clearMetaMap.has(input)) return;

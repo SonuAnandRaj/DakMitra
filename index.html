@@ -397,7 +397,7 @@
     <!-- DASHBOARD APP (Shows only when logged in) -->
     <div id="dashboard-view" class="hidden">
       <!-- Top App Bar -->
-      <header class="app-bar" style="position: sticky">
+      <header class="app-bar">
         <button
           type="button"
           class="profile-menu-btn"
@@ -1201,15 +1201,6 @@
                       oninput="filterMembersDirectory()"
                       autocomplete="off"
                     />
-                    <button
-                      type="button"
-                      id="clear-members-filter-btn"
-                      class="clear-btn hidden"
-                      onclick="clearMembersFilter()"
-                      title="Clear Filter"
-                    >
-                      ✕
-                    </button>
                   </div>
                 </div>
               </div>
@@ -1309,15 +1300,6 @@
                       oninput="handleApprovalsSearchInput(this)"
                       autocomplete="off"
                     />
-                    <button
-                      type="button"
-                      id="clear-approvals-search-btn"
-                      class="clear-btn hidden"
-                      onclick="clearApprovalsSearchInput()"
-                      title="Clear Search"
-                    >
-                      ✕
-                    </button>
                   </div>
 
                   <button
@@ -1560,15 +1542,6 @@
                           oninput="handleApprovalsPinInput(this)"
                           autocomplete="off"
                         />
-                        <button
-                          type="button"
-                          id="clear-appr-pin-btn"
-                          class="clear-btn hidden"
-                          onclick="clearApprovalsPinFilter()"
-                          title="Clear PIN Filter"
-                        >
-                          ✕
-                        </button>
                       </div>
                     </div>
                   </div>
@@ -2103,23 +2076,9 @@
                         id="filter-pin"
                         inputmode="numeric"
                         placeholder="Must have Pin..."
-                        oninput="
-                          toggleClearBtn('filter-pin', 'clear-pin-btn');
-                          triggerSearch();
-                        "
+                        oninput="triggerSearch()"
                         autocomplete="off"
                       />
-                      <button
-                        type="button"
-                        id="clear-pin-btn"
-                        class="clear-btn hidden"
-                        onclick="
-                          clearFilterInput('filter-pin', 'clear-pin-btn')
-                        "
-                        title="Clear Pin Filter"
-                      >
-                        ✕
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -2428,26 +2387,9 @@
                         id="dir-filter-pin"
                         inputmode="numeric"
                         placeholder="Must have Pin..."
-                        oninput="
-                          toggleClearBtn('dir-filter-pin', 'clear-dir-pin-btn');
-                          filterDirectory();
-                        "
+                        oninput="filterDirectory()"
                         autocomplete="off"
                       />
-                      <button
-                        type="button"
-                        id="clear-dir-pin-btn"
-                        class="clear-btn hidden"
-                        onclick="
-                          clearDirectoryFilterInput(
-                            'dir-filter-pin',
-                            'clear-dir-pin-btn',
-                          )
-                        "
-                        title="Clear Pin Filter"
-                      >
-                        ✕
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -3922,15 +3864,6 @@
                       oninput="filterHelpGuide()"
                       autocomplete="off"
                     />
-                    <button
-                      type="button"
-                      id="clear-help-search-btn"
-                      class="clear-btn hidden"
-                      onclick="clearHelpSearch()"
-                      title="Clear Search"
-                    >
-                      ✕
-                    </button>
                   </div>
                 </div>
               </div>
@@ -4801,15 +4734,6 @@
                         oninput="handleFeedbackSearchInput(this)"
                         autocomplete="off"
                       />
-                      <button
-                        type="button"
-                        id="clear-feedback-search-btn"
-                        class="clear-btn hidden"
-                        onclick="clearFeedbackSearchInput()"
-                        title="Clear Search"
-                      >
-                        ✕
-                      </button>
                     </div>
 
                     <button
@@ -4943,7 +4867,7 @@
             </div>
 
             <div
-              class="upload-card dm-surface"
+              class="dm-surface"
               style="text-align: left; padding: 22px 20px"
             >
               <!-- Bug vs Feature Segmented Switch -->
@@ -6032,7 +5956,7 @@
           >
             <!-- TAB 1: CONTROLS & SIMPLE CMS -->
             <div id="sa-panel-controls" class="sa-panel">
-              <div class="upload-card dm-surface sa-card">
+              <div class="dm-surface sa-card">
                 <h3 class="sa-card-title">🔐 Access &amp; Export Controls</h3>
 
                 <div class="dm-toggle-row">
@@ -6118,7 +6042,7 @@
                 </div>
               </div>
 
-              <div class="upload-card dm-surface sa-card">
+              <div class="dm-surface sa-card">
                 <h3 class="sa-card-title">🎨 Simple Website CMS</h3>
 
                 <div class="input-group" style="margin-bottom: 12px">
@@ -6449,7 +6373,7 @@
 
             <!-- TAB 3: VISUAL DATABASE EXPLORER -->
             <div id="sa-panel-database" class="sa-panel hidden">
-              <div class="upload-card dm-surface sa-card" style="padding: 16px">
+              <div class="dm-surface sa-card" style="padding: 16px">
                 <div class="sa-db-toolbar">
                   <select
                     id="sa-db-table-select"
@@ -7455,30 +7379,8 @@
               id="quick-delete-filter-input"
               placeholder="Filter addresses to delete..."
               autocomplete="off"
-              style="padding-right: 40px"
-              oninput="handleQuickDeleteFilterInput()"
+              oninput="renderQuickDeleteChips()"
             />
-            <button
-              type="button"
-              id="clear-quick-delete-filter-btn"
-              class="clear-btn hidden"
-              onpointerdown="event.preventDefault()"
-              style="
-                position: absolute;
-                right: 6px;
-                top: 50%;
-                transform: translateY(-50%);
-                width: 34px;
-                height: 34px;
-                padding: 0;
-                margin: 0;
-                z-index: 2;
-              "
-              onclick="clearQuickDeleteFilterInput()"
-              title="Clear Filter"
-            >
-              ✕
-            </button>
           </div>
         </div>
 

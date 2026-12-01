@@ -31,6 +31,17 @@ function getSafeStorage(key) {
   }
 }
 
+function clearAllCachedRecordHistories() {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("dakmitra_history_")) keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch (_) {}
+}
+
 function escapeHTML(str) {
   if (str === null || str === undefined) return "";
   return String(str)
@@ -1617,6 +1628,74 @@ function buildUploadDestinationHTML(isDirectOnly = false) {
     </div>`;
 }
 
+function renderConfirmDiffLine(icon, oldVal, newVal, fallback = "N/A") {
+  const o = String(oldVal ?? "").trim() || fallback;
+  const n = String(newVal ?? "").trim() || fallback;
+  if (o !== n) {
+    return `<div class="confirm-diff-row">${icon} <span style="text-decoration:line-through; color:var(--text-light);">${escapeHTML(
+      o
+    )}</span> ➡️ <b>${escapeHTML(n)}</b></div>`;
+  }
+  return `<div class="confirm-diff-row">${icon} ${escapeHTML(n)}</div>`;
+}
+
+function buildConfirmAddressChipsSection(
+  label,
+  items,
+  prefix = "",
+  extraCls = "",
+  maxItems = 30
+) {
+  if (!Array.isArray(items) || items.length === 0) return "";
+  const chips = items
+    .slice(0, maxItems)
+    .map(
+      (it) =>
+        `<span class="confirm-chip ${extraCls}">${prefix}${escapeHTML(
+          typeof it === "string" ? it : it.Address
+        )}</span>`
+    )
+    .join("");
+  const extra =
+    items.length > maxItems
+      ? `<span class="confirm-chip">+${items.length - maxItems} more</span>`
+      : "";
+  return `
+    <div class="confirm-chips-section">
+      <span class="confirm-chips-label">${escapeHTML(label)}</span>
+      <div class="confirm-chips-wrap">${chips}${extra}</div>
+    </div>`;
+}
+
+function wireConfirmSkipDupsToggle({
+  bodyEl,
+  submitBtn,
+  newCount,
+  totalCount,
+  formatLabel,
+  onToggle,
+}) {
+  const toggle = bodyEl?.querySelector("#confirm-skip-dups-toggle");
+  const countValEl = bodyEl?.querySelector("#confirm-upload-count-val");
+
+  const syncState = () => {
+    const skip = Boolean(toggle?.checked);
+    if (typeof onToggle === "function") onToggle(skip);
+    const activeCount = skip ? newCount : totalCount;
+    if (countValEl) countValEl.textContent = `${activeCount} ready`;
+    if (submitBtn) {
+      submitBtn.disabled = activeCount <= 0;
+      submitBtn.textContent = formatLabel(activeCount);
+    }
+    bodyEl
+      ?.querySelectorAll('[data-confirm-dup="1"]')
+      .forEach((chip) => chip.classList.toggle("is-skipped", skip));
+  };
+
+  if (toggle) toggle.addEventListener("change", syncState);
+  syncState();
+}
+
 function confirmBulkSameOfficeUpload({
   office,
   pin,
@@ -1869,30 +1948,16 @@ function confirmBulkSameOfficeUpload({
       tone: isPriority ? "priority" : "primary",
       bodyHtml,
       onReady: ({ bodyEl, submitBtn }) => {
-        const toggle = bodyEl?.querySelector("#confirm-skip-dups-toggle");
-        const countValEl = bodyEl?.querySelector("#confirm-upload-count-val");
-
-        const syncState = () => {
-          skipDuplicates = Boolean(toggle?.checked);
-          const activeCount = skipDuplicates ? newCount : analysis.totalCount;
-          if (countValEl) {
-            countValEl.textContent = `${activeCount} ready`;
-          }
-          if (submitBtn) {
-            submitBtn.disabled = activeCount <= 0;
-            submitBtn.textContent = formatSubmitLabel(activeCount);
-          }
-          bodyEl
-            ?.querySelectorAll('[data-confirm-dup="1"]')
-            .forEach((chip) =>
-              chip.classList.toggle("is-skipped", skipDuplicates)
-            );
-        };
-
-        if (toggle) {
-          toggle.addEventListener("change", syncState);
-        }
-        syncState();
+        wireConfirmSkipDupsToggle({
+          bodyEl,
+          submitBtn,
+          newCount,
+          totalCount: analysis.totalCount,
+          formatLabel: formatSubmitLabel,
+          onToggle: (skip) => {
+            skipDuplicates = skip;
+          },
+        });
       },
     }
   );

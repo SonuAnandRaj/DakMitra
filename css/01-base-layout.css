@@ -222,17 +222,6 @@ input[type="search"]::-webkit-search-results-decoration {
   }
 }
 
-@keyframes pulseText {
-  0% {
-    transform: scale(1);
-    opacity: 0.8;
-  }
-  100% {
-    transform: scale(1.05);
-    opacity: 1;
-  }
-}
-
 /* --- APP BAR & BRANDING --- */
 .app-bar {
   display: flex;
@@ -258,8 +247,6 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .app-bar h1 {
-  position: static !important;
-  transform: none !important;
   margin: 0;
   font-size: 20px;
   flex: 1;

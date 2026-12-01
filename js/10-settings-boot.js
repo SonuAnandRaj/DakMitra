@@ -92,21 +92,12 @@ function clearAppCache() {
       deliveryOfficeByKeyMap.clear();
       branchOfficeStaffByPoIdMap.clear();
       duplicateResolutionByKeyMap.clear();
-      cachedOfficeStaff = cachedDeliveryOffices;
-      officeStaffByKeyMap = deliveryOfficeByKeyMap;
       localStorage.removeItem("dakmitra_members_cache");
       localStorage.removeItem("dakmitra_feedback_cache");
       localStorage.removeItem("dakmitra_learning_leaderboard_cache");
       localStorage.removeItem("dakmitra_approvals_cache_pending");
       localStorage.removeItem("dakmitra_approvals_cache_resolved");
-
-      // Clear per-record cached history timelines
-      const historyKeys = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith("dakmitra_history_")) historyKeys.push(k);
-      }
-      historyKeys.forEach((k) => localStorage.removeItem(k));
+      clearAllCachedRecordHistories();
 
       if (typeof membersDirectoryData !== "undefined") {
         membersDirectoryData = [];
@@ -762,7 +753,11 @@ function bootAppInstantly() {
   const dashboardView = document.getElementById("dashboard-view");
   const splashScreen = document.getElementById("splash-screen");
 
-  const localSession = getInstantLocalSession();
+  const isRecovery =
+    (typeof isPasswordRecoveryMode !== "undefined" && isPasswordRecoveryMode) ||
+    (typeof hasRecoveryUrlParams === "function" && hasRecoveryUrlParams());
+
+  const localSession = isRecovery ? null : getInstantLocalSession();
 
   if (localSession) {
     currentUserId = localSession.user.id;
@@ -869,7 +864,6 @@ async function checkUserSession() {
     authView.classList.add("hidden");
     dashboardView.classList.remove("hidden");
     hideSplashScreen();
-    splashScreen.classList.add("hidden-splash");
 
     const userEmail = session.user.email || "user@example.com";
 

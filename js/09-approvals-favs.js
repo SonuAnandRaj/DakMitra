@@ -569,27 +569,15 @@ function toggleApprovalsFiltersPanel() {
 function handleApprovalsSearchInput(inputEl) {
   const val = inputEl ? inputEl.value : "";
   approvalsFilters.search = val;
-  document
-    .getElementById("clear-approvals-search-btn")
-    ?.classList.toggle("hidden", val.length === 0);
 
   clearTimeout(approvalsSearchDebounce);
+  if (val === "") {
+    applyApprovalsFilters(true);
+    return;
+  }
   approvalsSearchDebounce = setTimeout(() => {
     applyApprovalsFilters(true);
   }, 280);
-}
-
-function clearApprovalsSearchInput() {
-  const input = document.getElementById("approvals-search-input");
-  if (input) {
-    input.value = "";
-    input.focus();
-  }
-  approvalsFilters.search = "";
-  document
-    .getElementById("clear-approvals-search-btn")
-    ?.classList.add("hidden");
-  applyApprovalsFilters(true);
 }
 
 function toggleApprovalsActionChip(action) {
@@ -895,21 +883,25 @@ function clearApprovalsOfficeFilter() {
 function handleApprovalsPinInput(inputEl) {
   const val = inputEl?.value || "";
   approvalsFilters.pin = val;
-  document
-    .getElementById("clear-appr-pin-btn")
-    ?.classList.toggle("hidden", val.length === 0);
 
   clearTimeout(approvalsPinDebounce);
+  if (val === "") {
+    applyApprovalsFilters(true);
+    return;
+  }
   approvalsPinDebounce = setTimeout(() => {
     applyApprovalsFilters(true);
   }, 280);
 }
 
 function clearApprovalsPinFilter() {
+  clearTimeout(approvalsPinDebounce);
   approvalsFilters.pin = "";
   const input = document.getElementById("appr-filter-pin");
-  if (input) input.value = "";
-  document.getElementById("clear-appr-pin-btn")?.classList.add("hidden");
+  if (input) {
+    input.value = "";
+    window.syncInputClearButton?.(input);
+  }
   applyApprovalsFilters(true);
 }
 
@@ -990,15 +982,15 @@ function resetApprovalsFiltersStateOnly() {
   ];
   clearIds.forEach((id) => {
     const el = document.getElementById(id);
-    if (el) el.value = "";
+    if (el) {
+      el.value = "";
+      window.syncInputClearButton?.(el);
+    }
   });
 
-  [
-    "clear-approvals-search-btn",
-    "clear-appr-user-btn",
-    "clear-appr-office-btn",
-    "clear-appr-pin-btn",
-  ].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
+  ["clear-appr-user-btn", "clear-appr-office-btn"].forEach((id) =>
+    document.getElementById(id)?.classList.add("hidden")
+  );
 
   closeAllDropdowns();
 }
@@ -1965,17 +1957,6 @@ function approveRequest(reqId) {
   const nextVotes = currentVotes + 1;
   const isFinalCommunityVote = !isCurrentUserAdmin && nextVotes >= threshold;
 
-  const renderDiffLine = (icon, oldVal, newVal) => {
-    const o = String(oldVal ?? "").trim() || "N/A";
-    const n = String(newVal ?? "").trim() || "N/A";
-    if (o !== n) {
-      return `<div class="confirm-diff-row">${icon} <span style="text-decoration:line-through; color:var(--text-light);">${escapeHTML(
-        o
-      )}</span> ➡️ <b>${escapeHTML(n)}</b></div>`;
-    }
-    return `<div class="confirm-diff-row">${icon} ${escapeHTML(n)}</div>`;
-  };
-
   let detailsHtml = "";
   if (req) {
     const prop = req.proposed_data || {};
@@ -2009,17 +1990,21 @@ function approveRequest(reqId) {
       };
       detailsHtml = `
         <div class="confirm-hero-box">
-          ${renderDiffLine(
+          ${renderConfirmDiffLine(
             "📮",
             oldD.Address || oldD.address,
             prop.Address || prop.address
           )}
-          ${renderDiffLine(
+          ${renderConfirmDiffLine(
             "🏢",
             oldD.Office || oldD.office,
             prop.Office || prop.office
           )}
-          ${renderDiffLine("📍", oldD.Pin ?? oldD.pin, prop.Pin ?? prop.pin)}
+          ${renderConfirmDiffLine(
+            "📍",
+            oldD.Pin ?? oldD.pin,
+            prop.Pin ?? prop.pin
+          )}
         </div>`;
     } else if (isDelete) {
       detailsHtml = `
@@ -2207,17 +2192,6 @@ function undoApprovedRequest(reqId) {
   const curOff = liveRow?.Office || req.po_office || "";
   const curPin = liveRow?.Pin ?? req.po_pin ?? "";
 
-  const renderDiffLine = (icon, fromVal, toVal) => {
-    const f = String(fromVal ?? "").trim() || "N/A";
-    const t = String(toVal ?? "").trim() || "N/A";
-    if (f !== t) {
-      return `<div class="confirm-diff-row">${icon} <span style="text-decoration:line-through; color:var(--text-light);">${escapeHTML(
-        f
-      )}</span> ➡️ <b>${escapeHTML(t)}</b></div>`;
-    }
-    return `<div class="confirm-diff-row">${icon} ${escapeHTML(t)}</div>`;
-  };
-
   let title = "Undo Approved Change?";
   let message = "Review what will be reverted before confirming.";
   let confirmBtnText = "Undo Change";
@@ -2289,9 +2263,9 @@ function undoApprovedRequest(reqId) {
 
     previewHtml = targetAddr
       ? `<div class="confirm-hero-box">
-           ${renderDiffLine("📮", curAddr, targetAddr)}
-           ${renderDiffLine("🏢", curOff, targetOff)}
-           ${renderDiffLine("📍", curPin, targetPin)}
+           ${renderConfirmDiffLine("📮", curAddr, targetAddr)}
+           ${renderConfirmDiffLine("🏢", curOff, targetOff)}
+           ${renderConfirmDiffLine("📍", curPin, targetPin)}
          </div>`
       : `<div class="confirm-hero-box">
            <div class="confirm-hero-office">↩️ Revert ${escapeHTML(

@@ -1322,23 +1322,11 @@ body.keyboard-open #view-learn.active {
   color: var(--text-light);
 }
 
-/* --- DIRECTORY HEADER PRACTICE BUTTON (Used in Step 5) --- */
+/* --- DIRECTORY HEADER PRACTICE BUTTON --- */
 .dir-quick-practice-btn {
-  margin: 0;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 10px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
   background: rgba(16, 185, 129, 0.13);
   color: #059669;
   border: 1px solid rgba(16, 185, 129, 0.3);
-  transition: transform 0.15s ease, background 0.2s ease, color 0.2s ease,
-    border-color 0.2s ease;
 }
 
 [data-theme="dark"] .dir-quick-practice-btn {

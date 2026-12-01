@@ -11,6 +11,7 @@ function switchTab(mode) {
   const authBtn = document.getElementById("auth-btn");
   const extraFields = document.getElementById("signup-extra-fields");
   const passkeyWrap = document.getElementById("passkey-signin-wrap");
+  const forgotWrap = document.getElementById("forgot-password-link-wrap");
 
   hideAlert();
   if (mode === "signin") {
@@ -20,6 +21,7 @@ function switchTab(mode) {
     authBtn.textContent = "Sign In";
     extraFields.classList.add("hidden");
     passkeyWrap?.classList.remove("hidden");
+    forgotWrap?.classList.remove("hidden");
   } else {
     signupTab.classList.add("active");
     signinTab.classList.remove("active");
@@ -27,6 +29,7 @@ function switchTab(mode) {
     authBtn.textContent = "Create Account";
     extraFields.classList.remove("hidden");
     passkeyWrap?.classList.add("hidden");
+    forgotWrap?.classList.add("hidden");
   }
 }
 
@@ -1072,7 +1075,8 @@ async function checkEmailVerificationRedirect() {
             window.location.pathname
           );
           switchTab("signin");
-        }
+        },
+        { tone: "verify" }
       );
     }, 1000);
   }
@@ -1164,14 +1168,7 @@ function clearSessionCachesAndState() {
   localStorage.removeItem("dakmitra_approvals_cache_pending");
   localStorage.removeItem("dakmitra_approvals_cache_resolved");
   localStorage.removeItem("dakmitra_last_seen_ping_ts");
-  try {
-    const histKeys = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith("dakmitra_history_")) histKeys.push(k);
-    }
-    histKeys.forEach((k) => localStorage.removeItem(k));
-  } catch (_) {}
+  clearAllCachedRecordHistories();
 
   if (typeof invalidateApprovalsCache === "function") {
     invalidateApprovalsCache();
@@ -1194,6 +1191,14 @@ function clearSessionCachesAndState() {
   if (typeof updateSidebarFeedbackBadge === "function") {
     updateSidebarFeedbackBadge(0);
   }
+  if (typeof approvalsItemsById !== "undefined") approvalsItemsById.clear();
+  if (typeof historyEntriesById !== "undefined") historyEntriesById.clear();
+  if (typeof feedbackItemsById !== "undefined") feedbackItemsById.clear();
+  if (typeof feedbackSignedUrlCache !== "undefined") {
+    feedbackSignedUrlCache.clear();
+  }
+  if (typeof clearFeedbackScreenshot === "function") clearFeedbackScreenshot();
+  if (typeof closeRefViewerModal === "function") closeRefViewerModal();
   if (typeof resetLearnMemoryState === "function") resetLearnMemoryState();
   if (typeof resetSuperadminState === "function") resetSuperadminState();
 
@@ -1237,8 +1242,6 @@ async function forceLogoutBlockedUser(reasonMsg, alertMeta = null) {
   deliveryOfficeByKeyMap.clear();
   branchOfficeStaffByPoIdMap.clear();
   duplicateResolutionByKeyMap.clear();
-  cachedOfficeStaff = cachedDeliveryOffices;
-  officeStaffByKeyMap = deliveryOfficeByKeyMap;
 
   document.getElementById("dashboard-view")?.classList.add("hidden");
   document.getElementById("auth-view")?.classList.remove("hidden");
@@ -1300,7 +1303,6 @@ async function executeSignOutApp() {
     keysToRemove.forEach((k) => localStorage.removeItem(k));
   } catch (_) {}
 
-  if (typeof approvalsItemsById !== "undefined") approvalsItemsById.clear();
   clearSessionCachesAndState();
   closeSidebar();
   checkUserSession();
@@ -2317,24 +2319,6 @@ function removePhotoFromLightbox() {
 
   stage.addEventListener("pointerup", handleLbEnd);
   stage.addEventListener("pointercancel", handleLbEnd);
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      if (
-        document
-          .getElementById("avatar-lightbox-overlay")
-          ?.classList.contains("show")
-      ) {
-        closeProfilePhotoModal();
-      } else if (
-        document
-          .getElementById("crop-modal-overlay")
-          ?.classList.contains("show")
-      ) {
-        closeCropModal();
-      }
-    }
-  });
 })();
 
 // =========================================================
@@ -2452,21 +2436,6 @@ function setMemberRoleFilter(roleKey) {
 }
 
 function filterMembersDirectory() {
-  const input = document.getElementById("members-filter-input");
-  const clearBtn = document.getElementById("clear-members-filter-btn");
-  if (clearBtn && input) {
-    clearBtn.classList.toggle("hidden", input.value.length === 0);
-  }
-  renderMembersListUI();
-}
-
-function clearMembersFilter() {
-  const input = document.getElementById("members-filter-input");
-  if (input) {
-    input.value = "";
-    input.focus();
-  }
-  document.getElementById("clear-members-filter-btn")?.classList.add("hidden");
   renderMembersListUI();
 }
 

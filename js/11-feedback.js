@@ -707,25 +707,15 @@ function updateFeedbackSummaryStrip(totalCount) {
 function handleFeedbackSearchInput(inputEl) {
   const val = inputEl ? inputEl.value : "";
   feedbackFilters.search = val;
-  document
-    .getElementById("clear-feedback-search-btn")
-    ?.classList.toggle("hidden", val.length === 0);
 
   clearTimeout(feedbackSearchDebounce);
+  if (val === "") {
+    applyFeedbackFilters();
+    return;
+  }
   feedbackSearchDebounce = setTimeout(() => {
     applyFeedbackFilters();
   }, 260);
-}
-
-function clearFeedbackSearchInput() {
-  const input = document.getElementById("feedback-search-input");
-  if (input) {
-    input.value = "";
-    input.focus();
-  }
-  feedbackFilters.search = "";
-  document.getElementById("clear-feedback-search-btn")?.classList.add("hidden");
-  applyFeedbackFilters();
 }
 
 function setFeedbackTypeFilter(type) {
@@ -765,8 +755,10 @@ function resetFeedbackFilters() {
   feedbackFilters.sort = "newest";
 
   const input = document.getElementById("feedback-search-input");
-  if (input) input.value = "";
-  document.getElementById("clear-feedback-search-btn")?.classList.add("hidden");
+  if (input) {
+    input.value = "";
+    window.syncInputClearButton?.(input);
+  }
 
   applyFeedbackFilters();
   showToast("🧹 Filters cleared");

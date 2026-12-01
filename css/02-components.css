@@ -833,34 +833,6 @@
   min-width: 0;
 }
 
-.card-actions .toolbar-btn.info-i-btn,
-.directory-floating-bar .toolbar-btn.info-i-btn {
-  width: 32px !important;
-  height: 32px !important;
-  padding: 0 !important;
-  border-radius: 12px !important;
-  background: var(--input-bg) !important;
-  color: var(--text-light) !important;
-  box-shadow: none !important;
-  display: inline-flex !important;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0 !important;
-  border: 1px solid transparent !important;
-}
-
-.list-container.always-show-actions .card-actions {
-  max-height: 100px !important;
-  opacity: 1 !important;
-  margin-top: 12px !important;
-}
-
-table.data-table.always-show-actions tr.card-actions-row .card-actions {
-  max-height: 100px !important;
-  opacity: 1 !important;
-  margin-top: 0 !important;
-}
-
 /* --- SEMANTIC FROSTED-GLASS TOASTS --- */
 .toast {
   position: fixed;
@@ -1048,29 +1020,11 @@ body.keyboard-open .toast {
 
 /* --- IN-PLACE EDIT & QUICK-DELETE MODALS --- */
 .modal-card.edit-modal-card {
-  position: relative;
   max-width: 440px;
   width: 92%;
   text-align: left;
   overflow: visible;
   padding: 28px 24px 24px;
-  border-radius: 24px;
-  background: var(--card-bg);
-  border: 1px solid rgba(79, 70, 229, 0.18);
-  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.25),
-    0 0 0 1px rgba(79, 70, 229, 0.08);
-  transform: translateY(-18px) scale(0.96);
-  transition: transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-[data-theme="dark"] .edit-modal-card {
-  border-color: rgba(129, 140, 248, 0.24);
-  box-shadow: 0 24px 50px -12px rgba(0, 0, 0, 0.7),
-    0 0 0 1px rgba(129, 140, 248, 0.12);
-}
-
-.modal-overlay.show .edit-modal-card {
-  transform: translateY(0) scale(1);
 }
 
 .edit-modal-field {
@@ -1511,7 +1465,6 @@ body.keyboard-open .toast {
 
 /* --- SEAMLESS ROUNDED GRADIENT TOP BARS --- */
 .search-hero::before,
-.edit-modal-card::before,
 .profile-edit-card::before,
 .directory-floating-bar::before {
   content: "";

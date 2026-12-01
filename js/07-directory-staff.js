@@ -11,7 +11,7 @@ let directorySearchDebounceTimer = null;
 
 let directoryViewMode = "cards";
 
-function setDirectoryViewMode(mode) {
+function setDirectoryViewMode(mode, shouldRender = true) {
   directoryViewMode = mode === "table" ? "table" : "cards";
   document
     .getElementById("dir-view-cards-btn")
@@ -24,8 +24,10 @@ function setDirectoryViewMode(mode) {
     ?.classList.toggle("is-table", directoryViewMode === "table");
 
   closeAllDirectoryActionTrays();
-  if (navigator.vibrate) navigator.vibrate(15);
-  applyDirectoryFilters({ preserveScroll: false, minPages: 1 });
+  if (shouldRender) {
+    if (navigator.vibrate) navigator.vibrate(15);
+    applyDirectoryFilters({ preserveScroll: false, minPages: 1 });
+  }
 }
 
 function getDirectorySearchState() {
@@ -73,15 +75,56 @@ function getDirectoryItemFlags(item) {
   return { officeType, isOffice, isPriority, isUnverified, isRegular };
 }
 
-function matchesDirectoryUniversalFilter(item) {
-  if (directoryActiveFilters.size === 0) return true;
+function matchesCategoryFilterSet(item, filterSet) {
+  if (!filterSet || filterSet.size === 0) return true;
   const { isOffice, isPriority, isUnverified, isRegular } =
     getDirectoryItemFlags(item);
-  if (directoryActiveFilters.has("office") && isOffice) return true;
-  if (directoryActiveFilters.has("priority") && isPriority) return true;
-  if (directoryActiveFilters.has("regular") && isRegular) return true;
-  if (directoryActiveFilters.has("unverified") && isUnverified) return true;
+  if (filterSet.has("office") && isOffice) return true;
+  if (filterSet.has("priority") && isPriority) return true;
+  if (filterSet.has("regular") && isRegular) return true;
+  if (filterSet.has("unverified") && isUnverified) return true;
   return false;
+}
+
+function syncModalCategoryChipsUI(items, filterSet, prefix) {
+  let officeCount = 0;
+  let priorityCount = 0;
+  let regularCount = 0;
+  let unverifiedCount = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const { isOffice, isPriority, isRegular, isUnverified } =
+      getDirectoryItemFlags(items[i]);
+    if (isOffice) officeCount++;
+    if (isPriority) priorityCount++;
+    if (isRegular) regularCount++;
+    if (isUnverified) unverifiedCount++;
+  }
+
+  const counts = {
+    all: items.length,
+    office: officeCount,
+    priority: priorityCount,
+    regular: regularCount,
+    unverified: unverifiedCount,
+  };
+
+  Object.entries(counts).forEach(([key, val]) => {
+    const countEl = document.getElementById(`${prefix}-count-${key}`);
+    if (countEl) countEl.textContent = val;
+    const chipEl = document.getElementById(`${prefix}-chip-${key}`);
+    if (!chipEl) return;
+    if (key === "all") {
+      chipEl.classList.toggle("active", filterSet.size === 0);
+    } else {
+      chipEl.classList.toggle("active", filterSet.has(key));
+      chipEl.classList.toggle("is-empty", val === 0);
+    }
+  });
+}
+
+function matchesDirectoryUniversalFilter(item) {
+  return matchesCategoryFilterSet(item, directoryActiveFilters);
 }
 
 // --- DIRECTORY SEARCH OPTIONS, HISTORY & VOICE CONTROLS ---
@@ -250,8 +293,10 @@ function removeDirectorySingleFilter(type) {
     document.getElementById("clear-dir-office-btn")?.classList.add("hidden");
   } else if (type === "pin") {
     const el = document.getElementById("dir-filter-pin");
-    if (el) el.value = "";
-    document.getElementById("clear-dir-pin-btn")?.classList.add("hidden");
+    if (el) {
+      el.value = "";
+      window.syncInputClearButton?.(el);
+    }
   } else if (type === "smart-office") {
     const searchEl = document.getElementById("directory-filter-input");
     if (searchEl) {
@@ -273,10 +318,12 @@ function clearAllDirectorySearchFilters(shouldRefresh = true) {
   const offEl = document.getElementById("dir-filter-office");
   const pinEl = document.getElementById("dir-filter-pin");
   if (offEl) offEl.value = "";
-  if (pinEl) pinEl.value = "";
+  if (pinEl) {
+    pinEl.value = "";
+    window.syncInputClearButton?.(pinEl);
+  }
 
   document.getElementById("clear-dir-office-btn")?.classList.add("hidden");
-  document.getElementById("clear-dir-pin-btn")?.classList.add("hidden");
   if (directoryActiveSmartOfficeFilter) {
     const searchEl = document.getElementById("directory-filter-input");
     if (searchEl) {
@@ -1073,10 +1120,15 @@ function goToDirectoryOffice(officeName) {
   if (typeof closeCrossOfficeDuplicatesModal === "function") {
     closeCrossOfficeDuplicatesModal();
   }
-  switchDashboardView("directory");
   if (directoryViewMode !== "cards") {
-    setDirectoryViewMode("cards");
+    directoryViewMode = "cards";
+    document.getElementById("dir-view-cards-btn")?.classList.add("active");
+    document.getElementById("dir-view-table-btn")?.classList.remove("active");
+    document
+      .getElementById("dir-view-mode-switch")
+      ?.classList.remove("is-table");
   }
+  switchDashboardView("directory");
 
   const filterInput = document.getElementById("directory-filter-input");
   if (filterInput) {
@@ -1201,8 +1253,9 @@ function openDirectoryChipActions(chipEl) {
   const bar = document.getElementById("directory-floating-bar");
   if (!bar) return;
 
+  const wasOpen = bar.classList.contains("open");
   const isSameAlreadyOpen =
-    bar.classList.contains("open") &&
+    wasOpen &&
     (chipEl.classList.contains("selected-chip") ||
       (chipEl.getAttribute("data-record-id") &&
         chipEl.getAttribute("data-record-id") ===
@@ -1309,10 +1362,10 @@ function openDirectoryChipActions(chipEl) {
       </div>
     `;
 
-  positionAndOpenFloatingBar(chipEl, bar);
+  positionAndOpenFloatingBar(chipEl, bar, !wasOpen);
 }
 
-function positionAndOpenFloatingBar(anchorEl, bar) {
+function positionAndOpenFloatingBar(anchorEl, bar, shouldPushHistory = true) {
   const rect = anchorEl.getBoundingClientRect();
   const barWidth = bar.offsetWidth;
   const barHeight = bar.offsetHeight;
@@ -1338,6 +1391,9 @@ function positionAndOpenFloatingBar(anchorEl, bar) {
 
   anchorEl.classList.add("selected-chip");
   bar.classList.add("open");
+  if (shouldPushHistory && typeof window.pushPwaNavStep === "function") {
+    window.pushPwaNavStep("popover");
+  }
   if (navigator.vibrate) navigator.vibrate(30);
 }
 
@@ -1350,8 +1406,9 @@ function openDirectoryOfficeActions(rowEl) {
   const pin = rowEl.getAttribute("data-pin") || "";
   if (!office) return;
 
+  const wasOpen = bar.classList.contains("open");
   const isSameAlreadyOpen =
-    bar.classList.contains("open") &&
+    wasOpen &&
     (rowEl.classList.contains("selected-chip") ||
       bar.getAttribute("data-open-office") === office);
 
@@ -1383,7 +1440,7 @@ function openDirectoryOfficeActions(rowEl) {
         </div>
       `;
 
-  positionAndOpenFloatingBar(rowEl, bar);
+  positionAndOpenFloatingBar(rowEl, bar, !wasOpen);
 }
 
 // First tap outside closes the open options; second tap opens a new address
@@ -1429,8 +1486,8 @@ let activeParentOfficeMeta = { office: "", pin: "" };
 
 function getOfficeStaffCount(officeName) {
   const rec =
-    typeof getOfficeStaffByName === "function"
-      ? getOfficeStaffByName(officeName)
+    typeof getDeliveryOfficeByName === "function"
+      ? getDeliveryOfficeByName(officeName)
       : null;
   if (!rec) return 0;
 
@@ -1461,8 +1518,6 @@ function showParentOfficeDetailsModal(officeName, pinNumber = "") {
   const existing =
     typeof getDeliveryOfficeByName === "function"
       ? getDeliveryOfficeByName(cleanOffice)
-      : typeof getOfficeStaffByName === "function"
-      ? getOfficeStaffByName(cleanOffice)
       : null;
 
   const officeType =
@@ -2501,41 +2556,13 @@ function getTextMatchedQuickDeleteItems() {
 }
 
 function matchesQuickDeleteCategoryFilter(item) {
-  if (activeQuickDeleteFilters.size === 0) return true;
-  const { isOffice, isPriority, isUnverified, isRegular } =
-    getDirectoryItemFlags(item);
-  if (activeQuickDeleteFilters.has("office") && isOffice) return true;
-  if (activeQuickDeleteFilters.has("priority") && isPriority) return true;
-  if (activeQuickDeleteFilters.has("regular") && isRegular) return true;
-  if (activeQuickDeleteFilters.has("unverified") && isUnverified) return true;
-  return false;
+  return matchesCategoryFilterSet(item, activeQuickDeleteFilters);
 }
 
 function getFilteredQuickDeleteItems(textMatchedOverride = null) {
   const textMatched = textMatchedOverride || getTextMatchedQuickDeleteItems();
   if (activeQuickDeleteFilters.size === 0) return textMatched;
   return textMatched.filter(matchesQuickDeleteCategoryFilter);
-}
-
-function handleQuickDeleteFilterInput() {
-  const input = document.getElementById("quick-delete-filter-input");
-  const clearBtn = document.getElementById("clear-quick-delete-filter-btn");
-  if (clearBtn && input) {
-    clearBtn.classList.toggle("hidden", input.value.length === 0);
-  }
-  renderQuickDeleteChips();
-}
-
-function clearQuickDeleteFilterInput() {
-  const input = document.getElementById("quick-delete-filter-input");
-  if (input) {
-    input.value = "";
-    input.focus();
-  }
-  document
-    .getElementById("clear-quick-delete-filter-btn")
-    ?.classList.add("hidden");
-  renderQuickDeleteChips();
 }
 
 function toggleQuickDeleteFilterChip(type) {
@@ -2561,47 +2588,7 @@ function toggleQuickDeleteFilterChip(type) {
 }
 
 function updateQuickDeleteFilterUI(textMatchedItems) {
-  let allCount = 0;
-  let officeCount = 0;
-  let priorityCount = 0;
-  let regularCount = 0;
-  let unverifiedCount = 0;
-
-  for (let i = 0; i < textMatchedItems.length; i++) {
-    allCount++;
-    const { isOffice, isPriority, isRegular, isUnverified } =
-      getDirectoryItemFlags(textMatchedItems[i]);
-    if (isOffice) officeCount++;
-    if (isPriority) priorityCount++;
-    if (isRegular) regularCount++;
-    if (isUnverified) unverifiedCount++;
-  }
-
-  const setTxt = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = val;
-  };
-
-  setTxt("qd-count-all", allCount);
-  setTxt("qd-count-office", officeCount);
-  setTxt("qd-count-priority", priorityCount);
-  setTxt("qd-count-regular", regularCount);
-  setTxt("qd-count-unverified", unverifiedCount);
-
-  const isAll = activeQuickDeleteFilters.size === 0;
-  document.getElementById("qd-chip-all")?.classList.toggle("active", isAll);
-
-  const syncChip = (id, key, count) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.classList.toggle("active", activeQuickDeleteFilters.has(key));
-    el.classList.toggle("is-empty", count === 0);
-  };
-
-  syncChip("qd-chip-office", "office", officeCount);
-  syncChip("qd-chip-priority", "priority", priorityCount);
-  syncChip("qd-chip-regular", "regular", regularCount);
-  syncChip("qd-chip-unverified", "unverified", unverifiedCount);
+  syncModalCategoryChipsUI(textMatchedItems, activeQuickDeleteFilters, "qd");
 
   document
     .getElementById("quick-delete-category-bar")
@@ -2649,10 +2636,10 @@ function quickDeleteForOffice(officeName, pinNumber) {
   }${cleanPin ? ` • 📍 ${cleanPin}` : ""}`;
 
   const filterInput = document.getElementById("quick-delete-filter-input");
-  if (filterInput) filterInput.value = "";
-  document
-    .getElementById("clear-quick-delete-filter-btn")
-    ?.classList.add("hidden");
+  if (filterInput) {
+    filterInput.value = "";
+    window.syncInputClearButton?.(filterInput);
+  }
 
   const catChips = document.getElementById("quick-delete-category-chips");
   if (catChips) catChips.scrollLeft = 0;
@@ -3286,14 +3273,7 @@ function getTextMatchedQuickPriorityItems() {
 }
 
 function matchesQuickPriorityCategoryFilter(item) {
-  if (activeQuickPriorityFilters.size === 0) return true;
-  const { isOffice, isPriority, isUnverified, isRegular } =
-    getDirectoryItemFlags(item);
-  if (activeQuickPriorityFilters.has("office") && isOffice) return true;
-  if (activeQuickPriorityFilters.has("priority") && isPriority) return true;
-  if (activeQuickPriorityFilters.has("regular") && isRegular) return true;
-  if (activeQuickPriorityFilters.has("unverified") && isUnverified) return true;
-  return false;
+  return matchesCategoryFilterSet(item, activeQuickPriorityFilters);
 }
 
 function toggleQuickPriorityShowAll() {
@@ -3331,47 +3311,7 @@ function toggleQuickPriorityFilterChip(type) {
 }
 
 function updateQuickPriorityFilterUI(textMatchedItems) {
-  let allCount = 0;
-  let officeCount = 0;
-  let priorityCount = 0;
-  let regularCount = 0;
-  let unverifiedCount = 0;
-
-  for (let i = 0; i < textMatchedItems.length; i++) {
-    allCount++;
-    const { isOffice, isPriority, isRegular, isUnverified } =
-      getDirectoryItemFlags(textMatchedItems[i]);
-    if (isOffice) officeCount++;
-    if (isPriority) priorityCount++;
-    if (isRegular) regularCount++;
-    if (isUnverified) unverifiedCount++;
-  }
-
-  const setTxt = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = val;
-  };
-
-  setTxt("qp-count-all", allCount);
-  setTxt("qp-count-office", officeCount);
-  setTxt("qp-count-priority", priorityCount);
-  setTxt("qp-count-regular", regularCount);
-  setTxt("qp-count-unverified", unverifiedCount);
-
-  const isAll = activeQuickPriorityFilters.size === 0;
-  document.getElementById("qp-chip-all")?.classList.toggle("active", isAll);
-
-  const syncChip = (id, key, count) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.classList.toggle("active", activeQuickPriorityFilters.has(key));
-    el.classList.toggle("is-empty", count === 0);
-  };
-
-  syncChip("qp-chip-office", "office", officeCount);
-  syncChip("qp-chip-priority", "priority", priorityCount);
-  syncChip("qp-chip-regular", "regular", regularCount);
-  syncChip("qp-chip-unverified", "unverified", unverifiedCount);
+  syncModalCategoryChipsUI(textMatchedItems, activeQuickPriorityFilters, "qp");
 
   document
     .getElementById("quick-priority-category-bar")
@@ -3606,66 +3546,43 @@ function saveQuickPriorityModal() {
     .map((id) => byId.get(String(id)))
     .filter(Boolean);
 
-  const buildChipsBlock = (label, items, prefix, extraCls = "") => {
-    if (items.length === 0) return "";
-    const MAX = 30;
-    const chips = items
-      .slice(0, MAX)
-      .map(
-        (it) =>
-          `<span class="confirm-chip ${extraCls}">${prefix}${escapeHTML(
-            it.Address
-          )}</span>`
-      )
-      .join("");
-    const extra =
-      items.length > MAX
-        ? `<span class="confirm-chip">+${items.length - MAX} more</span>`
-        : "";
-    return `
-      <div class="confirm-chips-section">
-        <span class="confirm-chips-label">${escapeHTML(label)}</span>
-        <div class="confirm-chips-wrap">${chips}${extra}</div>
-      </div>`;
-  };
-
   const officeName = activeQuickPriorityOffice.office || "Selected Office";
   const officePin = activeQuickPriorityOffice.pin || "N/A";
 
   const bodyHtml = `
-    <div class="confirm-hero-box">
-      <div class="confirm-hero-office">🏢 ${escapeHTML(officeName)}</div>
-      <div class="confirm-hero-meta">
-        <span>📍 PIN: ${escapeHTML(officePin)}</span>
-        <span>•</span>
-        <span>${totalChanges} ${
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office">🏢 ${escapeHTML(officeName)}</div>
+        <div class="confirm-hero-meta">
+          <span>📍 PIN: ${escapeHTML(officePin)}</span>
+          <span>•</span>
+          <span>${totalChanges} ${
     totalChanges === 1 ? "change" : "changes"
   }</span>
+        </div>
       </div>
-    </div>
-
-    <div class="confirm-stat-grid">
-      <div class="confirm-stat-tile">
-        <span>Added to Priority</span>
-        <strong style="color:#d97706;">+${promoteIds.length}</strong>
+  
+      <div class="confirm-stat-grid">
+        <div class="confirm-stat-tile">
+          <span>Added to Priority</span>
+          <strong style="color:#d97706;">+${promoteIds.length}</strong>
+        </div>
+        <div class="confirm-stat-tile">
+          <span>Removed from Priority</span>
+          <strong>-${demoteIds.length}</strong>
+        </div>
       </div>
-      <div class="confirm-stat-tile">
-        <span>Removed from Priority</span>
-        <strong>-${demoteIds.length}</strong>
-      </div>
-    </div>
-
-    ${buildChipsBlock(
-      `Marking as ⚡ Priority (+${promotedItems.length})`,
-      promotedItems,
-      "⚡ ",
-      "is-dup"
-    )}
-    ${buildChipsBlock(
-      `Removing from Priority (-${demotedItems.length})`,
-      demotedItems,
-      "• "
-    )}
+  
+      ${buildConfirmAddressChipsSection(
+        `Marking as ⚡ Priority (+${promotedItems.length})`,
+        promotedItems,
+        "⚡ ",
+        "is-dup"
+      )}
+      ${buildConfirmAddressChipsSection(
+        `Removing from Priority (-${demotedItems.length})`,
+        demotedItems,
+        "• "
+      )}
 
     <div class="confirm-callout is-info">
       🌐 <strong>Shared Update:</strong> Priority ranking updates immediately for all DakMitra staff.
@@ -3845,14 +3762,7 @@ function getTextMatchedQuickVerifyItems() {
 }
 
 function matchesQuickVerifyCategoryFilter(item) {
-  if (activeQuickVerifyFilters.size === 0) return true;
-  const { isOffice, isPriority, isUnverified, isRegular } =
-    getDirectoryItemFlags(item);
-  if (activeQuickVerifyFilters.has("office") && isOffice) return true;
-  if (activeQuickVerifyFilters.has("priority") && isPriority) return true;
-  if (activeQuickVerifyFilters.has("regular") && isRegular) return true;
-  if (activeQuickVerifyFilters.has("unverified") && isUnverified) return true;
-  return false;
+  return matchesCategoryFilterSet(item, activeQuickVerifyFilters);
 }
 
 function getFilteredQuickVerifyItems(textMatchedOverride = null) {
@@ -3905,47 +3815,7 @@ function toggleQuickVerifyFilterChip(type) {
 }
 
 function updateQuickVerifyFilterUI(textMatchedItems) {
-  let allCount = 0;
-  let officeCount = 0;
-  let priorityCount = 0;
-  let regularCount = 0;
-  let unverifiedCount = 0;
-
-  for (let i = 0; i < textMatchedItems.length; i++) {
-    allCount++;
-    const { isOffice, isPriority, isRegular, isUnverified } =
-      getDirectoryItemFlags(textMatchedItems[i]);
-    if (isOffice) officeCount++;
-    if (isPriority) priorityCount++;
-    if (isRegular) regularCount++;
-    if (isUnverified) unverifiedCount++;
-  }
-
-  const setTxt = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = val;
-  };
-
-  setTxt("qv-count-all", allCount);
-  setTxt("qv-count-office", officeCount);
-  setTxt("qv-count-priority", priorityCount);
-  setTxt("qv-count-regular", regularCount);
-  setTxt("qv-count-unverified", unverifiedCount);
-
-  const isAll = activeQuickVerifyFilters.size === 0;
-  document.getElementById("qv-chip-all")?.classList.toggle("active", isAll);
-
-  const syncChip = (id, key, count) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.classList.toggle("active", activeQuickVerifyFilters.has(key));
-    el.classList.toggle("is-empty", count === 0);
-  };
-
-  syncChip("qv-chip-office", "office", officeCount);
-  syncChip("qv-chip-priority", "priority", priorityCount);
-  syncChip("qv-chip-regular", "regular", regularCount);
-  syncChip("qv-chip-unverified", "unverified", unverifiedCount);
+  syncModalCategoryChipsUI(textMatchedItems, activeQuickVerifyFilters, "qv");
 
   document
     .getElementById("quick-verify-category-bar")
@@ -4282,29 +4152,6 @@ function saveQuickVerifyModal() {
     .map((id) => byId.get(String(id)))
     .filter(Boolean);
 
-  const buildChipsBlock = (label, items, prefix, extraCls = "") => {
-    if (items.length === 0) return "";
-    const MAX = 30;
-    const chips = items
-      .slice(0, MAX)
-      .map(
-        (it) =>
-          `<span class="confirm-chip ${extraCls}">${prefix}${escapeHTML(
-            it.Address
-          )}</span>`
-      )
-      .join("");
-    const extra =
-      items.length > MAX
-        ? `<span class="confirm-chip">+${items.length - MAX} more</span>`
-        : "";
-    return `
-      <div class="confirm-chips-section">
-        <span class="confirm-chips-label">${escapeHTML(label)}</span>
-        <div class="confirm-chips-wrap">${chips}${extra}</div>
-      </div>`;
-  };
-
   const officeName = activeQuickVerifyOffice.office || "Selected Office";
   const officePin = activeQuickVerifyOffice.pin || "N/A";
   const isUnverifyOnly = verifyIds.length === 0 && unverifyIds.length > 0;
@@ -4315,41 +4162,43 @@ function saveQuickVerifyModal() {
       : `<div class="confirm-callout is-success">✅ Publishes immediately for all staff and unlocks these addresses in Learn &amp; Quiz.</div>`;
 
   const bodyHtml = `
-    <div class="confirm-hero-box">
-      <div class="confirm-hero-office">🏢 ${escapeHTML(officeName)}</div>
-      <div class="confirm-hero-meta">
-        <span>📍 PIN: ${escapeHTML(officePin)}</span>
-        <span>•</span>
-        <span>${totalChanges} ${
+      <div class="confirm-hero-box">
+        <div class="confirm-hero-office">🏢 ${escapeHTML(officeName)}</div>
+        <div class="confirm-hero-meta">
+          <span>📍 PIN: ${escapeHTML(officePin)}</span>
+          <span>•</span>
+          <span>${totalChanges} ${
     totalChanges === 1 ? "change" : "changes"
   }</span>
+        </div>
       </div>
-    </div>
-
-    <div class="confirm-stat-grid">
-      <div class="confirm-stat-tile">
-        <span>Marking Verified</span>
-        <strong style="color:var(--success-text);">+${verifyIds.length}</strong>
+  
+      <div class="confirm-stat-grid">
+        <div class="confirm-stat-tile">
+          <span>Marking Verified</span>
+          <strong style="color:var(--success-text);">+${
+            verifyIds.length
+          }</strong>
+        </div>
+        <div class="confirm-stat-tile">
+          <span>Unverifying</span>
+          <strong style="color:${
+            unverifyIds.length > 0 ? "#dc2626" : "var(--text)"
+          };">-${unverifyIds.length}</strong>
+        </div>
       </div>
-      <div class="confirm-stat-tile">
-        <span>Unverifying</span>
-        <strong style="color:${
-          unverifyIds.length > 0 ? "#dc2626" : "var(--text)"
-        };">-${unverifyIds.length}</strong>
-      </div>
-    </div>
-
-    ${buildChipsBlock(
-      `Marking as ✓ Verified (+${verifyItems.length})`,
-      verifyItems,
-      "✓ "
-    )}
-    ${buildChipsBlock(
-      `Undoing Verification (-${unverifyItems.length})`,
-      unverifyItems,
-      "↩ ",
-      "is-dup"
-    )}
+  
+      ${buildConfirmAddressChipsSection(
+        `Marking as ✓ Verified (+${verifyItems.length})`,
+        verifyItems,
+        "✓ "
+      )}
+      ${buildConfirmAddressChipsSection(
+        `Undoing Verification (-${unverifyItems.length})`,
+        unverifyItems,
+        "↩ ",
+        "is-dup"
+      )}
 
     ${calloutHtml}
   `;
@@ -4874,7 +4723,10 @@ function selectDuplicatesOffice(officeName) {
   dupOfficePanelOpen = false;
 
   const filterInput = document.getElementById("dup-office-filter");
-  if (filterInput) filterInput.value = "";
+  if (filterInput) {
+    filterInput.value = "";
+    window.syncInputClearButton?.(filterInput);
+  }
 
   if (navigator.vibrate) navigator.vibrate(15);
   renderCrossOfficeDuplicatesModal(true, true);
@@ -4884,7 +4736,10 @@ function clearDuplicatesOfficeFilter() {
   dupModalState.officeFilter = "";
   dupModalState.visibleLimit = DUP_MODAL_PAGE_SIZE;
   const filterInput = document.getElementById("dup-office-filter");
-  if (filterInput) filterInput.value = "";
+  if (filterInput) {
+    filterInput.value = "";
+    window.syncInputClearButton?.(filterInput);
+  }
 
   if (navigator.vibrate) navigator.vibrate(15);
   renderCrossOfficeDuplicatesModal(true, true);
@@ -4968,8 +4823,14 @@ function resetDuplicatesModalFilters() {
   dupOfficePanelOpen = false;
   const searchEl = document.getElementById("dup-search-input");
   const officeEl = document.getElementById("dup-office-filter");
-  if (searchEl) searchEl.value = "";
-  if (officeEl) officeEl.value = "";
+  if (searchEl) {
+    searchEl.value = "";
+    window.syncInputClearButton?.(searchEl);
+  }
+  if (officeEl) {
+    officeEl.value = "";
+    window.syncInputClearButton?.(officeEl);
+  }
   renderCrossOfficeDuplicatesModal(true, true);
 }
 

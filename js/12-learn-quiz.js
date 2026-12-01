@@ -624,14 +624,7 @@ function matchesLearnCategory(row, category, progOverride = null) {
     const prog = progOverride || getLearnProgress();
     return isWeakLearnCard(prog.cards[String(row.id)]);
   }
-  const flags =
-    typeof getDirectoryItemFlags === "function"
-      ? getDirectoryItemFlags(row)
-      : {
-          isOffice: Boolean(detectOfficeType(row.Address)),
-          isPriority: Number(row.priority) >= 1,
-          isRegular: !detectOfficeType(row.Address) && Number(row.priority) < 1,
-        };
+  const flags = getDirectoryItemFlags(row);
   if (category === "office") return flags.isOffice;
   if (category === "priority") return flags.isPriority;
   if (category === "regular") return flags.isRegular;
@@ -744,14 +737,7 @@ function renderLearnFilterChips() {
 
   for (let i = 0; i < officeRecords.length; i++) {
     const r = officeRecords[i];
-    const flags =
-      typeof getDirectoryItemFlags === "function"
-        ? getDirectoryItemFlags(r)
-        : {
-            isOffice: Boolean(detectOfficeType(r.Address)),
-            isPriority: Number(r.priority) >= 1,
-            isRegular: !detectOfficeType(r.Address) && Number(r.priority) < 1,
-          };
+    const flags = getDirectoryItemFlags(r);
     if (flags.isOffice) officeTypeCount++;
     if (flags.isPriority) priorityCount++;
     if (flags.isRegular) regularCount++;
@@ -3377,11 +3363,8 @@ function confirmResetLearnProgress() {
       fresh.leaderboardOptIn = keepOptIn;
       saveLearnProgressLocal(fresh, false);
 
-      learnState.fcCurrentRecord = null;
+      resetLearnFlashcardDeck();
       learnState.fcFlipped = false;
-      learnState.fcRecentIds = [];
-      learnState.fcHistory = [];
-      learnState.fcHistoryIndex = -1;
 
       renderLearnOverview();
       renderLearnFilterChips();

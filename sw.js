@@ -1,5 +1,6 @@
-const CACHE_NAME = "po-directory-v72";
+const CACHE_NAME = "po-directory-v73";
 const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
+const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v1";
 
 const IS_LOCAL_DEV =
   self.location.hostname === "localhost" ||
@@ -66,7 +67,11 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys.map((key) => {
-            if (key !== CACHE_NAME && key !== REF_FILES_CACHE_NAME) {
+            if (
+              key !== CACHE_NAME &&
+              key !== REF_FILES_CACHE_NAME &&
+              key !== VENDOR_CDN_CACHE_NAME
+            ) {
               return caches.delete(key);
             }
           })
@@ -98,6 +103,13 @@ self.addEventListener("fetch", (event) => {
     event.request.mode === "navigate" ||
     reqUrl.pathname.endsWith("/index.html") ||
     reqUrl.pathname === "/index.html";
+  const isPersistentVendorCdn =
+    reqUrl.hostname === "cdn.jsdelivr.net" &&
+    (reqUrl.pathname.includes("/pdfjs-dist@") ||
+      reqUrl.pathname.includes("/xlsx/"));
+  const targetCacheName = isPersistentVendorCdn
+    ? VENDOR_CDN_CACHE_NAME
+    : CACHE_NAME;
 
   const cacheKey = isNavigation ? "./index.html" : event.request;
   const fetchInput = isNavigation
@@ -128,7 +140,7 @@ self.addEventListener("fetch", (event) => {
         if (isCacheable) {
           const responseToCache = networkResponse.clone();
           pendingCacheWrite = caches
-            .open(CACHE_NAME)
+            .open(targetCacheName)
             .then((cache) => cache.put(cacheKey, responseToCache))
             .catch(() => {});
         }
@@ -151,7 +163,7 @@ self.addEventListener("fetch", (event) => {
 
   // Production (GitHub Pages) & cross-origin assets: Strict 0ms Cache-First (no redundant boot re-fetches)
   const responsePromise = caches
-    .open(CACHE_NAME)
+    .open(targetCacheName)
     .then((cache) => cache.match(cacheKey, { ignoreSearch: true }))
     .then((cachedResponse) => cachedResponse || fetchAndCache());
 

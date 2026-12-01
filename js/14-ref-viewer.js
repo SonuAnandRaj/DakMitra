@@ -297,6 +297,7 @@ function setRefViewerFindCountUI() {
   }
   if (prevBtn) prevBtn.disabled = total === 0;
   if (nextBtn) nextBtn.disabled = total === 0;
+  window.syncInputClearButton?.(document.getElementById("refv-find-input"));
 }
 
 function syncRefViewerControlsVisibility() {

@@ -135,17 +135,6 @@ function saveInlineEditRecord() {
   );
   const willVerifyOnSave = isUnverifiedRecord(liveRow);
 
-  const renderDiffRow = (icon, oldVal, newVal) => {
-    const o = String(oldVal || "N/A");
-    const n = String(newVal || "N/A");
-    if (o !== n) {
-      return `<div class="confirm-diff-row">${icon} <span style="text-decoration:line-through; color:var(--text-light);">${escapeHTML(
-        o
-      )}</span> ➡️ <b>${escapeHTML(n)}</b></div>`;
-    }
-    return `<div class="confirm-diff-row">${icon} ${escapeHTML(n)}</div>`;
-  };
-
   const sameDupWarningHtml = sameDupItem
     ? `<div class="confirm-callout is-warning">
          ⚠️ <strong>Similar entry already exists in ${escapeHTML(
@@ -162,9 +151,9 @@ function saveInlineEditRecord() {
 
   const bodyHtml = `
     <div class="confirm-hero-box">
-      ${renderDiffRow("📮", recordSnapshot.oldAddress, newAddress)}
-      ${renderDiffRow("🏢", recordSnapshot.oldOffice, newOffice)}
-      ${renderDiffRow("📍", recordSnapshot.oldPin || "N/A", newPin || "N/A")}
+      ${renderConfirmDiffLine("📮", recordSnapshot.oldAddress, newAddress)}
+      ${renderConfirmDiffLine("🏢", recordSnapshot.oldOffice, newOffice)}
+      ${renderConfirmDiffLine("📍", recordSnapshot.oldPin, newPin)}
     </div>
 
     ${sameDupWarningHtml}
@@ -295,23 +284,6 @@ function highlightUpdatedRecord(id) {
     setTimeout(() => el.classList.remove("record-updated-flash"), 1200);
   });
 }
-
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  if (
-    document.getElementById("confirm-modal-overlay")?.classList.contains("show")
-  ) {
-    closeConfirmModal();
-    return;
-  }
-  if (
-    document
-      .getElementById("edit-record-modal-overlay")
-      ?.classList.contains("show")
-  ) {
-    closeEditRecordModal();
-  }
-});
 
 // --- DELETE SINGLE RECORD ---
 function deleteRecord(id) {
@@ -986,12 +958,7 @@ async function viewHistory(postOfficeId) {
       );
     } catch (_) {
       try {
-        for (let i = localStorage.length - 1; i >= 0; i--) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith("dakmitra_history_")) {
-            localStorage.removeItem(k);
-          }
-        }
+        clearAllCachedRecordHistories();
         localStorage.setItem(
           "dakmitra_history_" + postOfficeId,
           JSON.stringify({ html, entries: data })
@@ -1032,17 +999,6 @@ function undoHistoryEntry(historyId) {
   const curAddr = liveRow?.Address || newD.Address || oldD.Address || "";
   const curOff = liveRow?.Office || newD.Office || oldD.Office || "";
   const curPin = liveRow?.Pin ?? newD.Pin ?? oldD.Pin ?? "";
-
-  const renderDiffLine = (icon, fromVal, toVal) => {
-    const f = String(fromVal ?? "").trim() || "N/A";
-    const t = String(toVal ?? "").trim() || "N/A";
-    if (f !== t) {
-      return `<div class="confirm-diff-row">${icon} <span style="text-decoration:line-through; color:var(--text-light);">${escapeHTML(
-        f
-      )}</span> ➡️ <b>${escapeHTML(t)}</b></div>`;
-    }
-    return `<div class="confirm-diff-row">${icon} ${escapeHTML(t)}</div>`;
-  };
 
   let title = "Undo History Change?";
   let confirmBtnText = "Undo Change";
@@ -1142,35 +1098,35 @@ function undoHistoryEntry(historyId) {
       String(oldD.Address).toLowerCase() !== String(newD.Address).toLowerCase();
 
     previewHtml = `
-        <div class="confirm-hero-box">
-          ${
-            nameChanged
-              ? renderDiffLine("📮", curAddr, oldD.Address)
-              : `<div class="confirm-hero-office">📮 ${escapeHTML(
-                  curAddr || "Unknown"
-                )}</div>`
-          }
-          <div class="confirm-hero-meta">
-            <span>🏢 ${escapeHTML(curOff || "Unknown")}</span>
-            <span>•</span>
-            <span>📍 ${escapeHTML(curPin || "N/A")}</span>
-          </div>
-          ${renderDiffLine(
-            "🏷️",
-            tierLabel(curPrio, curAddr),
-            tierLabel(oldPrio, oldD.Address || curAddr)
-          )}
-        </div>`;
+      <div class="confirm-hero-box">
+        ${
+          nameChanged
+            ? renderConfirmDiffLine("📮", curAddr, oldD.Address)
+            : `<div class="confirm-hero-office">📮 ${escapeHTML(
+                curAddr || "Unknown"
+              )}</div>`
+        }
+        <div class="confirm-hero-meta">
+          <span>🏢 ${escapeHTML(curOff || "Unknown")}</span>
+          <span>•</span>
+          <span>📍 ${escapeHTML(curPin || "N/A")}</span>
+        </div>
+        ${renderConfirmDiffLine(
+          "🏷️",
+          tierLabel(curPrio, curAddr),
+          tierLabel(oldPrio, oldD.Address || curAddr)
+        )}
+      </div>`;
   } else {
     title = "Revert to Earlier Version?";
     confirmBtnText = "Revert Edit";
     tone = "priority";
     previewHtml = `
-      <div class="confirm-hero-box">
-        ${renderDiffLine("📮", curAddr, oldD.Address || oldD.address)}
-        ${renderDiffLine("🏢", curOff, oldD.Office || oldD.office)}
-        ${renderDiffLine("📍", curPin, oldD.Pin ?? oldD.pin)}
-      </div>`;
+    <div class="confirm-hero-box">
+      ${renderConfirmDiffLine("📮", curAddr, oldD.Address || oldD.address)}
+      ${renderConfirmDiffLine("🏢", curOff, oldD.Office || oldD.office)}
+      ${renderConfirmDiffLine("📍", curPin, oldD.Pin ?? oldD.pin)}
+    </div>`;
 
     if (
       liveRow &&
@@ -1709,26 +1665,16 @@ async function submitMultipleRecords() {
       tone: "primary",
       bodyHtml,
       onReady: ({ bodyEl, submitBtn }) => {
-        const toggle = bodyEl?.querySelector("#confirm-skip-dups-toggle");
-        const countValEl = bodyEl?.querySelector("#confirm-upload-count-val");
-
-        const syncState = () => {
-          skipDuplicates = Boolean(toggle?.checked);
-          const activeCount = skipDuplicates ? newCount : analysis.totalCount;
-          if (countValEl) countValEl.textContent = `${activeCount} ready`;
-          if (submitBtn) {
-            submitBtn.disabled = activeCount <= 0;
-            submitBtn.textContent = formatLabel(activeCount);
-          }
-          bodyEl
-            ?.querySelectorAll('[data-confirm-dup="1"]')
-            .forEach((chip) =>
-              chip.classList.toggle("is-skipped", skipDuplicates)
-            );
-        };
-
-        if (toggle) toggle.addEventListener("change", syncState);
-        syncState();
+        wireConfirmSkipDupsToggle({
+          bodyEl,
+          submitBtn,
+          newCount,
+          totalCount: analysis.totalCount,
+          formatLabel,
+          onToggle: (skip) => {
+            skipDuplicates = skip;
+          },
+        });
       },
     }
   );
@@ -2661,7 +2607,9 @@ async function uploadExcel() {
               pinOverrodeOfficeCount++;
               if (pinOverrideSamples.length < 4) {
                 pinOverrideSamples.push(
-                  `Row ${sheetRowNum} "${address}": "${office}" → <b>${escapeHTML(
+                  `Row ${sheetRowNum} "${escapeHTML(address)}": "${escapeHTML(
+                    office
+                  )}" → <b>${escapeHTML(
                     officeRec.office_name
                   )}</b> (${escapeHTML(cleanPinDigits)})`
                 );
@@ -3132,30 +3080,16 @@ async function uploadExcel() {
           tone: "primary",
           bodyHtml,
           onReady: ({ bodyEl, submitBtn }) => {
-            const toggle = bodyEl?.querySelector("#confirm-skip-dups-toggle");
-            const countValEl = bodyEl?.querySelector(
-              "#confirm-upload-count-val"
-            );
-
-            const syncState = () => {
-              skipDuplicates = Boolean(toggle?.checked);
-              const activeCount = skipDuplicates
-                ? newCount
-                : analysis.totalCount;
-              if (countValEl) countValEl.textContent = `${activeCount} ready`;
-              if (submitBtn) {
-                submitBtn.disabled = activeCount <= 0;
-                submitBtn.textContent = formatLabel(activeCount);
-              }
-              bodyEl
-                ?.querySelectorAll('[data-confirm-dup="1"]')
-                .forEach((chip) =>
-                  chip.classList.toggle("is-skipped", skipDuplicates)
-                );
-            };
-
-            if (toggle) toggle.addEventListener("change", syncState);
-            syncState();
+            wireConfirmSkipDupsToggle({
+              bodyEl,
+              submitBtn,
+              newCount,
+              totalCount: analysis.totalCount,
+              formatLabel,
+              onToggle: (skip) => {
+                skipDuplicates = skip;
+              },
+            });
           },
         }
       );
@@ -3422,17 +3356,6 @@ const batchRefModalState = {
   libraryOpen: true,
   onSaved: null,
 };
-
-function clearAllCachedRecordHistories() {
-  try {
-    const keys = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith("dakmitra_history_")) keys.push(k);
-    }
-    keys.forEach((k) => localStorage.removeItem(k));
-  } catch (_) {}
-}
 
 async function openPastBatchesModal() {
   if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) {
