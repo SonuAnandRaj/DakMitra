@@ -383,9 +383,25 @@ async function viewHistory(postOfficeId) {
 
   const showCachedHistoryFallback = () => {
     showOfflineToast("Showing cached history.");
-    const savedHistory = localStorage.getItem(
-      "dakmitra_history_" + postOfficeId
-    );
+    let savedHistory = "";
+    try {
+      const raw = localStorage.getItem("dakmitra_history_" + postOfficeId);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && parsed.html) {
+          savedHistory = parsed.html;
+          if (Array.isArray(parsed.entries)) {
+            parsed.entries.forEach((log) => {
+              if (log && log.id) {
+                historyEntriesById.set(String(log.id), log);
+              }
+            });
+          }
+        } else {
+          savedHistory = raw;
+        }
+      }
+    } catch (_) {}
     contentDiv.innerHTML =
       savedHistory ||
       `<ul class="list-container"><li class="list-empty">📴 No internet connection. No cached history for this record.</li></ul>`;
@@ -958,12 +974,16 @@ async function viewHistory(postOfficeId) {
         const k = localStorage.key(i);
         if (k && k.startsWith("dakmitra_history_")) historyKeys.push(k);
       }
+      const serializedPayload = JSON.stringify({ html, entries: data });
       if (historyKeys.length >= 25) {
         historyKeys
           .slice(0, historyKeys.length - 24)
           .forEach((k) => localStorage.removeItem(k));
       }
-      localStorage.setItem("dakmitra_history_" + postOfficeId, html);
+      localStorage.setItem(
+        "dakmitra_history_" + postOfficeId,
+        serializedPayload
+      );
     } catch (_) {
       try {
         for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -972,7 +992,10 @@ async function viewHistory(postOfficeId) {
             localStorage.removeItem(k);
           }
         }
-        localStorage.setItem("dakmitra_history_" + postOfficeId, html);
+        localStorage.setItem(
+          "dakmitra_history_" + postOfficeId,
+          JSON.stringify({ html, entries: data })
+        );
       } catch (__) {}
     }
   } catch (err) {
@@ -2281,7 +2304,7 @@ function renderOfficeAutocomplete({
       const exactMatch = Array.from(officeMap.keys()).find(
         (k) => k.toLowerCase() === trimmed.toLowerCase()
       );
-      if (exactMatch) pinInputEl.value = officeMap.get(exactMatch);
+      pinInputEl.value = exactMatch ? officeMap.get(exactMatch) : "";
     }
   }
 }

@@ -62,7 +62,6 @@ function renderFavorites() {
 
   let html = `<ul class="list-container" style="margin:0; list-style:none;">`;
   favorites.forEach((row) => {
-    const favStyle = getFavoriteBtnStyles(true);
     const liveRec = liveById.get(String(row.id));
     const statusBadgeHtml = liveRec
       ? isUnverifiedRecord(liveRec)
@@ -88,10 +87,8 @@ function renderFavorites() {
       row.address
     )}', '${escapeForOnclick(row.office)}', '${escapeForOnclick(
       row.pin
-    )}', null)" class="toolbar-btn" style="padding: 6px 12px; font-size: 13px; font-weight: 600; border: 1px solid transparent; border-radius: 8px; cursor: pointer; transition: 0.2s; ${
-      favStyle.style
-    }">
-              ${favStyle.icon}
+    )}', null)" class="toolbar-btn" style="padding: 6px 12px; font-size: 13px; font-weight: 600; border: 1px solid transparent; border-radius: 8px; cursor: pointer; transition: 0.2s; color: #f59e0b; background-color: rgba(245, 158, 11, 0.1); display: inline-flex; align-items: center; justify-content: center; gap: 4px;">
+              ${ICON_STAR_FILLED} Saved
             </button>
           </div>
         </li>`;
@@ -1660,9 +1657,27 @@ async function loadApprovalsBatch(forceStart = false) {
       if (sentinelEl) sentinelEl.style.display = "none";
     } else {
       showOfflineToast("Showing cached approvals.", false);
-      const savedHtml = localStorage.getItem(
-        "dakmitra_approvals_cache_" + activeTab
-      );
+      let savedHtml = "";
+      try {
+        const raw = localStorage.getItem(
+          "dakmitra_approvals_cache_" + activeTab
+        );
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object" && parsed.html) {
+            savedHtml = parsed.html;
+            if (Array.isArray(parsed.items)) {
+              parsed.items.forEach((req) => {
+                if (req && req.id !== undefined && req.id !== null) {
+                  approvalsItemsById.set(String(req.id), req);
+                }
+              });
+            }
+          } else {
+            savedHtml = raw;
+          }
+        }
+      } catch (_) {}
       if (contentEl) {
         contentEl.innerHTML =
           savedHtml ||
@@ -1871,7 +1886,26 @@ async function loadApprovalsBatch(forceStart = false) {
         cache.totalCount = totalCount;
         cache.page = 1;
         try {
-          localStorage.setItem("dakmitra_approvals_cache_" + activeTab, html);
+          localStorage.setItem(
+            "dakmitra_approvals_cache_" + activeTab,
+            JSON.stringify({
+              html,
+              items: rows.map((r) => ({
+                id: r.id,
+                post_office_id: r.post_office_id,
+                action_type: r.action_type,
+                proposed_data: r.proposed_data,
+                original_data: r.original_data,
+                status: r.status,
+                po_address: r.po_address,
+                po_office: r.po_office,
+                po_pin: r.po_pin,
+                po_is_deleted: r.po_is_deleted,
+                requester_name: r.requester_name,
+                vote_count: r.vote_count,
+              })),
+            })
+          );
         } catch (_) {}
       }
     } else {

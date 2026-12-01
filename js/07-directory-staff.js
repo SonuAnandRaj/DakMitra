@@ -1016,7 +1016,6 @@ function renderDirectoryBatch() {
 
     html += `
           </div>
-          <div class="directory-action-tray"></div>
         </div>
       `;
   });

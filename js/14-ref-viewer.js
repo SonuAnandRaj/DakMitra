@@ -971,13 +971,18 @@ function buildPdfPageSlots() {
 async function renderPdfSlotCanvas(pageNum) {
   const slot = refViewerState.pdfSlots[pageNum - 1];
   const pdfDoc = refViewerState.pdfDoc;
-  if (!slot || !pdfDoc || slot.rendering) return;
+  if (!slot || !pdfDoc) return;
+  if (slot.rendering) {
+    slot.needsRerender = true;
+    return;
+  }
 
   const scale = getEffectivePdfScale();
   if (Math.abs(slot.renderedScale - scale) < 0.01) return;
 
   const seq = refViewerState.openSeq;
   slot.rendering = true;
+  slot.needsRerender = false;
 
   try {
     const page = await pdfDoc.getPage(pageNum);
@@ -1006,6 +1011,10 @@ async function renderPdfSlotCanvas(pageNum) {
     console.warn(`PDF page ${pageNum} render error:`, err?.message || err);
   } finally {
     slot.rendering = false;
+    if (slot.needsRerender && seq === refViewerState.openSeq) {
+      slot.needsRerender = false;
+      renderPdfSlotCanvas(pageNum);
+    }
   }
 }
 

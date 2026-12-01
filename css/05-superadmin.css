@@ -696,17 +696,6 @@ body.keyboard-open #view-superadmin #superadmin-display-area {
 }
 
 /* --- SUPERADMIN BULK SELECT MODE & FLOATING BAR --- */
-.sa-users-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sa-users-toolbar input {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
 
 .sa-select-mode-btn {
   flex-shrink: 0;

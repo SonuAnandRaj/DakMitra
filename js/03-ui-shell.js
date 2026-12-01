@@ -635,6 +635,35 @@ function switchDashboardView(viewId) {
     };
   }
 
+  ["openDirectoryChipActions", "openDirectoryOfficeActions"].forEach(
+    (fnName) => {
+      const origFn = window[fnName];
+      if (typeof origFn !== "function") return;
+      window[fnName] = function () {
+        const bar = document.getElementById("directory-floating-bar");
+        const wasOpen = bar?.classList.contains("open");
+        origFn.apply(this, arguments);
+        if (!wasOpen && bar?.classList.contains("open")) {
+          pushNavStep("popover");
+        }
+      };
+    }
+  );
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const openModals = Array.from(
+      document.querySelectorAll(DISMISSIBLE_MODAL_SELECTOR)
+    ).sort(
+      (a, b) =>
+        (parseInt(getComputedStyle(a).zIndex, 10) || 0) -
+        (parseInt(getComputedStyle(b).zIndex, 10) || 0)
+    );
+    if (openModals.length === 0) return;
+    e.preventDefault();
+    openModals[openModals.length - 1].classList.remove("show");
+  });
+
   const modalObserver = new MutationObserver((mutations) => {
     if (isHandlingPopstate) return;
     for (const m of mutations) {
@@ -2046,7 +2075,23 @@ function filterHelpGuide(resetScroll = false) {
       }
     }
 
+    const submitForm = currentInput.closest(
+      "#auth-form, #fp-request-step, #fp-reset-step, #change-password-form"
+    );
     currentInput.blur();
+
+    if (submitForm) {
+      const primaryBtn = submitForm.querySelector(".dm-btn-primary");
+      if (
+        primaryBtn &&
+        (primaryBtn.disabled || primaryBtn.classList.contains("is-loading"))
+      ) {
+        return;
+      }
+      submitForm.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true })
+      );
+    }
   });
 
   document.addEventListener("focusin", function (e) {
@@ -2084,7 +2129,15 @@ function filterHelpGuide(resetScroll = false) {
     ).filter((el) => el.offsetParent !== null && !el.disabled && !el.readOnly);
 
     const isLast = visibleInputs.indexOf(input) === visibleInputs.length - 1;
-    input.setAttribute("enterkeyhint", isLast ? "done" : "next");
+    const isSubmittableForm = Boolean(
+      input.closest(
+        "#auth-form, #fp-request-step, #fp-reset-step, #change-password-form"
+      )
+    );
+    input.setAttribute(
+      "enterkeyhint",
+      isLast ? (isSubmittableForm ? "go" : "done") : "next"
+    );
   });
 })();
 

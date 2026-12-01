@@ -218,6 +218,10 @@ Deno.serve(async (req) => {
         .from("post_offices_history")
         .update({ approved_by: null })
         .eq("approved_by", targetUserId);
+      await adminClient
+        .from("post_offices_history")
+        .update({ reverted_by: null })
+        .eq("reverted_by", targetUserId);
 
       // 1b. Clean up user's profile avatars in Storage (safe if bucket doesn't exist yet)
       try {
@@ -238,6 +242,10 @@ Deno.serve(async (req) => {
         .update({ last_approved_by: null })
         .eq("last_approved_by", targetUserId);
       await adminClient
+        .from("edit_requests")
+        .update({ reverted_by: null })
+        .eq("reverted_by", targetUserId);
+      await adminClient
         .from("feedback_items")
         .update({ reviewed_by: null })
         .eq("reviewed_by", targetUserId);
@@ -249,6 +257,10 @@ Deno.serve(async (req) => {
         .from("upload_batches")
         .update({ created_by: null })
         .eq("created_by", targetUserId);
+      await adminClient
+        .from("upload_batches")
+        .update({ reverted_by: null })
+        .eq("reverted_by", targetUserId);
       await adminClient
         .from("auth_alerts")
         .update({ user_id: null })

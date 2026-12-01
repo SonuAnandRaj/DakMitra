@@ -245,25 +245,6 @@ function setButtonState(btn, state, label = "") {
   }
 }
 
-// --- SHARED FAVORITE BUTTON STYLE HELPER ---
-function getFavoriteBtnStyles(isFav, isTable = false) {
-  const starIcon = isFav
-    ? `${ICON_STAR_FILLED} Saved`
-    : `${ICON_STAR_OUTLINE} Save`;
-  const iconOnly = isFav ? ICON_STAR_FILLED : ICON_STAR_OUTLINE;
-
-  return {
-    icon: isTable ? iconOnly : starIcon,
-    style: isFav
-      ? `color: #f59e0b; background-color: rgba(245, 158, 11, 0.1); display: ${
-          isTable ? "inline-flex" : "flex"
-        }; align-items: center; justify-content: center; gap: 4px;`
-      : `color: var(--text-light); background-color: var(--input-bg); display: ${
-          isTable ? "inline-flex" : "flex"
-        }; align-items: center; justify-content: center; gap: 4px;`,
-  };
-}
-
 // --- CUSTOM CONFIRM & ALERT MODALS ---
 const CONFIRM_TONE_PRESETS = {
   danger: {

@@ -322,7 +322,6 @@ let cachedDuplicateResolutions = [];
 let duplicateResolutionByKeyMap = new Map();
 let cachedOfficeStaff = cachedDeliveryOffices;
 let officeStaffByKeyMap = deliveryOfficeByKeyMap;
-let fuse = null;
 let viewMode = "list";
 
 // Navigation order for swipe gestures

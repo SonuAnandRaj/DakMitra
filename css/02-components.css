@@ -1003,12 +1003,6 @@ body.keyboard-open .toast {
   transform: translateY(0) scale(1);
 }
 
-.modal-icon {
-  font-size: 36px;
-  margin-bottom: 16px;
-  animation: pulseText 2s infinite alternate;
-}
-
 .modal-title {
   font-size: 20px;
   font-weight: 800;
@@ -1046,15 +1040,6 @@ body.keyboard-open .toast {
 
 [data-theme="dark"] .modal-btn-cancel {
   background: var(--input-bg);
-}
-
-.modal-btn-danger {
-  background: #ef4444;
-  color: #ffffff;
-}
-
-.modal-btn-danger:hover {
-  background: #dc2626;
 }
 
 #history-modal-content {

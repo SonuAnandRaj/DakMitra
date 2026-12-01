@@ -462,6 +462,10 @@ async function saToggleDirectoryVisibility(userId, hide, userName) {
     );
     if (error) throw error;
 
+    localStorage.removeItem("dakmitra_members_cache");
+    if (typeof membersDirectoryLoaded !== "undefined") {
+      membersDirectoryLoaded = false;
+    }
     showToast(
       hide
         ? `🙈 ${userName} hidden from Employees tab.`
@@ -616,6 +620,12 @@ async function saRunBulkAction(action) {
           : "ℹ️ No selected users needed changes.",
         count > 0 ? "success" : "info"
       );
+      if (action === "HIDE_DIRECTORY" || action === "SHOW_DIRECTORY") {
+        localStorage.removeItem("dakmitra_members_cache");
+        if (typeof membersDirectoryLoaded !== "undefined") {
+          membersDirectoryLoaded = false;
+        }
+      }
       toggleSuperadminBulkMode(false);
       await loadSuperadminUsers(true);
       return true;

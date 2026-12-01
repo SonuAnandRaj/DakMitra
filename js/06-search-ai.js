@@ -1220,23 +1220,12 @@ function triggerSearch(hidePanels = false, options = {}) {
 }
 
 function clearSearchInput() {
-  window.speechSynthesis.cancel();
-
-  if (window.activeRecognition) {
-    window.activeRecognition.abort();
-    window.activeRecognition = null;
-  }
+  stopActiveVoiceSearch();
 
   clearTimeout(aiSearchDebounceTimer);
   if (aiActiveAbortController) {
     aiActiveAbortController.abort();
     aiActiveAbortController = null;
-  }
-
-  const micBtn = document.getElementById("mic-btn");
-  if (micBtn) {
-    micBtn.classList.remove("listening");
-    micBtn.style.color = "";
   }
 
   const searchInput = document.getElementById("search-input");
@@ -1913,7 +1902,7 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
   }
 
   const activeQuery = document.getElementById("search-input").value.trim();
-  if (activeQuery.length >= 2) {
+  if (activeQuery.length >= 3) {
     displayArea.insertAdjacentHTML(
       "beforeend",
       `

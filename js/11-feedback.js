@@ -509,9 +509,6 @@ function openFeedbackImageLightbox(src, title) {
     readOnly: true,
     isScreenshot: true,
   });
-  document
-    .getElementById("avatar-lightbox-frame")
-    ?.classList.add("is-screenshot");
 }
 
 function previewPendingFeedbackScreenshot() {
@@ -1140,7 +1137,25 @@ async function loadFeedbackBatch(forceStart = false) {
       if (sentinel) sentinel.style.display = "none";
     } else {
       showOfflineToast("Showing cached feedback board.", false);
-      const savedHtml = localStorage.getItem(FEEDBACK_CACHE_KEY);
+      let savedHtml = "";
+      try {
+        const raw = localStorage.getItem(FEEDBACK_CACHE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object" && parsed.html) {
+            savedHtml = parsed.html;
+            if (Array.isArray(parsed.items)) {
+              parsed.items.forEach((it) => {
+                if (it && it.id !== undefined && it.id !== null) {
+                  feedbackItemsById.set(String(it.id), it);
+                }
+              });
+            }
+          } else {
+            savedHtml = raw;
+          }
+        }
+      } catch (_) {}
       if (contentDiv) {
         contentDiv.innerHTML =
           savedHtml ||
@@ -1257,7 +1272,37 @@ async function loadFeedbackBatch(forceStart = false) {
           totalCount,
         };
         try {
-          localStorage.setItem(FEEDBACK_CACHE_KEY, html);
+          localStorage.setItem(
+            FEEDBACK_CACHE_KEY,
+            JSON.stringify({
+              html,
+              items: rows.map((r) => ({
+                id: r.id,
+                user_id: r.user_id,
+                type: r.type,
+                category: r.category,
+                severity: r.severity,
+                title: r.title,
+                description: r.description,
+                status: r.status,
+                attachment_path: r.attachment_path,
+                device_meta: r.device_meta,
+                admin_response: r.admin_response,
+                resolved_in_version: r.resolved_in_version,
+                reviewed_by: r.reviewed_by,
+                reviewed_at: r.reviewed_at,
+                created_at: r.created_at,
+                updated_at: r.updated_at,
+                reporter_name: r.reporter_name,
+                reporter_emp_id: r.reporter_emp_id,
+                reporter_is_admin: r.reporter_is_admin,
+                reviewer_name: r.reviewer_name,
+                reviewer_emp_id: r.reviewer_emp_id,
+                vote_count: r.vote_count,
+                has_user_voted: r.has_user_voted,
+              })),
+            })
+          );
         } catch (_) {}
       }
     } else {

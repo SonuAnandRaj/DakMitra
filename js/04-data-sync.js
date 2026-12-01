@@ -40,10 +40,6 @@ function getDeliveryOfficeByName(officeName) {
   return key ? deliveryOfficeByKeyMap.get(key) || null : null;
 }
 
-function getOfficeStaffByName(officeName) {
-  return getDeliveryOfficeByName(officeName);
-}
-
 function persistDeliveryOfficesCache() {
   try {
     localStorage.setItem(
@@ -372,10 +368,6 @@ async function fetchDuplicateResolutionsBackground() {
   }
 }
 
-async function fetchOfficeStaffBackground() {
-  return await fetchDeliveryOfficesBackground(true);
-}
-
 function upsertLocalDeliveryOffice(row) {
   if (!row) return;
   const key = row.office_key || normalizeOfficeKey(row.office_name);
@@ -559,14 +551,6 @@ function removeLocalBranchOfficeStaff(rowOrPoId) {
       renderOfficeStaffViewMode();
     }
   }
-}
-
-function upsertLocalOfficeStaff(row) {
-  upsertLocalDeliveryOffice(row);
-}
-
-function removeLocalOfficeStaff(rowOrId) {
-  removeLocalDeliveryOffice(rowOrId);
 }
 
 // --- DATA FETCHING & STATS ---
@@ -1429,6 +1413,29 @@ function refreshDirectoryInPlace() {
 // --- SUPABASE REALTIME SYNC ---
 let realtimeChannel = null;
 let superadminAlertsChannel = null;
+let syncMetaCatchupTimer = null;
+const pendingSyncMetaTables = new Set();
+
+function scheduleSyncMetaCatchup(tableName) {
+  if (tableName) pendingSyncMetaTables.add(tableName);
+  clearTimeout(syncMetaCatchupTimer);
+  syncMetaCatchupTimer = setTimeout(async () => {
+    const tables = Array.from(pendingSyncMetaTables);
+    pendingSyncMetaTables.clear();
+    if (tables.length === 0 || !navigator.onLine || !supabaseClient) return;
+    const serverMeta = await fetchServerSyncMeta();
+    if (!serverMeta) return;
+    const localMeta = getLocalSyncMeta();
+    let changed = false;
+    tables.forEach((tbl) => {
+      if (serverMeta[tbl] !== undefined && localMeta[tbl] !== serverMeta[tbl]) {
+        localMeta[tbl] = serverMeta[tbl];
+        changed = true;
+      }
+    });
+    if (changed) saveLocalSyncMeta(localMeta);
+  }, 1500);
+}
 
 function initRealtimeSync() {
   if (!supabaseClient || realtimeChannel) return;
@@ -1440,6 +1447,7 @@ function initRealtimeSync() {
       { event: "INSERT", schema: "public", table: "post_offices" },
       (payload) => {
         upsertLocalPostOffice(payload.new);
+        scheduleSyncMetaCatchup("post_offices");
       }
     )
     .on(
@@ -1447,6 +1455,7 @@ function initRealtimeSync() {
       { event: "UPDATE", schema: "public", table: "post_offices" },
       (payload) => {
         upsertLocalPostOffice(payload.new);
+        scheduleSyncMetaCatchup("post_offices");
       }
     )
     .on(
@@ -1454,6 +1463,7 @@ function initRealtimeSync() {
       { event: "DELETE", schema: "public", table: "post_offices" },
       (payload) => {
         if (payload.old?.id) removeLocalPostOffice(payload.old.id);
+        scheduleSyncMetaCatchup("post_offices");
       }
     )
     .on(
@@ -1461,6 +1471,7 @@ function initRealtimeSync() {
       { event: "INSERT", schema: "public", table: "delivery_offices" },
       (payload) => {
         upsertLocalDeliveryOffice(payload.new);
+        scheduleSyncMetaCatchup("delivery_offices");
       }
     )
     .on(
@@ -1468,6 +1479,7 @@ function initRealtimeSync() {
       { event: "UPDATE", schema: "public", table: "delivery_offices" },
       (payload) => {
         upsertLocalDeliveryOffice(payload.new);
+        scheduleSyncMetaCatchup("delivery_offices");
       }
     )
     .on(
@@ -1475,6 +1487,7 @@ function initRealtimeSync() {
       { event: "DELETE", schema: "public", table: "delivery_offices" },
       (payload) => {
         if (payload.old) removeLocalDeliveryOffice(payload.old);
+        scheduleSyncMetaCatchup("delivery_offices");
       }
     )
     .on(
@@ -1482,6 +1495,7 @@ function initRealtimeSync() {
       { event: "INSERT", schema: "public", table: "branch_office_staff" },
       (payload) => {
         upsertLocalBranchOfficeStaff(payload.new);
+        scheduleSyncMetaCatchup("branch_office_staff");
       }
     )
     .on(
@@ -1489,6 +1503,7 @@ function initRealtimeSync() {
       { event: "UPDATE", schema: "public", table: "branch_office_staff" },
       (payload) => {
         upsertLocalBranchOfficeStaff(payload.new);
+        scheduleSyncMetaCatchup("branch_office_staff");
       }
     )
     .on(
@@ -1496,6 +1511,7 @@ function initRealtimeSync() {
       { event: "DELETE", schema: "public", table: "branch_office_staff" },
       (payload) => {
         if (payload.old) removeLocalBranchOfficeStaff(payload.old);
+        scheduleSyncMetaCatchup("branch_office_staff");
       }
     )
     .on(
@@ -1611,7 +1627,24 @@ function initRealtimeSync() {
           isCurrentUserSuperadmin &&
           typeof refreshSuperadminPendingBadge === "function"
         ) {
-          refreshSuperadminPendingBadge();
+          const ev = payload.eventType;
+          const newId = payload.new?.id ? String(payload.new.id) : null;
+          const newStatus = payload.new?.approval_status;
+          const cachedUser =
+            ev === "UPDATE" &&
+            newId &&
+            typeof saState !== "undefined" &&
+            Array.isArray(saState.users)
+              ? saState.users.find((u) => String(u.id) === newId)
+              : null;
+
+          // Ignore last_seen_at heartbeats & profile edits when approval_status didn't change
+          const statusUnchanged = Boolean(
+            cachedUser && newStatus && cachedUser.approval_status === newStatus
+          );
+          if (!statusUnchanged) {
+            refreshSuperadminPendingBadge();
+          }
         }
       }
     )

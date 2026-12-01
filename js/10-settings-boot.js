@@ -116,6 +116,9 @@ function clearAppCache() {
       if (typeof invalidateFeedbackCache === "function") {
         invalidateFeedbackCache();
       }
+      if (typeof learnLeaderboardMemCache !== "undefined") {
+        learnLeaderboardMemCache = { ts: 0, rows: null };
+      }
       if (typeof clearBatchReferenceUrlCache === "function") {
         clearBatchReferenceUrlCache();
       }
@@ -194,11 +197,6 @@ async function checkIfAdmin(userId) {
 }
 
 function applyAdminUI() {
-  const adminOnlyExcelCard = document.getElementById("admin-excel-upload");
-  if (adminOnlyExcelCard) {
-    adminOnlyExcelCard.style.display =
-      isCurrentUserAdmin || isCurrentUserSuperadmin ? "block" : "none";
-  }
   if (typeof syncUploadAdminUI === "function") syncUploadAdminUI();
 
   const superadminNav = document.getElementById("nav-superadmin");

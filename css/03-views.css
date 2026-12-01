@@ -9095,15 +9095,18 @@ mark.refv-mark.is-active {
 
 /* Image Viewer Inside Modal */
 .refv-img-stage {
+  min-width: 100%;
   min-height: 100%;
+  width: max-content;
   display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 14px;
+  box-sizing: border-box;
 }
 
 .refv-img-el {
   display: block;
+  margin: auto;
+  flex-shrink: 0;
   border-radius: 10px;
   box-shadow: var(--shadow-md);
   transform-origin: top left;

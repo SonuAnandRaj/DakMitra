@@ -416,10 +416,10 @@ async function submitRecoveryNewPassword() {
     return;
   }
 
-  if (newPw.length <= 6) {
+  if (newPw.length < 6) {
     setModalAlert(
       "fp-alert-box",
-      "New password must be greater than 6 characters (at least 7 characters)."
+      "New password must be at least 6 characters."
     );
     document.getElementById("fp-new-password")?.focus();
     return;
@@ -687,6 +687,11 @@ async function submitChangePassword() {
     once: true,
   });
   setTimeout(attachAuthListener, 250);
+  if (typeof ensureSupabaseReady === "function") {
+    ensureSupabaseReady()
+      .then(attachAuthListener)
+      .catch(() => {});
+  }
 })();
 
 function showAlert(message, type = "error", action = null) {
@@ -833,7 +838,7 @@ async function handleAuth() {
       await fetchAndApplyAppConfig();
     }
 
-    if (appConfig.require_user_approval) {
+    if (isConfigFlagEnabled(appConfig.require_user_approval, false)) {
       // When email verification is OFF, Supabase auto-creates a session — revoke it immediately
       if (signUpData?.session) {
         await supabaseClient.auth.signOut();
@@ -848,13 +853,74 @@ async function handleAuth() {
       return;
     }
 
-    splashScreen.classList.add("hidden-splash");
     if (signUpData?.session) {
+      const signUpUser = signUpData.user || signUpData.session.user;
+      const { data: newProfile, error: newProfileErr } = await supabaseClient
+        .from("profiles")
+        .select(
+          "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
+        )
+        .eq("id", signUpUser.id)
+        .maybeSingle();
+
+      if (newProfileErr || !newProfile) {
+        await supabaseClient.auth.signOut();
+        splashScreen.classList.add("hidden-splash");
+        switchTab("signin");
+        showAlert(
+          "Account created! Please sign in to finish setting up your device.",
+          "success"
+        );
+        return;
+      }
+
+      const isSuper =
+        typeof checkIfSuperadmin === "function"
+          ? await checkIfSuperadmin(signUpUser.id)
+          : false;
+
+      const blockedMsg = getAccountBlockReason(newProfile, isSuper);
+      if (blockedMsg) {
+        await forceLogoutBlockedUser(blockedMsg, {
+          eventType: "ACCOUNT_BLOCKED",
+          email: signUpUser.email || email,
+          source: "signup",
+        });
+        splashScreen.classList.add("hidden-splash");
+        return;
+      }
+
+      const devCheck = await enforceAndBindDeviceOnSignIn(
+        signUpUser.id,
+        newProfile,
+        isSuper
+      );
+      if (!devCheck.ok) {
+        await forceLogoutBlockedUser(devCheck.reason, {
+          eventType: "DEVICE_LOCKED",
+          email: signUpUser.email || email,
+          source: "signup",
+        });
+        splashScreen.classList.add("hidden-splash");
+        return;
+      }
+
+      localStorage.setItem(
+        "dakmitra_cached_profile",
+        JSON.stringify({
+          ...newProfile,
+          device_id: devCheck.device_id,
+          email: signUpUser.email || email,
+          is_superadmin: isSuper,
+        })
+      );
+
       showToast("🎉 Account created! Signing you in...");
       checkUserSession();
       return;
     }
 
+    splashScreen.classList.add("hidden-splash");
     showToast("✉️ Account created!");
     switchTab("signin");
     showAlert("Registration successful! You can now sign in.", "success");
@@ -1098,6 +1164,14 @@ function clearSessionCachesAndState() {
   localStorage.removeItem("dakmitra_approvals_cache_pending");
   localStorage.removeItem("dakmitra_approvals_cache_resolved");
   localStorage.removeItem("dakmitra_last_seen_ping_ts");
+  try {
+    const histKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("dakmitra_history_")) histKeys.push(k);
+    }
+    histKeys.forEach((k) => localStorage.removeItem(k));
+  } catch (_) {}
 
   if (typeof invalidateApprovalsCache === "function") {
     invalidateApprovalsCache();
@@ -2050,7 +2124,11 @@ function applyLightboxTransform(dragging = false) {
   }
 }
 
+let lightboxCloseTimer = null;
+
 function openProfilePhotoModal(customOptions = null) {
+  clearTimeout(lightboxCloseTimer);
+  lightboxCloseTimer = null;
   const avatarEl = document.getElementById("profile-page-avatar");
   const frame = document.getElementById("avatar-lightbox-frame");
   const nameEl = document.getElementById("lightbox-user-name");
@@ -2112,7 +2190,9 @@ function closeProfilePhotoModal() {
   const overlay = document.getElementById("avatar-lightbox-overlay");
   const frame = document.getElementById("avatar-lightbox-frame");
   overlay?.classList.remove("show");
-  setTimeout(() => {
+  clearTimeout(lightboxCloseTimer);
+  lightboxCloseTimer = setTimeout(() => {
+    lightboxCloseTimer = null;
     if (overlay) overlay.style.backgroundColor = "";
     if (frame) frame.style.transform = "";
     frame?.classList.remove("is-screenshot");
@@ -2142,9 +2222,10 @@ function removePhotoFromLightbox() {
   function clampLightboxPan() {
     const frame = document.getElementById("avatar-lightbox-frame");
     if (!frame) return;
-    const maxOffset = (frame.offsetWidth * (lbState.scale - 1)) / 2;
-    lbState.tx = Math.min(Math.max(lbState.tx, -maxOffset), maxOffset);
-    lbState.ty = Math.min(Math.max(lbState.ty, -maxOffset), maxOffset);
+    const maxOffsetX = (frame.offsetWidth * (lbState.scale - 1)) / 2;
+    const maxOffsetY = (frame.offsetHeight * (lbState.scale - 1)) / 2;
+    lbState.tx = Math.min(Math.max(lbState.tx, -maxOffsetX), maxOffsetX);
+    lbState.ty = Math.min(Math.max(lbState.ty, -maxOffsetY), maxOffsetY);
   }
 
   stage.addEventListener("pointerdown", (e) => {
