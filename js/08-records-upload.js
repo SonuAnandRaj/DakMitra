@@ -2466,6 +2466,15 @@ function clearExcelFileSelection() {
   document.getElementById("excel-dropzone-btn")?.classList.remove("hidden");
 }
 
+function toggleExcelFormatGuide() {
+  const box = document.getElementById("excel-format-guide");
+  const btn = document.getElementById("excel-guide-toggle-btn");
+  if (!box) return;
+  const isNowOpen = !box.classList.toggle("hidden");
+  btn?.setAttribute("aria-expanded", isNowOpen ? "true" : "false");
+  if (navigator.vibrate) navigator.vibrate(14);
+}
+
 async function uploadExcel() {
   const uploadBtn = document.getElementById("upload-excel-btn");
   if (uploadBtn?.classList.contains("is-loading")) return;
@@ -2475,6 +2484,16 @@ async function uploadExcel() {
   const fileInput = document.getElementById("excel-file");
   const file = fileInput?.files?.[0];
   if (!file) return alert("Please select an Excel file first.");
+
+  if (
+    !Array.isArray(cachedDeliveryOffices) ||
+    cachedDeliveryOffices.length === 0
+  ) {
+    return showToast(
+      "⚠️ Delivery offices not loaded yet. Tap Sync in Settings first.",
+      "warning"
+    );
+  }
 
   setButtonState(uploadBtn, "loading", "Reading file...");
   try {
@@ -2504,8 +2523,9 @@ async function uploadExcel() {
     try {
       const data = new Uint8Array(e.target.result);
       const workbook = XLSX.read(data, { type: "array" });
+      const firstSheetName = workbook.SheetNames[0];
       const jsonData = XLSX.utils.sheet_to_json(
-        workbook.Sheets[workbook.SheetNames[0]]
+        workbook.Sheets[firstSheetName]
       );
       if (jsonData.length === 0) {
         alert("The Excel file is empty.");
@@ -2519,38 +2539,124 @@ async function uploadExcel() {
       const batchDesc =
         document.getElementById("excel-batch-description")?.value.trim() || "";
 
-      const getSheetCell = (rowObj, targetKey) => {
-        if (rowObj[targetKey] !== undefined) return rowObj[targetKey];
-        const targetLower = targetKey.toLowerCase();
-        const foundKey = Object.keys(rowObj).find(
-          (k) => k.trim().toLowerCase() === targetLower
+      const getSheetCell = (rowObj, targetKeys) => {
+        const keys = Array.isArray(targetKeys) ? targetKeys : [targetKeys];
+        for (let k = 0; k < keys.length; k++) {
+          if (rowObj[keys[k]] !== undefined) return rowObj[keys[k]];
+        }
+        const lowerTargets = keys.map((k) => k.toLowerCase());
+        const foundKey = Object.keys(rowObj).find((rk) =>
+          lowerTargets.includes(rk.trim().toLowerCase())
         );
         return foundKey !== undefined ? rowObj[foundKey] : "";
       };
 
+      const isBlankMarker = (val) => {
+        const s = String(val ?? "")
+          .trim()
+          .toLowerCase();
+        return (
+          s === "" ||
+          s === "n/a" ||
+          s === "na" ||
+          s === "-" ||
+          s === "null" ||
+          s === "none"
+        );
+      };
+
+      // Build fast 6-digit PIN -> Delivery Office lookup map
+      const deliveryByPinMap = new Map();
+      cachedDeliveryOffices.forEach((d) => {
+        const pinStr = String(d?.pin ?? "").trim();
+        if (/^\d{6}$/.test(pinStr)) {
+          deliveryByPinMap.set(pinStr, d);
+        }
+      });
+
       const dedupMap = new Map();
+      const unknownPins = new Set();
       const unknownOffices = new Set();
+      const pinOverrideSamples = [];
+      let resolvedByPinCount = 0;
+      let resolvedByOfficeOnlyCount = 0;
+      let pinOverrodeOfficeCount = 0;
       let skippedBlankRows = 0;
+      let skippedDeletedStatusRows = 0;
       let skippedParentRows = 0;
       let inSheetDupRows = 0;
 
       for (let i = 0; i < jsonData.length; i++) {
         const row = jsonData[i];
+        const sheetRowNum = i + 2;
+
+        // Skip rows marked Deleted when re-importing an exported DB sheet
+        const rawStatus = String(getSheetCell(row, "Status") ?? "")
+          .trim()
+          .toLowerCase();
+        if (rawStatus === "deleted") {
+          skippedDeletedStatusRows++;
+          continue;
+        }
+
         const address = String(getSheetCell(row, "Address") ?? "").trim();
-        const office = String(getSheetCell(row, "Office") ?? "").trim();
-        if (!address || !office) {
+        const rawOfficeCell = String(getSheetCell(row, "Office") ?? "").trim();
+        const rawPinCell = String(
+          getSheetCell(row, ["Pin", "Pincode", "PIN Code"]) ?? ""
+        ).trim();
+
+        const office = isBlankMarker(rawOfficeCell) ? "" : rawOfficeCell;
+        const pinText = isBlankMarker(rawPinCell) ? "" : rawPinCell;
+        const cleanPinDigits = pinText.replace(/\.0+$/, "").replace(/\s+/g, "");
+
+        if (!address || (!cleanPinDigits && !office)) {
           skippedBlankRows++;
           continue;
         }
 
-        const officeRec =
-          typeof getDeliveryOfficeByName === "function"
-            ? getDeliveryOfficeByName(office)
-            : null;
-        if (!officeRec) {
-          unknownOffices.add(office);
-          continue;
+        // Resolution priority: 6-digit PIN first, fallback to Office when PIN is blank
+        let officeRec = null;
+        if (cleanPinDigits) {
+          if (/^\d{6}$/.test(cleanPinDigits)) {
+            officeRec = deliveryByPinMap.get(cleanPinDigits) || null;
+          }
+          if (!officeRec) {
+            unknownPins.add(pinText);
+            continue;
+          }
+          resolvedByPinCount++;
+
+          if (office) {
+            const officeByName =
+              typeof getDeliveryOfficeByName === "function"
+                ? getDeliveryOfficeByName(office)
+                : null;
+            if (
+              !officeByName ||
+              Number(officeByName.id) !== Number(officeRec.id)
+            ) {
+              pinOverrodeOfficeCount++;
+              if (pinOverrideSamples.length < 4) {
+                pinOverrideSamples.push(
+                  `Row ${sheetRowNum} "${address}": "${office}" → <b>${escapeHTML(
+                    officeRec.office_name
+                  )}</b> (${escapeHTML(cleanPinDigits)})`
+                );
+              }
+            }
+          }
+        } else {
+          officeRec =
+            typeof getDeliveryOfficeByName === "function"
+              ? getDeliveryOfficeByName(office)
+              : null;
+          if (!officeRec) {
+            unknownOffices.add(office);
+            continue;
+          }
+          resolvedByOfficeOnlyCount++;
         }
+
         if (isSelfParentOfficeRow(address, officeRec.office_name)) {
           skippedParentRows++;
           continue;
@@ -2559,21 +2665,52 @@ async function uploadExcel() {
         const rawPrio = String(getSheetCell(row, "Priority") ?? "")
           .trim()
           .toLowerCase();
-        const isHighPrio =
-          rawPrio === "1" ||
-          rawPrio === "high" ||
-          rawPrio === "frequent" ||
-          rawPrio === "yes" ||
-          rawPrio === "true";
+        const rawVer = String(
+          getSheetCell(row, ["Verification", "Verified"]) ?? ""
+        )
+          .trim()
+          .toLowerCase();
+
+        const isHighPrio = [
+          "1",
+          "high",
+          "frequent",
+          "yes",
+          "true",
+          "priority",
+        ].includes(rawPrio);
+        const verExplicitVerified = [
+          "verified",
+          "yes",
+          "true",
+          "1",
+          "v",
+        ].includes(rawVer);
+        const verExplicitUnverified = [
+          "unverified",
+          "no",
+          "false",
+          "0",
+          "-1",
+          "u",
+        ].includes(rawVer);
         const isOfficeRow = Boolean(detectOfficeType(address));
 
         let priorityVal;
         if (isHighPrio) {
           priorityVal = 1;
-        } else if (isOfficeRow || rawPrio === "verified" || markVerified) {
+        } else if (isOfficeRow) {
           priorityVal = 0;
-        } else {
+        } else if (rawPrio === "verified" || verExplicitVerified) {
+          priorityVal = 0;
+        } else if (
+          verExplicitUnverified ||
+          rawPrio === "-1" ||
+          rawPrio === "unverified"
+        ) {
           priorityVal = -1;
+        } else {
+          priorityVal = markVerified ? 0 : -1;
         }
 
         const dedupKey = `${officeRec.id}|${address.toLowerCase()}`;
@@ -2595,33 +2732,56 @@ async function uploadExcel() {
 
       setButtonState(uploadBtn, "idle");
 
-      if (unknownOffices.size > 0) {
-        const list = Array.from(unknownOffices).slice(0, 8).join(", ");
+      if (unknownPins.size > 0 || unknownOffices.size > 0) {
+        const errBlocks = [];
+        if (unknownPins.size > 0) {
+          const pinList = Array.from(unknownPins).slice(0, 8).join(", ");
+          errBlocks.push(`Invalid / Unknown 6-digit PIN(s):\n${pinList}`);
+        }
+        if (unknownOffices.size > 0) {
+          const offList = Array.from(unknownOffices).slice(0, 8).join(", ");
+          errBlocks.push(`Unknown Delivery Office(s):\n${offList}`);
+        }
         alert(
-          `Upload blocked: Unknown Delivery Office(s) found in sheet:\n${list}\n\nPlease fix the office names (or add the office in delivery_offices first) and retry.`
+          `Upload blocked:\n\n${errBlocks.join(
+            "\n\n"
+          )}\n\nTip: Download the Sample file and check the "Valid Offices" sheet for exact PINs & Office names.`
         );
         return;
       }
 
       const parsedEntries = Array.from(dedupMap.values());
       if (parsedEntries.length === 0) {
-        showToast("ℹ️ No valid Address + Office rows found to upload.");
+        showToast("ℹ️ No valid Address + PIN/Office rows found to upload.");
         return;
       }
 
       const analysis = analyzeUploadEntries(parsedEntries);
-      const uniqueOffices = Array.from(
-        new Set(analysis.items.map((it) => it.office))
-      );
 
+      // Per-office counts sorted by highest volume
+      const perOfficeCounts = new Map();
       let prioCount = 0;
       let verifiedCount = 0;
       let unverifiedCount = 0;
       analysis.items.forEach((it) => {
+        const key = `${it.office}|${it.pin}`;
+        if (!perOfficeCounts.has(key)) {
+          perOfficeCounts.set(key, {
+            office: it.office,
+            pin: it.pin,
+            count: 0,
+          });
+        }
+        perOfficeCounts.get(key).count++;
+
         if (it.priority === 1) prioCount++;
         else if (it.priority === 0) verifiedCount++;
         else unverifiedCount++;
       });
+
+      const officeBreakdownList = Array.from(perOfficeCounts.values()).sort(
+        (a, b) => b.count - a.count || a.office.localeCompare(b.office)
+      );
 
       const tierPills = [];
       if (prioCount > 0) {
@@ -2640,6 +2800,46 @@ async function uploadExcel() {
         );
       }
 
+      const breakdownParts = [];
+      if (analysis.boCount > 0) {
+        breakdownParts.push(
+          `${analysis.boCount} ${
+            analysis.boCount === 1 ? "Office/BO" : "Offices/BOs"
+          }`
+        );
+      }
+      if (analysis.villageCount > 0) {
+        breakdownParts.push(
+          `${analysis.villageCount} ${
+            analysis.villageCount === 1 ? "village" : "villages"
+          }`
+        );
+      }
+
+      const resolutionParts = [];
+      if (resolvedByPinCount > 0) {
+        resolutionParts.push(`📍 ${resolvedByPinCount} via PIN`);
+      }
+      if (resolvedByOfficeOnlyCount > 0) {
+        resolutionParts.push(`🏢 ${resolvedByOfficeOnlyCount} via Office`);
+      }
+
+      const pinOverrideWarningHtml =
+        pinOverrodeOfficeCount > 0
+          ? `<div class="confirm-callout is-warning">
+               <strong>📍 PIN Overrode Office Name (${pinOverrodeOfficeCount} ${
+              pinOverrodeOfficeCount === 1 ? "row" : "rows"
+            })</strong>
+               <div style="margin-top:4px;">${pinOverrideSamples.join("<br>")}${
+              pinOverrodeOfficeCount > pinOverrideSamples.length
+                ? `<br><span style="opacity:0.85;">+${
+                    pinOverrodeOfficeCount - pinOverrideSamples.length
+                  } more row(s)</span>`
+                : ""
+            }</div>
+             </div>`
+          : "";
+
       const hasRefFile = Boolean(excelReferenceFile);
       const dupCount = analysis.sameOfficeDupItems.length;
       const newCount = analysis.newItems.length;
@@ -2651,6 +2851,9 @@ async function uploadExcel() {
       const sheetNotes = [];
       if (skippedBlankRows > 0) {
         sheetNotes.push(`${skippedBlankRows} blank/incomplete skipped`);
+      }
+      if (skippedDeletedStatusRows > 0) {
+        sheetNotes.push(`${skippedDeletedStatusRows} Deleted-status skipped`);
       }
       if (inSheetDupRows > 0) {
         sheetNotes.push(`${inSheetDupRows} duplicate sheet rows merged`);
@@ -2709,7 +2912,35 @@ async function uploadExcel() {
           </div>`
           : "";
 
-      const PREVIEW_LIMIT = 40;
+      const OFFICE_CHIPS_LIMIT = 20;
+      const officeBreakdownHtml =
+        officeBreakdownList.length > 1
+          ? `<div class="confirm-chips-section">
+               <span class="confirm-chips-label">Target Offices (${
+                 officeBreakdownList.length
+               })</span>
+               <div class="confirm-chips-wrap">
+                 ${officeBreakdownList
+                   .slice(0, OFFICE_CHIPS_LIMIT)
+                   .map(
+                     (o) =>
+                       `<span class="confirm-chip is-office">🏢 ${escapeHTML(
+                         o.office
+                       )} (${escapeHTML(o.pin)}) — <b>${o.count}</b></span>`
+                   )
+                   .join("")}
+                 ${
+                   officeBreakdownList.length > OFFICE_CHIPS_LIMIT
+                     ? `<span class="confirm-chip">+${
+                         officeBreakdownList.length - OFFICE_CHIPS_LIMIT
+                       } more offices</span>`
+                     : ""
+                 }
+               </div>
+             </div>`
+          : "";
+
+      const PREVIEW_LIMIT = 45;
       const previewChipsHtml = analysis.items
         .slice(0, PREVIEW_LIMIT)
         .map((it) => {
@@ -2729,7 +2960,7 @@ async function uploadExcel() {
             ? "⚡ "
             : "";
           const label =
-            uniqueOffices.length === 1
+            officeBreakdownList.length === 1
               ? it.address
               : `${it.address} (${it.office})`;
           return `<span class="${cls}" data-confirm-dup="${
@@ -2745,16 +2976,13 @@ async function uploadExcel() {
           : "";
 
       const officeSummary =
-        uniqueOffices.length === 1
-          ? `🏢 ${escapeHTML(uniqueOffices[0])}`
-          : `🏢 ${uniqueOffices.length} Delivery Offices (${uniqueOffices
-              .slice(0, 2)
-              .map(escapeHTML)
-              .join(", ")}${
-              uniqueOffices.length > 2
-                ? ` +${uniqueOffices.length - 2} more`
-                : ""
-            })`;
+        officeBreakdownList.length === 1
+          ? `🏢 ${escapeHTML(officeBreakdownList[0].office)} • 📍 ${escapeHTML(
+              officeBreakdownList[0].pin
+            )}`
+          : `🏢 ${
+              officeBreakdownList.length
+            } Delivery Offices • Sheet: ${escapeHTML(firstSheetName)}`;
 
       const batchNoteHtml = batchDesc
         ? `<strong>📝 ${escapeHTML(batchDesc)}</strong>`
@@ -2768,8 +2996,8 @@ async function uploadExcel() {
         : null;
       const excelRefTileHtml = excelReferenceFile
         ? `<div class="confirm-stat-tile is-full">
-                 <span>Reference File</span>
-                 <strong>${excelRefMeta.icon} ${escapeHTML(
+             <span>Reference File</span>
+             <strong>${excelRefMeta.icon} ${escapeHTML(
             excelReferenceFile.name
           )}${
             excelReferenceFile.size
@@ -2784,47 +3012,54 @@ async function uploadExcel() {
               ? " • Shared File"
               : ""
           }</strong>
-               </div>`
+           </div>`
         : "";
 
       const bodyHtml = `
-            <div class="confirm-hero-box">
-              <div class="confirm-hero-office">📄 ${escapeHTML(file.name)}</div>
-              <div class="confirm-hero-meta">${officeSummary}</div>
-            </div>
-    
-            <div class="confirm-stat-grid">
-              <div class="confirm-stat-tile">
-                <span>Rows to Upload</span>
-                <strong id="confirm-upload-count-val">${
-                  defaultSkipDups ? newCount : analysis.totalCount
-                } ready</strong>
-                <div style="font-size:11px; color:var(--text-light); margin-top:2px;">of ${
-                  jsonData.length
-                } sheet rows</div>
-              </div>
-              <div class="confirm-stat-tile">
-                <span>Offices Covered</span>
-                <strong>${uniqueOffices.length} ${
-        uniqueOffices.length === 1 ? "office" : "offices"
-      }</strong>
-              </div>
-              <div class="confirm-stat-tile is-full">
-                <span>Row Tiers</span>
-                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:4px;">${tierPills.join(
-                  ""
-                )}</div>
-              </div>
-              <div class="confirm-stat-tile is-full">
-                <span>Duplicate Check (Same Office)</span>
-                <strong style="font-size:12.5px;">${dupStatusText}</strong>
-              </div>
-              <div class="confirm-stat-tile is-full">
-                <span>Batch Description</span>
-                ${batchNoteHtml}
-              </div>
-              ${excelRefTileHtml}
-            </div>
+        <div class="confirm-hero-box">
+          <div class="confirm-hero-office">📄 ${escapeHTML(file.name)}</div>
+          <div class="confirm-hero-meta">
+            <span>${officeSummary}</span>
+          </div>
+        </div>
+
+        <div class="confirm-stat-grid">
+          <div class="confirm-stat-tile">
+            <span>Rows to Upload</span>
+            <strong id="confirm-upload-count-val">${
+              defaultSkipDups ? newCount : analysis.totalCount
+            } ready</strong>
+            <div style="font-size:11px; color:var(--text-light); margin-top:2px;">${
+              breakdownParts.length
+                ? breakdownParts.join(" • ")
+                : `of ${jsonData.length} sheet rows`
+            }</div>
+          </div>
+          <div class="confirm-stat-tile">
+            <span>Office Lookup</span>
+            <strong style="font-size:12px;">${
+              resolutionParts.join(" • ") || "Matched"
+            }</strong>
+            <div style="font-size:11px; color:var(--text-light); margin-top:2px;">${
+              officeBreakdownList.length
+            } ${officeBreakdownList.length === 1 ? "office" : "offices"}</div>
+          </div>
+          <div class="confirm-stat-tile is-full">
+            <span>Row Tiers</span>
+            <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:4px;">${tierPills.join(
+              ""
+            )}</div>
+          </div>
+          <div class="confirm-stat-tile is-full">
+            <span>Duplicate Check (Same Office)</span>
+            <strong style="font-size:12.5px;">${dupStatusText}</strong>
+          </div>
+          <div class="confirm-stat-tile is-full">
+            <span>Batch Description</span>
+            ${batchNoteHtml}
+          </div>
+          ${excelRefTileHtml}
+        </div>
 
         ${
           sheetNotes.length > 0
@@ -2833,11 +3068,15 @@ async function uploadExcel() {
               )}</div>`
             : ""
         }
+        ${pinOverrideWarningHtml}
         ${buildCrossOfficeWarningHTML(analysis)}
         ${skipToggleHtml}
+        ${officeBreakdownHtml}
 
         <div class="confirm-chips-section">
-          <span class="confirm-chips-label">Sample Preview</span>
+          <span class="confirm-chips-label">Addresses Preview (${
+            analysis.totalCount
+          })</span>
           <div class="confirm-chips-wrap">${previewChipsHtml}${extraChipsHtml}</div>
         </div>
 
@@ -2852,7 +3091,7 @@ async function uploadExcel() {
 
       showCustomConfirm(
         "Confirm Excel Bulk Upload",
-        "Review spreadsheet stats and row tiers before importing.",
+        "Review offices, PIN routing, tiers, and addresses before importing.",
         formatLabel(skipDuplicates ? newCount : analysis.totalCount),
         () => {
           const finalEntries = skipDuplicates
@@ -2998,17 +3237,142 @@ async function executeExcelUpload({
 }
 
 async function downloadSampleExcel() {
-  await ensureXLSXLoaded();
+  try {
+    await ensureXLSXLoaded();
+  } catch (_) {
+    return showOfflineToast(
+      "Excel library needs internet the first time.",
+      true
+    );
+  }
+
+  const offices =
+    Array.isArray(cachedDeliveryOffices) && cachedDeliveryOffices.length > 0
+      ? [...cachedDeliveryOffices].sort((a, b) =>
+          String(a.office_name || "").localeCompare(String(b.office_name || ""))
+        )
+      : [
+          { office_name: "Chopan SO", office_type: "SO", pin: 231205 },
+          { office_name: "Bijaipur SO", office_type: "SO", pin: 231303 },
+        ];
+
+  const off1 = offices[0];
+  const off2 = offices[1] || offices[0];
+
   const wb = XLSX.utils.book_new();
-  const sampleData = [
-    { Address: "Gothani BO", Office: "Chopan SO", Pin: "231205" },
-    { Address: "Biraura BO", Office: "Bijaipur SO", Pin: "231305" },
+
+  // Sheet 1: Upload Data (Only Sheet 1 is read on import)
+  const sampleRows = [
+    {
+      Address: "Example Village BO",
+      Office: off1.office_name,
+      Pin: String(off1.pin || ""),
+      Priority: "",
+      Verification: "Verified",
+    },
+    {
+      Address: "Example Priority Village",
+      Office: off1.office_name,
+      Pin: String(off1.pin || ""),
+      Priority: 1,
+      Verification: "Verified",
+    },
+    {
+      Address: "Example PIN-Only Village",
+      Office: "",
+      Pin: String(off2.pin || ""),
+      Priority: "",
+      Verification: "Verified",
+    },
+    {
+      Address: "Example Regular Village",
+      Office: off2.office_name,
+      Pin: "",
+      Priority: "",
+      Verification: "",
+    },
   ];
-  const ws = XLSX.utils.json_to_sheet(sampleData);
-  ws["!cols"] = [{ wch: 20 }, { wch: 20 }, { wch: 15 }];
-  XLSX.utils.book_append_sheet(wb, ws, "DakMitra Template");
-  XLSX.writeFile(wb, "DakMitra_Sample_Template.xlsx");
-  showToast("📥 Sample Excel downloaded!");
+  const wsData = XLSX.utils.json_to_sheet(sampleRows);
+  wsData["!cols"] = [
+    { wch: 28 },
+    { wch: 24 },
+    { wch: 12 },
+    { wch: 12 },
+    { wch: 15 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsData, "Upload Data");
+
+  // Sheet 2: Live Valid Offices & PINs (synced directly from delivery_offices)
+  const validOfficeRows = offices.map((o) => ({
+    Office: o.office_name || "",
+    Type: o.office_type || "SO",
+    Pin: o.pin ? String(o.pin) : "",
+  }));
+  const wsOffices = XLSX.utils.json_to_sheet(validOfficeRows);
+  wsOffices["!cols"] = [{ wch: 28 }, { wch: 10 }, { wch: 12 }];
+  XLSX.utils.book_append_sheet(wb, wsOffices, "Valid Offices");
+
+  // Sheet 3: Format Guide
+  const guideRows = [
+    {
+      Column: "Address",
+      Required: "Yes *",
+      Accepted_Values: "Village, Mohalla, Locality, or BO name",
+      Notes:
+        "BO rows are always Verified. Parent HO/SO self-rows are skipped automatically.",
+    },
+    {
+      Column: "Pin",
+      Required: "Pin OR Office *",
+      Accepted_Values: "Valid 6-digit PIN from 'Valid Offices' sheet",
+      Notes:
+        "Takes priority over Office if both are filled (prevents office spelling typos). Office can be left blank when Pin is valid.",
+    },
+    {
+      Column: "Office",
+      Required: "Pin OR Office *",
+      Accepted_Values: "Exact Delivery Office name from 'Valid Offices' sheet",
+      Notes:
+        "Used when Pin is blank. If both Pin and Office are filled, Pin decides the target office.",
+    },
+    {
+      Column: "Priority",
+      Required: "Optional",
+      Accepted_Values: "1, yes, high, frequent, verified, or blank",
+      Notes:
+        "1/yes/high/frequent = Priority (always Verified). Blank = Regular.",
+    },
+    {
+      Column: "Verification",
+      Required: "Optional",
+      Accepted_Values: "Verified, Unverified, or blank",
+      Notes:
+        "Compatible with exported DB sheets. Blank follows the in-app 'Mark Regular Rows as Verified' toggle. BO & Priority are always Verified.",
+    },
+    {
+      Column: "Status",
+      Required: "Optional",
+      Accepted_Values: "Active or Deleted (from DB exports)",
+      Notes:
+        "Rows marked Deleted are automatically skipped if re-importing an exported database sheet.",
+    },
+    {
+      Column: "General Tips",
+      Required: "Info",
+      Accepted_Values: "Only Sheet 1 ('Upload Data') is imported",
+      Notes:
+        "Delete the 4 example rows before uploading. Re-uploading an existing address in the same office verifies/upgrades it and links any attached reference file.",
+    },
+  ];
+  const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+  wsGuide["!cols"] = [{ wch: 16 }, { wch: 18 }, { wch: 40 }, { wch: 62 }];
+  XLSX.utils.book_append_sheet(wb, wsGuide, "Guide");
+
+  XLSX.writeFile(wb, "DakMitra_Upload_Template.xlsx");
+  showToast(
+    `📥 Template downloaded (${validOfficeRows.length} valid offices included)!`,
+    "success"
+  );
 }
 
 // =========================================================

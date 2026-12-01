@@ -3557,41 +3557,96 @@
                     align-items: center;
                     justify-content: space-between;
                     gap: 8px;
-                    margin-bottom: 6px;
+                    margin-bottom: 8px;
+                    flex-wrap: wrap;
                   "
                 >
                   <span class="appr-filter-label" style="margin: 0"
                     >Expected Sheet Columns</span
                   >
-                  <button
-                    type="button"
-                    class="dm-btn dm-btn-secondary dm-btn-sm"
-                    onclick="downloadSampleExcel()"
-                    title="Download sample Excel template"
-                  >
-                    <svg
-                      class="dm-icon-down"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
+                  <div style="display: flex; align-items: center; gap: 6px">
+                    <button
+                      type="button"
+                      id="excel-guide-toggle-btn"
+                      class="dm-btn dm-btn-secondary dm-btn-sm"
+                      onclick="toggleExcelFormatGuide()"
+                      aria-expanded="false"
+                      title="Show Excel column format guide"
                     >
-                      <path
-                        d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"
-                      ></path>
-                      <polyline points="7 10 12 15 17 10"></polyline>
-                      <line x1="12" y1="15" x2="12" y2="3"></line>
-                    </svg>
-                    <span>Sample</span>
-                  </button>
+                      <span>❓ Guide</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="dm-btn dm-btn-secondary dm-btn-sm"
+                      onclick="downloadSampleExcel()"
+                      title="Download live 3-sheet sample Excel template"
+                    >
+                      <svg
+                        class="dm-icon-down"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"
+                        ></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                      </svg>
+                      <span>Sample</span>
+                    </button>
+                  </div>
                 </div>
-                <div class="upload-hint-pills" style="margin-bottom: 16px">
+                <div class="upload-hint-pills" style="margin-bottom: 12px">
                   <span class="upload-hint-pill is-required">Address *</span>
-                  <span class="upload-hint-pill is-required">Office *</span>
-                  <span class="upload-hint-pill is-required">Pin *</span>
+                  <span class="upload-hint-pill is-required"
+                    >Pin or Office *</span
+                  >
                   <span class="upload-hint-pill">Priority (optional)</span>
+                  <span class="upload-hint-pill">Verification (optional)</span>
+                </div>
+
+                <div
+                  id="excel-format-guide"
+                  class="dup-guide-box hidden"
+                  style="max-height: none; margin-bottom: 14px"
+                >
+                  <strong
+                    >Excel Upload Format Guide (Sheet 1 is imported):</strong
+                  >
+                  <ul>
+                    <li>
+                      <b>Address *</b> — Village, locality, or Branch Office
+                      name (e.g. <em>Gothani BO</em>). Parent HO/SO rows are
+                      skipped automatically.
+                    </li>
+                    <li>
+                      <b>Pin / Office * (PIN gets priority)</b> — Provide either
+                      a valid <b>6-digit Pin</b> or an exact <b>Office</b> name.
+                      If both are present, <b>Pin</b> takes priority so office
+                      name typos never break your upload.
+                    </li>
+                    <li>
+                      <b>Priority (optional)</b> — Use <em>1</em>, <em>yes</em>,
+                      <em>high</em>, or <em>frequent</em> for ⚡ Priority. Use
+                      <em>verified</em> to mark Verified, or leave blank for
+                      Regular.
+                    </li>
+                    <li>
+                      <b>Verification (optional)</b> — Use <em>Verified</em> or
+                      <em>Unverified</em> (compatible with exported database
+                      sheets). Blank cells follow the toggle below; BO rows
+                      &amp; Priority are always Verified.
+                    </li>
+                    <li>
+                      <b>Sample File:</b> Tap <b>Sample</b> to download a
+                      3-sheet workbook containing examples, all live valid
+                      Delivery Offices &amp; PINs, and this guide.
+                    </li>
+                  </ul>
                 </div>
 
                 <input
@@ -3789,8 +3844,9 @@
                       Mark Regular Rows as Verified
                     </strong>
                     <span style="font-size: 11.5px; color: var(--text-light)">
-                      Off = regular rows upload as Unverified (-1); Offices
-                      &amp; Priority always stay Verified
+                      Applies when Verification column is blank. Off =
+                      Unverified (-1); Offices &amp; Priority always stay
+                      Verified
                     </span>
                   </div>
                   <label
