@@ -264,6 +264,12 @@ input[type="search"]::-webkit-search-results-decoration {
   font-size: 20px;
   flex: 1;
   text-align: center;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.app-bar h1:active {
+  opacity: 0.7;
 }
 
 #auth-view h1 {
@@ -862,8 +868,8 @@ input[type="search"]::-webkit-search-results-decoration {
   display: grid;
   grid-template-rows: 1fr;
   margin-bottom: 20px;
-  transition: grid-template-rows 0.9s cubic-bezier(0.25, 0.1, 0.25, 1),
-    margin-bottom 0.9s cubic-bezier(0.25, 0.1, 0.25, 1);
+  transition: grid-template-rows 0.34s var(--dm-ease-smooth),
+    margin-bottom 0.34s var(--dm-ease-smooth);
   will-change: grid-template-rows;
   position: relative;
   z-index: 20;
@@ -883,7 +889,7 @@ input[type="search"]::-webkit-search-results-decoration {
 
 .search-hero-collapse-wrap .search-hero {
   margin-bottom: 0;
-  transition: opacity 0.7s ease, transform 0.9s cubic-bezier(0.25, 0.1, 0.25, 1);
+  transition: opacity 0.24s ease, transform 0.34s var(--dm-ease-smooth);
   transform-origin: top center;
   will-change: transform, opacity;
 }

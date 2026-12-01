@@ -1196,7 +1196,102 @@ function switchDashboardView(viewId) {
   syncScrollLock();
 })();
 
-// --- ULTRA-SMOOTH COLLAPSIBLE HERO CONTROLLER (Search, Approvals, Directory, Feedback) ---
+// --- ULTRA-SMOOTH COLLAPSIBLE HERO CONTROLLER (All Scrollable Views) ---
+const collapsibleHeroRegistry = [];
+
+function getActiveHeroController() {
+  const activeView = document.querySelector(".view-section.active");
+  if (!activeView) return null;
+  return (
+    collapsibleHeroRegistry.find(
+      (ctrl) => ctrl.wrapEl && activeView.contains(ctrl.wrapEl)
+    ) || null
+  );
+}
+
+(function initHeroRevealShortcuts() {
+  const isOverlayOpen = () =>
+    Boolean(
+      document.querySelector(".modal-overlay.show") ||
+        document.getElementById("sidebar")?.classList.contains("open")
+    );
+
+  // 1. Tap "DakMitra" title in sticky app bar -> unhide collapsed hero (or scroll to top)
+  const appBarTitle = document.querySelector(".app-bar h1");
+  if (appBarTitle) {
+    appBarTitle.title = "Tap to show search / header";
+    appBarTitle.addEventListener("click", () => {
+      if (isOverlayOpen()) return;
+      const ctrl = getActiveHeroController();
+      if (!ctrl) return;
+      if (ctrl.isCollapsed()) {
+        ctrl.setCollapsed(false);
+        if (navigator.vibrate) navigator.vibrate(15);
+      } else {
+        ctrl.scrollActiveToTop();
+      }
+    });
+  }
+
+  // 2. Pull down on sticky .app-bar or pinned toolbar/filter bar -> unhide collapsed hero
+  let startX = 0;
+  let startY = 0;
+  let trackingPull = false;
+
+  document.addEventListener(
+    "touchstart",
+    (e) => {
+      trackingPull = false;
+      if (e.touches.length !== 1 || isOverlayOpen()) return;
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("#top-profile-btn")) return;
+
+      const inPullZone = Boolean(
+        target.closest(
+          ".app-bar, .results-toolbar, .dir-filter-bar, .upload-pinned-tabs"
+        )
+      );
+      if (!inPullZone) return;
+
+      const ctrl = getActiveHeroController();
+      if (!ctrl || !ctrl.isCollapsed()) return;
+
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      trackingPull = true;
+    },
+    { passive: true }
+  );
+
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!trackingPull || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+
+      if (dy >= 34 && dy > Math.abs(dx) * 1.6) {
+        trackingPull = false;
+        const ctrl = getActiveHeroController();
+        if (ctrl && ctrl.isCollapsed()) {
+          ctrl.setCollapsed(false);
+          if (navigator.vibrate) navigator.vibrate(15);
+        }
+      } else if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) {
+        trackingPull = false;
+      }
+    },
+    { passive: true }
+  );
+
+  const endPull = () => {
+    trackingPull = false;
+  };
+  document.addEventListener("touchend", endPull, { passive: true });
+  document.addEventListener("touchcancel", endPull, { passive: true });
+})();
+
 function createCollapsibleHero(
   scrollElIds,
   wrapElId,
@@ -1211,15 +1306,23 @@ function createCollapsibleHero(
 
   const collapseAccum = options.collapseAccum ?? 240;
   const minScrollTop = options.minScrollTop ?? 180;
-  const expandAccum = options.expandAccum ?? 40;
+  const hardFlickDist = options.hardFlickDist ?? 340;
+  const hardFlickWindowMs = options.hardFlickWindowMs ?? 200;
+  const topZoneHeight = options.topZoneHeight ?? 64;
 
   let isCollapsed = false;
   let isTransitioning = false;
   let transitionTimer = null;
   let scrollAccum = 0;
+  const upSamples = [];
   let activeScrollEl = scrollEls[0] || null;
   const lastScrollMap = new WeakMap();
   scrollEls.forEach((el) => lastScrollMap.set(el, 0));
+
+  function resetTracking() {
+    scrollAccum = 0;
+    upSamples.length = 0;
+  }
 
   function syncAllScrollTops() {
     scrollEls.forEach((el) => {
@@ -1231,7 +1334,7 @@ function createCollapsibleHero(
     clearTimeout(transitionTimer);
     if (wrapEl) wrapEl.classList.remove("is-animating");
     isTransitioning = false;
-    scrollAccum = 0;
+    resetTracking();
 
     if (activeScrollEl && activeScrollEl.offsetParent !== null) {
       lastScrollMap.set(activeScrollEl, Math.max(0, activeScrollEl.scrollTop));
@@ -1248,7 +1351,7 @@ function createCollapsibleHero(
 
     if (isCollapsed === shouldCollapse) {
       if (instant) {
-        scrollAccum = 0;
+        resetTracking();
         syncAllScrollTops();
       }
       return;
@@ -1256,12 +1359,12 @@ function createCollapsibleHero(
 
     isCollapsed = shouldCollapse;
     clearTimeout(transitionTimer);
+    resetTracking();
 
     if (instant) {
       wrapEl.classList.remove("is-animating");
       wrapEl.classList.toggle("collapsed", shouldCollapse);
       isTransitioning = false;
-      scrollAccum = 0;
       syncAllScrollTops();
       return;
     }
@@ -1276,7 +1379,7 @@ function createCollapsibleHero(
       wrapEl.classList.remove("collapsed");
     }
 
-    transitionTimer = setTimeout(finishTransition, 960);
+    transitionTimer = setTimeout(finishTransition, 400);
   }
 
   if (wrapEl) {
@@ -1288,15 +1391,21 @@ function createCollapsibleHero(
   }
 
   scrollEls.forEach((scrollEl) => {
+    let pullStartX = 0;
     let pullStartY = 0;
+    let startedInTopZone = false;
     let scrollRafId = null;
 
     scrollEl.addEventListener(
       "touchstart",
       (e) => {
-        if (scrollEl.offsetParent === null) return;
+        if (scrollEl.offsetParent === null || e.touches.length !== 1) return;
         activeScrollEl = scrollEl;
+        pullStartX = e.touches[0].clientX;
         pullStartY = e.touches[0].clientY;
+        const rect = scrollEl.getBoundingClientRect();
+        startedInTopZone =
+          isCollapsed && pullStartY <= rect.top + topZoneHeight;
       },
       { passive: true }
     );
@@ -1304,18 +1413,30 @@ function createCollapsibleHero(
     scrollEl.addEventListener(
       "touchmove",
       (e) => {
-        if (scrollEl.offsetParent === null) return;
-        if (
-          isCollapsed &&
-          scrollEl.scrollTop <= 5 &&
-          e.touches[0].clientY - pullStartY > 25
-        ) {
+        if (scrollEl.offsetParent === null || e.touches.length !== 1) return;
+        if (!isCollapsed) return;
+
+        const dx = e.touches[0].clientX - pullStartX;
+        const dy = e.touches[0].clientY - pullStartY;
+
+        if (scrollEl.scrollTop <= 5 && dy > 25) {
           activeScrollEl = scrollEl;
+          startedInTopZone = false;
+          setCollapsed(false);
+        } else if (startedInTopZone && dy >= 42 && dy > Math.abs(dx) * 1.5) {
+          activeScrollEl = scrollEl;
+          startedInTopZone = false;
           setCollapsed(false);
         }
       },
       { passive: true }
     );
+
+    const endTouch = () => {
+      startedInTopZone = false;
+    };
+    scrollEl.addEventListener("touchend", endTouch, { passive: true });
+    scrollEl.addEventListener("touchcancel", endTouch, { passive: true });
 
     scrollEl.addEventListener(
       "wheel",
@@ -1339,7 +1460,7 @@ function createCollapsibleHero(
 
           if (activeScrollEl !== scrollEl) {
             activeScrollEl = scrollEl;
-            scrollAccum = 0;
+            resetTracking();
           }
 
           const currentScroll = Math.max(0, scrollEl.scrollTop);
@@ -1347,13 +1468,14 @@ function createCollapsibleHero(
 
           if (isTransitioning) {
             lastScrollMap.set(scrollEl, currentScroll);
+            upSamples.length = 0;
             return;
           }
 
-          if (currentScroll <= 6) {
+          if (currentScroll <= 10) {
             if (isCollapsed) setCollapsed(false);
             lastScrollMap.set(scrollEl, currentScroll);
-            scrollAccum = 0;
+            resetTracking();
             return;
           }
 
@@ -1361,26 +1483,44 @@ function createCollapsibleHero(
           lastScrollMap.set(scrollEl, currentScroll);
           if (Math.abs(delta) < 1) return;
 
-          if (
-            (delta > 0 && scrollAccum < 0) ||
-            (delta < 0 && scrollAccum > 0)
-          ) {
+          if (delta > 0) {
+            upSamples.length = 0;
+            if (scrollAccum < 0) scrollAccum = 0;
+            scrollAccum += delta;
+
+            const scrollableRange =
+              scrollEl.scrollHeight - scrollEl.clientHeight;
+            const minNeededScroll = (wrapEl?.offsetHeight || 160) + 24;
+
+            if (
+              !isCollapsed &&
+              scrollAccum > collapseAccum &&
+              currentScroll > minScrollTop &&
+              scrollableRange > minNeededScroll
+            ) {
+              setCollapsed(true);
+            }
+          } else {
             scrollAccum = 0;
-          }
-          scrollAccum += delta;
+            if (isCollapsed) {
+              const now = performance.now();
+              upSamples.push({ ts: now, dist: -delta });
+              while (
+                upSamples.length > 0 &&
+                now - upSamples[0].ts > hardFlickWindowMs
+              ) {
+                upSamples.shift();
+              }
 
-          const scrollableRange = scrollEl.scrollHeight - scrollEl.clientHeight;
-          const minNeededScroll = (wrapEl?.offsetHeight || 160) + 24;
+              let burstDist = 0;
+              for (let i = 0; i < upSamples.length; i++) {
+                burstDist += upSamples[i].dist;
+              }
 
-          if (
-            !isCollapsed &&
-            scrollAccum > collapseAccum &&
-            currentScroll > minScrollTop &&
-            scrollableRange > minNeededScroll
-          ) {
-            setCollapsed(true);
-          } else if (isCollapsed && scrollAccum < -expandAccum) {
-            setCollapsed(false);
+              if (burstDist >= hardFlickDist) {
+                setCollapsed(false);
+              }
+            }
           }
         });
       },
@@ -1388,7 +1528,20 @@ function createCollapsibleHero(
     );
   });
 
-  return { setCollapsed };
+  const controller = {
+    wrapEl,
+    setCollapsed,
+    isCollapsed: () => isCollapsed,
+    scrollActiveToTop: () => {
+      const targetEl =
+        scrollEls.find((el) => el.offsetParent !== null) || activeScrollEl;
+      if (targetEl && targetEl.scrollTop > 10) {
+        targetEl.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+  };
+  collapsibleHeroRegistry.push(controller);
+  return controller;
 }
 
 const searchHeroController = createCollapsibleHero(
