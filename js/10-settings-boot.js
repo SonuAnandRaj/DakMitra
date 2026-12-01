@@ -750,6 +750,8 @@ function getInstantLocalSession() {
   return null;
 }
 
+let _bootedSessionUserId = null;
+
 function bootAppInstantly() {
   const authView = document.getElementById("auth-view");
   const dashboardView = document.getElementById("dashboard-view");
@@ -763,6 +765,7 @@ function bootAppInstantly() {
 
   if (localSession) {
     currentUserId = localSession.user.id;
+    _bootedSessionUserId = currentUserId;
     authView.classList.add("hidden");
     dashboardView.classList.remove("hidden");
 
@@ -794,9 +797,9 @@ function bootAppInstantly() {
           cachedPostOffices.length;
         const officeSet = new Set();
         for (let i = 0; i < cachedPostOffices.length; i++) {
-          if (cachedPostOffices[i].Office) {
-            officeSet.add(cachedPostOffices[i].Office);
-          }
+          const k =
+            cachedPostOffices[i].office_id ?? cachedPostOffices[i].Office;
+          if (k) officeSet.add(k);
         }
         document.getElementById("stat-offices").textContent = officeSet.size;
 
@@ -806,12 +809,13 @@ function bootAppInstantly() {
             : cachedPostOffices.map((item) => ({ item, matches: [] }));
         renderResults(false, false, true);
 
+        if (typeof buildPinSuffixIndex === "function") {
+          setTimeout(() => buildPinSuffixIndex(), 120);
+        }
         setTimeout(() => {
           const deferBootWork =
             window.requestIdleCallback || ((cb) => setTimeout(cb, 50));
           deferBootWork(() => {
-            if (typeof buildPinSuffixIndex === "function")
-              buildPinSuffixIndex();
             if (typeof updateSidebarLearnBadge === "function") {
               updateSidebarLearnBadge();
             }
@@ -819,7 +823,7 @@ function bootAppInstantly() {
               warmSearchIndexInBackground();
             }
           });
-        }, 400);
+        }, 2500);
       } catch (e) {}
     }
   } else {
@@ -851,15 +855,23 @@ async function checkUserSession() {
     wasOffline = true;
   }
 
-  initSupabaseClient();
+  if (!supabaseClient) {
+    initSupabaseClient();
+    if (!supabaseClient && typeof ensureSupabaseReady === "function") {
+      try {
+        await ensureSupabaseReady();
+      } catch (_) {}
+    }
+  }
 
   let session = null;
   if (supabaseClient) {
     const { data } = await supabaseClient.auth.getSession();
     session =
       data?.session || (!navigator.onLine ? getInstantLocalSession() : null);
-  } else if (!navigator.onLine) {
+  } else {
     session = getInstantLocalSession();
+    if (session) wasOffline = true;
   }
 
   const authView = document.getElementById("auth-view");
@@ -879,12 +891,18 @@ async function checkUserSession() {
       cachedProf = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
     } catch (e) {}
 
+    const alreadyBootedSameUser =
+      _bootedSessionUserId && _bootedSessionUserId === session.user.id;
+    _bootedSessionUserId = null;
+
     if (cachedProf) {
       isCurrentUserSuperadmin = Boolean(cachedProf.is_superadmin);
       isCurrentUserAdmin =
         isCurrentUserSuperadmin || Boolean(cachedProf.is_admin);
-      applyAdminUI();
-      renderUserProfileUI(cachedProf, userEmail);
+      if (!alreadyBootedSameUser) {
+        applyAdminUI();
+        renderUserProfileUI(cachedProf, userEmail);
+      }
     } else {
       applyAppConfigUI();
     }
@@ -976,7 +994,7 @@ async function checkUserSession() {
                 initSuperadminAlertsRealtime();
               }
             });
-          }, 1500);
+          }, 4500);
         }
       });
 
@@ -1018,7 +1036,28 @@ async function checkUserSession() {
 bootAppInstantly();
 
 window.addEventListener("DOMContentLoaded", () => {
-  initSupabaseClient();
-  checkEmailVerificationRedirect();
-  checkUserSession();
+  const startOnlineSession = async () => {
+    if (typeof ensureSupabaseReady === "function") {
+      try {
+        await ensureSupabaseReady();
+      } catch (_) {}
+    } else {
+      initSupabaseClient();
+    }
+    checkEmailVerificationRedirect();
+    checkUserSession();
+  };
+
+  const hasAuthRedirect =
+    (typeof hasRecoveryUrlParams === "function" && hasRecoveryUrlParams()) ||
+    window.location.hash.includes("access_token") ||
+    window.location.search.includes("code=");
+
+  if (hasAuthRedirect || !getInstantLocalSession()) {
+    startOnlineSession();
+  } else {
+    requestAnimationFrame(() => {
+      setTimeout(startOnlineSession, 120);
+    });
+  }
 });

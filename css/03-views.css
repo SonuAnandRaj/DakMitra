@@ -1011,7 +1011,7 @@ table.data-table tr.list-item.selected-chip td {
 #view-search .sub-office .badge:not(.badge-primary),
 #view-favorites .sub-office .badge:not(.badge-primary) {
   background: rgba(245, 158, 11, 0.12);
-  color: #b45309;
+  color: #92400e;
   border-color: rgba(245, 158, 11, 0.28);
 }
 

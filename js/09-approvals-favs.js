@@ -561,6 +561,9 @@ function toggleApprovalsFiltersPanel() {
   panel.classList.toggle("hidden");
   if (willOpen) {
     ensureApprovalsUsersLoaded();
+    if (typeof ensureFeatureScript === "function") {
+      ensureFeatureScript("js/08-records-upload.js");
+    }
   } else {
     closeAllDropdowns();
   }
@@ -1058,6 +1061,7 @@ function openApprovalsForUser(
   userRole = "requested"
 ) {
   if (!userId) return;
+  if (typeof ensureViewMounted === "function") ensureViewMounted("approvals");
 
   if (typeof closeUserProfileModal === "function") closeUserProfileModal();
   if (typeof closeHistoryModal === "function") closeHistoryModal();

@@ -18,7 +18,12 @@ function setViewMode(mode, shouldRender = true) {
 }
 
 function toggleAdvancedFilters() {
-  document.getElementById("advanced-filters-panel").classList.toggle("hidden");
+  const panel = document.getElementById("advanced-filters-panel");
+  const willOpen = panel.classList.contains("hidden");
+  panel.classList.toggle("hidden");
+  if (willOpen && typeof ensureFeatureScript === "function") {
+    ensureFeatureScript("js/08-records-upload.js");
+  }
 }
 
 function toggleClearBtn(inputId, btnId) {
@@ -2408,8 +2413,12 @@ function renderAiEstimationCards(query, estimations) {
   container.innerHTML = html;
 }
 
-function prefillUploadFromAi(address, office, pin) {
+async function prefillUploadFromAi(address, office, pin) {
   switchDashboardView("upload");
+  if (typeof ensureFeatureScript === "function") {
+    const ok = await ensureFeatureScript("js/08-records-upload.js");
+    if (!ok) return;
+  }
   if (typeof switchManualUploadTab === "function") {
     switchManualUploadTab("rows");
   }

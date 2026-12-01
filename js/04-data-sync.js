@@ -817,42 +817,54 @@ function buildPinSuffixIndex() {
   if (!cachedPostOffices || cachedPostOffices.length === 0) return;
 
   const officesMap = new Map();
+  const fastOfficeLookup = new Map();
 
   for (let i = 0; i < cachedPostOffices.length; i++) {
     const row = cachedPostOffices[i];
-    const pinStr = String(row.Pin || "").trim();
-    const rawOffice = String(row.Office || "")
-      .trim()
-      .replace(/\s+/g, " ");
+    const fastKey =
+      row.office_id !== undefined && row.office_id !== null
+        ? row.office_id
+        : row.Office;
+    let entry = fastKey ? fastOfficeLookup.get(fastKey) : null;
 
-    if (/^\d{6}$/.test(pinStr) && rawOffice) {
+    if (entry) {
+      entry.count++;
+      continue;
+    }
+
+    const pinStr = row.Pin ? String(row.Pin).trim() : "";
+    const rawOffice = row.Office
+      ? String(row.Office).trim().replace(/\s+/g, " ")
+      : "";
+    if (!rawOffice) continue;
+
+    if (pinStr.length === 6 && /^\d{6}$/.test(pinStr)) {
       const suffix = pinStr.slice(-3);
       if (!pinSuffixToOfficeMap.has(suffix)) {
         pinSuffixToOfficeMap.set(suffix, rawOffice);
       }
     }
 
-    if (rawOffice) {
-      const key = normalizeOfficeKey(rawOffice);
-      let entry = officesMap.get(key);
-      if (!entry) {
-        entry = {
-          office: rawOffice,
-          officeLower: rawOffice.toLowerCase(),
-          officeCore: stripPostalSuffixes(rawOffice),
-          officePhonetic: postalPhoneticKey(rawOffice),
-          pin: pinStr,
-          pinLower: pinStr.toLowerCase(),
-          count: 0,
-        };
-        officesMap.set(key, entry);
-      }
-      entry.count++;
-      if (!entry.pin && pinStr) {
-        entry.pin = pinStr;
-        entry.pinLower = pinStr.toLowerCase();
-      }
+    const key = normalizeOfficeKey(rawOffice);
+    entry = officesMap.get(key);
+    if (!entry) {
+      entry = {
+        office: rawOffice,
+        officeLower: rawOffice.toLowerCase(),
+        officeCore: stripPostalSuffixes(rawOffice),
+        officePhonetic: postalPhoneticKey(rawOffice),
+        pin: pinStr,
+        pinLower: pinStr.toLowerCase(),
+        count: 0,
+      };
+      officesMap.set(key, entry);
     }
+    entry.count++;
+    if (!entry.pin && pinStr) {
+      entry.pin = pinStr;
+      entry.pinLower = pinStr.toLowerCase();
+    }
+    if (fastKey) fastOfficeLookup.set(fastKey, entry);
   }
 
   cachedDeliveryOfficesSummary = Array.from(officesMap.values());
@@ -877,20 +889,18 @@ function getDefaultSortedResults(sortByRecent = false) {
   if (sortByRecent) {
     if (!cachedDefaultRecentResults) {
       const rows = cachedPostOffices || [];
-      const keyed = new Array(rows.length);
+      const res = new Array(rows.length);
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i];
-        keyed[i] = {
+        res[i] = {
           item: r,
-          ts: getRowRecentTs(r),
-          id: Number(r?.id) || 0,
+          matches: [],
+          _ts: getRowRecentTs(r),
+          _id: Number(r?.id) || 0,
         };
       }
-      keyed.sort((a, b) => b.ts - a.ts || b.id - a.id);
-      cachedDefaultRecentResults = keyed.map((k) => ({
-        item: k.item,
-        matches: [],
-      }));
+      res.sort((a, b) => b._ts - a._ts || b._id - a._id);
+      cachedDefaultRecentResults = res;
     }
     return cachedDefaultRecentResults;
   }
@@ -935,6 +945,49 @@ let searchIndexMap = new Map();
 
 function parseTimestampMs(val) {
   if (!val) return 0;
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (typeof val === "string" && val.length >= 19) {
+    const isUtc =
+      val.charCodeAt(val.length - 1) === 90 || val.endsWith("+00:00");
+    if (
+      isUtc &&
+      val.charCodeAt(4) === 45 &&
+      val.charCodeAt(7) === 45 &&
+      (val.charCodeAt(10) === 84 || val.charCodeAt(10) === 32)
+    ) {
+      let y =
+        (val.charCodeAt(0) - 48) * 1000 +
+        (val.charCodeAt(1) - 48) * 100 +
+        (val.charCodeAt(2) - 48) * 10 +
+        (val.charCodeAt(3) - 48);
+      const m = (val.charCodeAt(5) - 48) * 10 + (val.charCodeAt(6) - 48);
+      const d = (val.charCodeAt(8) - 48) * 10 + (val.charCodeAt(9) - 48);
+      const hh = (val.charCodeAt(11) - 48) * 10 + (val.charCodeAt(12) - 48);
+      const mm = (val.charCodeAt(14) - 48) * 10 + (val.charCodeAt(15) - 48);
+      const ss = (val.charCodeAt(17) - 48) * 10 + (val.charCodeAt(18) - 48);
+
+      if (y >= 1970 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        let fracMs = 0;
+        if (val.length > 20 && val.charCodeAt(19) === 46) {
+          const d1 = val.charCodeAt(20) - 48;
+          const d2 = val.length > 21 ? val.charCodeAt(21) - 48 : -1;
+          const d3 = val.length > 22 ? val.charCodeAt(22) - 48 : -1;
+          if (d1 >= 0 && d1 <= 9) fracMs += d1 * 100;
+          if (d2 >= 0 && d2 <= 9) fracMs += d2 * 10;
+          if (d3 >= 0 && d3 <= 9) fracMs += d3;
+        }
+        if (m <= 2) y -= 1;
+        const era = Math.floor(y / 400);
+        const yoe = y - era * 400;
+        const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+        const doe =
+          yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+        const days = era * 146097 + doe - 719468;
+        const total = (((days * 24 + hh) * 60 + mm) * 60 + ss) * 1000 + fracMs;
+        if (Number.isFinite(total)) return total;
+      }
+    }
+  }
   const ms = Date.parse(val);
   return Number.isFinite(ms) ? ms : 0;
 }
@@ -1012,10 +1065,10 @@ function warmSearchIndexInBackground() {
   if (!rows || rows.length === 0) return;
 
   let i = 0;
-  const CHUNK_SIZE = 45;
+  const CHUNK_SIZE = 20;
   const schedule = window.requestIdleCallback
-    ? (fn) => window.requestIdleCallback(fn, { timeout: 1000 })
-    : (fn) => setTimeout(() => fn({ timeRemaining: () => 12 }), 32);
+    ? (fn) => window.requestIdleCallback(fn)
+    : (fn) => setTimeout(() => fn({ timeRemaining: () => 6 }), 40);
 
   function step(deadline) {
     if (seq !== _searchIndexWarmSeq || rows !== cachedPostOffices) return;
@@ -1034,8 +1087,8 @@ function warmSearchIndexInBackground() {
         count >= CHUNK_SIZE ||
         (deadline &&
           typeof deadline.timeRemaining === "function" &&
-          deadline.timeRemaining() <= 6) ||
-        performance.now() - startMs >= 16
+          deadline.timeRemaining() <= 8) ||
+        performance.now() - startMs >= 6
       ) {
         break;
       }
