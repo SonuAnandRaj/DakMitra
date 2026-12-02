@@ -1239,11 +1239,38 @@ function renderActiveExcelSheet() {
     }
   });
 
+  const getExcelColLabel = (index) => {
+    let n = index;
+    let label = "";
+    while (n >= 0) {
+      label = String.fromCharCode((n % 26) + 65) + label;
+      n = Math.floor(n / 26) - 1;
+    }
+    return label;
+  };
+
+  const isLikelyExcelHeaderRow = (row) => {
+    if (!Array.isArray(row) || row.length === 0) return false;
+    let nonEmpty = 0;
+    let totalChars = 0;
+    for (let i = 0; i < row.length; i++) {
+      const text = String(row[i] ?? "").trim();
+      if (!text) continue;
+      nonEmpty++;
+      totalChars += text.length;
+      if (text.length > 40 || /[\r\n]/.test(text)) return false;
+      if ((text.match(/,/g) || []).length >= 2) return false;
+    }
+    return nonEmpty > 0 && totalChars <= 140;
+  };
+
   const maxCols = rows.reduce((m, r) => Math.max(m, r.length), 0);
   const headerRow = rows[0] || [];
-  const dataRows = rows.slice(1);
+  const useRow0AsHeader = isLikelyExcelHeaderRow(headerRow);
+  const startRowIdx = useRow0AsHeader ? 1 : 0;
+  const bodyRows = useRow0AsHeader ? rows.slice(1) : rows;
   const visibleCount = Math.min(
-    dataRows.length,
+    bodyRows.length,
     refViewerState.excelRenderLimit
   );
   const q = refViewerState.findQuery.trim();
@@ -1251,30 +1278,35 @@ function renderActiveExcelSheet() {
 
   let headHtml = `<tr><th class="refv-rownum-col">#</th>`;
   for (let c = 0; c < maxCols; c++) {
-    const colLabel = String(headerRow[c] ?? "").trim() || `Col ${c + 1}`;
-    const isHit = hitCellSet.has(`0:${c}`);
-    const isAct =
-      activeMatch &&
-      activeMatch.sheetIdx === refViewerState.excelActiveSheet &&
-      activeMatch.rowIdx === 0 &&
-      activeMatch.colIdx === c;
-    headHtml += `<th${isAct ? ' id="refv-active-excel-cell"' : ""} class="${
-      isAct ? "refv-cell-hit-active" : isHit ? "refv-cell-hit" : ""
-    }">${
-      isHit
-        ? highlightCellTextHTML(colLabel, q, isAct, phon)
-        : escapeHTML(colLabel)
-    }</th>`;
+    if (useRow0AsHeader) {
+      const colLabel = String(headerRow[c] ?? "").trim() || getExcelColLabel(c);
+      const isHit = hitCellSet.has(`0:${c}`);
+      const isAct =
+        activeMatch &&
+        activeMatch.sheetIdx === refViewerState.excelActiveSheet &&
+        activeMatch.rowIdx === 0 &&
+        activeMatch.colIdx === c;
+      headHtml += `<th${isAct ? ' id="refv-active-excel-cell"' : ""} class="${
+        isAct ? "refv-cell-hit-active" : isHit ? "refv-cell-hit" : ""
+      }">${
+        isHit
+          ? highlightCellTextHTML(colLabel, q, isAct, phon)
+          : escapeHTML(colLabel)
+      }</th>`;
+    } else {
+      headHtml += `<th>${getExcelColLabel(c)}</th>`;
+    }
   }
   headHtml += `</tr>`;
 
   let bodyHtml = "";
   for (let i = 0; i < visibleCount; i++) {
-    const rIdx = i + 1;
-    const row = dataRows[i] || [];
+    const rIdx = i + startRowIdx;
+    const displayRowNum = useRow0AsHeader ? rIdx : rIdx + 1;
+    const row = bodyRows[i] || [];
     const rowHit = hitRowSet.has(rIdx);
     bodyHtml += `<tr class="${rowHit ? "refv-row-hit" : ""}">`;
-    bodyHtml += `<td class="refv-rownum-col">${rIdx}</td>`;
+    bodyHtml += `<td class="refv-rownum-col">${displayRowNum}</td>`;
     for (let c = 0; c < maxCols; c++) {
       const val = row[c] ?? "";
       const cellKey = `${rIdx}:${c}`;
@@ -1294,7 +1326,7 @@ function renderActiveExcelSheet() {
     bodyHtml += `</tr>`;
   }
 
-  const remaining = dataRows.length - visibleCount;
+  const remaining = bodyRows.length - visibleCount;
   const moreHtml =
     remaining > 0
       ? `<div style="padding: 12px; text-align: center;">

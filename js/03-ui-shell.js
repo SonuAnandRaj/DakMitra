@@ -892,6 +892,7 @@ function renderDirectoryLink(
     "quick-verify-modal-overlay": "closeQuickVerifyModal",
     "duplicates-modal-overlay": "closeCrossOfficeDuplicatesModal",
     "past-batches-modal-overlay": "closePastBatchesModal",
+    "batch-summary-modal-overlay": "closePastBatchSummary",
     "ref-viewer-modal-overlay": "closeRefViewerModal",
     "forgot-password-modal-overlay": "closeForgotPasswordModal",
     "change-password-modal-overlay": "closeChangePasswordModal",
@@ -2145,7 +2146,9 @@ function filterHelpGuide(resetScroll = false) {
       currentInput.id === "approvals-search-input" ||
       currentInput.id === "feedback-search-input" ||
       currentInput.id === "help-search-input" ||
-      currentInput.id === "dup-search-input"
+      currentInput.id === "dup-search-input" ||
+      currentInput.id === "past-batches-search" ||
+      currentInput.id === "bsum-search-input"
     ) {
       currentInput.blur();
       if (
@@ -2215,6 +2218,8 @@ function filterHelpGuide(resetScroll = false) {
       input.id === "approvals-search-input" ||
       input.id === "help-search-input" ||
       input.id === "dup-search-input" ||
+      input.id === "past-batches-search" ||
+      input.id === "bsum-search-input" ||
       input.id === "refv-find-input" ||
       input.id === "refv-batch-filter"
     ) {

@@ -1,6 +1,6 @@
-const CACHE_NAME = "po-directory-v74";
-const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
-const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v1";
+const CACHE_NAME = "po-directory-v75";
+const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v2";
+const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v2";
 
 const IS_LOCAL_DEV =
   self.location.hostname === "localhost" ||

@@ -3393,7 +3393,7 @@ async function loadPastBatchesList() {
     const { data, error } = await supabaseClient
       .from("upload_batches")
       .select(
-        "id, upload_type, description, file_name, target_office, row_count, created_by, created_at, reverted_at, reference_path, reference_name, reference_mime, reference_size, reference_sha256"
+        "id, upload_type, description, file_name, target_office, row_count, created_by, created_at, reverted_at, revert_reason, reference_path, reference_name, reference_mime, reference_size, reference_sha256"
       )
       .order("created_at", { ascending: false })
       .limit(200);
@@ -3617,7 +3617,7 @@ function renderPastBatchesList() {
               aria-pressed="${isSelected ? "true" : "false"}"
               title="Select batch"
             >✓</button>
-            <div class="past-batch-main" onclick="togglePastBatchSelection('${safeIdJs}')">
+            <div class="past-batch-main" onclick="openPastBatchSummary('${safeIdJs}')" title="Tap to view batch summary &amp; uploaded addresses">
               <div class="past-batch-top">
                 <span class="dm-batch-id-pill">${escapeHTML(b.id)}</span>
                 <span class="dup-pill is-neutral">${typeLabel}</span>
@@ -3627,6 +3627,7 @@ function renderPastBatchesList() {
                     : ""
                 }
                 ${sharedBadgeHtml}
+                <span class="past-batch-chevron" aria-hidden="true">›</span>
               </div>
               <div class="past-batch-meta">${metaParts.join(" • ")}</div>
               ${
@@ -3697,7 +3698,651 @@ function confirmRemoveBatchReference(batchId, sharedCount = 1) {
     { tone: "danger" }
   );
 }
+// --- BATCH UPLOAD SUMMARY MODAL ---
+const pastBatchSummaryCache = new Map();
+const batchSummaryState = {
+  openSeq: 0,
+  batchId: "",
+  batch: null,
+  items: [],
+  filter: "all",
+  search: "",
+  showAll: false,
+  searchTimer: null,
+};
 
+function closePastBatchSummary() {
+  batchSummaryState.openSeq++;
+  clearTimeout(batchSummaryState.searchTimer);
+  batchSummaryState.searchTimer = null;
+  document
+    .getElementById("batch-summary-modal-overlay")
+    ?.classList.remove("show");
+}
+
+function getBatchSummaryLinkMeta(linkType) {
+  switch (String(linkType || "")) {
+    case "PENDING_ADD":
+      return { tag: "⏳", label: "Pending approval", isMatched: false };
+    case "BATCH_VERIFY":
+      return { tag: "✓", label: "Verified by this batch", isMatched: true };
+    case "BATCH_VERIFY_PRIORITY":
+      return {
+        tag: "⚡",
+        label: "Verified & set Priority by this batch",
+        isMatched: true,
+      };
+    case "BATCH_PRIORITY":
+      return {
+        tag: "⚡",
+        label: "Set Priority by this batch",
+        isMatched: true,
+      };
+    case "BATCH_UPGRADE":
+      return { tag: "📮", label: "Upgraded by this batch", isMatched: true };
+    case "BATCH_REFERENCE":
+      return { tag: "📎", label: "Referenced by this batch", isMatched: true };
+    default:
+      return { tag: "", label: "Added in this batch", isMatched: false };
+  }
+}
+
+async function openPastBatchSummary(batchId, options = {}) {
+  const cleanId = String(batchId || "").trim();
+  if (!cleanId) return;
+
+  const batch = pastBatchesState.items.find((b) => b.id === cleanId) || null;
+  if (!batch) return;
+
+  const seq = ++batchSummaryState.openSeq;
+  batchSummaryState.batchId = cleanId;
+  batchSummaryState.batch = batch;
+  batchSummaryState.items = [];
+  batchSummaryState.filter = "all";
+  batchSummaryState.search = "";
+  batchSummaryState.showAll = false;
+
+  const searchEl = document.getElementById("bsum-search-input");
+  if (searchEl) {
+    searchEl.value = "";
+    window.syncInputClearButton?.(searchEl);
+  }
+  const scrollEl = document.getElementById("bsum-scroll");
+  if (scrollEl) scrollEl.scrollTop = 0;
+
+  document.getElementById("bsum-title").textContent = `Batch ${cleanId}`;
+  document.getElementById("bsum-subtitle").textContent =
+    "Loading uploaded addresses...";
+  document.getElementById("bsum-filter-wrap")?.classList.add("hidden");
+  const listEl = document.getElementById("bsum-addresses-list");
+  if (listEl) {
+    listEl.innerHTML = `<div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>`;
+  }
+
+  renderBatchSummaryMeta();
+  renderBatchSummaryFooter();
+  document.getElementById("batch-summary-modal-overlay")?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(14);
+
+  let items = null;
+  if (!options.forceRefresh) {
+    if (pastBatchSummaryCache.has(cleanId)) {
+      items = pastBatchSummaryCache.get(cleanId);
+    } else if (
+      typeof refViewerBatchAddrCache !== "undefined" &&
+      refViewerBatchAddrCache.has(cleanId)
+    ) {
+      items = refViewerBatchAddrCache.get(cleanId);
+    }
+  }
+
+  if (!items) {
+    if (!navigator.onLine) {
+      if (seq !== batchSummaryState.openSeq) return;
+      document.getElementById("bsum-subtitle").textContent =
+        "Offline — not cached yet";
+      if (listEl) {
+        listEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 22px 14px;">📴 Connect to internet once to load addresses for this batch.</div>`;
+      }
+      return;
+    }
+
+    try {
+      await ensureSupabaseReady();
+      const { data, error } = await supabaseClient.rpc("get_batch_addresses", {
+        p_batch_id: cleanId,
+      });
+      if (error) throw error;
+      items = Array.isArray(data) ? data : [];
+      pastBatchSummaryCache.set(cleanId, items);
+      if (typeof refViewerBatchAddrCache !== "undefined") {
+        refViewerBatchAddrCache.set(cleanId, items);
+      }
+    } catch (err) {
+      if (seq !== batchSummaryState.openSeq) return;
+      document.getElementById("bsum-subtitle").textContent =
+        "Could not load addresses";
+      if (listEl) {
+        listEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 22px 14px; color: #ef4444;">Failed to load addresses: ${escapeHTML(
+          err?.message || "Unknown error"
+        )}</div>`;
+      }
+      return;
+    }
+  }
+
+  if (seq !== batchSummaryState.openSeq) return;
+  batchSummaryState.items = items.map((it, idx) => ({ ...it, _idx: idx }));
+  renderBatchSummaryMeta();
+  renderBatchSummaryAddresses();
+  renderBatchSummaryFooter();
+}
+
+function renderBatchSummaryMeta() {
+  const metaEl = document.getElementById("bsum-meta-area");
+  const subEl = document.getElementById("bsum-subtitle");
+  const b = batchSummaryState.batch;
+  if (!metaEl || !b) return;
+
+  const items = batchSummaryState.items;
+  const typeLabelMap = {
+    excel_bulk: "📊 Excel Upload",
+    quick_add: "⚡ Quick-Add",
+    bulk_same_office: "⚡ Bulk Same-Office",
+  };
+  const typeLabel = typeLabelMap[b.upload_type] || b.upload_type;
+  const dtStr = b.created_at
+    ? new Date(b.created_at).toLocaleString("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "";
+  const creatorProf = b.created_by
+    ? pastBatchesState.profilesMap[b.created_by]
+    : null;
+  const creatorLink = renderUserProfileLink(
+    b.created_by,
+    creatorProf?.name || "Staff / Admin"
+  );
+
+  const officeSet = new Set(
+    items.map((it) => `${it.office_name || ""}|${it.pin || ""}`)
+  );
+
+  let createdCnt = 0;
+  let matchedCnt = 0;
+  let pendingCnt = 0;
+  let boCnt = 0;
+  let prioCnt = 0;
+  let verifiedCnt = 0;
+  let unverifiedCnt = 0;
+
+  items.forEach((it) => {
+    const isPending = it.link_type === "PENDING_ADD";
+    if (it.link_type === "CREATED") createdCnt++;
+    else if (isPending) pendingCnt++;
+    else matchedCnt++;
+
+    const ot = detectOfficeType(it.address);
+    const pr = Number(it.priority);
+    if (ot) boCnt++;
+    else if (pr >= 1) prioCnt++;
+    else if (pr === -1) unverifiedCnt++;
+    else if (!isPending) verifiedCnt++;
+  });
+
+  if (subEl) {
+    const offCount = officeSet.size || (b.target_office ? 1 : 0);
+    subEl.textContent = `${typeLabel} • ${items.length} active/pending${
+      offCount > 0
+        ? ` • ${offCount} ${offCount === 1 ? "office" : "offices"}`
+        : ""
+    }`;
+  }
+
+  const tierPills = [];
+  if (boCnt > 0) {
+    tierPills.push(`<span class="dup-pill is-neutral">📮 ${boCnt} BO</span>`);
+  }
+  if (prioCnt > 0) {
+    tierPills.push(
+      `<span class="confirm-pill is-priority">⚡ ${prioCnt} Priority</span>`
+    );
+  }
+  if (verifiedCnt > 0) {
+    tierPills.push(
+      `<span class="confirm-pill is-regular">✓ ${verifiedCnt} Verified</span>`
+    );
+  }
+  if (unverifiedCnt > 0) {
+    tierPills.push(
+      `<span class="confirm-pill is-unverified">⚠️ ${unverifiedCnt} Unverified</span>`
+    );
+  }
+  if (pendingCnt > 0) {
+    tierPills.push(
+      `<span class="dup-pill is-phonetic">⏳ ${pendingCnt} Pending</span>`
+    );
+  }
+
+  const linkBreakdown = [];
+  if (createdCnt > 0) linkBreakdown.push(`${createdCnt} added`);
+  if (matchedCnt > 0) linkBreakdown.push(`${matchedCnt} matched/verified`);
+  if (pendingCnt > 0) linkBreakdown.push(`${pendingCnt} pending`);
+
+  const heroTitle = b.file_name
+    ? `📄 ${escapeHTML(b.file_name)}`
+    : b.target_office
+    ? `🏢 ${escapeHTML(b.target_office)}`
+    : `📦 ${escapeHTML(b.id)}`;
+
+  const refBtnHtml = b.reference_path
+    ? buildBatchReferenceButtonHTML(b, {
+        batchId: b.id,
+        batchDescription: b.description || "",
+      })
+    : `<span style="font-size: 12px; color: var(--text-light); font-weight: 600;">No reference file attached</span>`;
+
+  const undoneHtml = b.reverted_at
+    ? `<div class="confirm-callout is-warning" style="margin-top: 8px;">
+         ↩️ <strong>Batch Undone</strong> on ${escapeHTML(
+           new Date(b.reverted_at).toLocaleString("en-IN", {
+             dateStyle: "medium",
+             timeStyle: "short",
+           })
+         )}${
+        b.revert_reason ? `<br>📝 Reason: ${escapeHTML(b.revert_reason)}` : ""
+      }
+       </div>`
+    : "";
+
+  const diffNoteHtml =
+    !b.reverted_at &&
+    items.length > 0 &&
+    Number(b.row_count || 0) > items.length
+      ? `<div class="confirm-callout is-info" style="margin-top: 8px;">
+           ℹ️ Uploaded <b>${b.row_count}</b> rows originally; <b>${items.length}</b> are currently active/pending (others may have been deleted or merged).
+         </div>`
+      : "";
+
+  metaEl.innerHTML = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">${heroTitle}</div>
+      <div class="confirm-hero-meta">
+        <span>👤 ${creatorLink}</span>
+        ${dtStr ? `<span>•</span><span>${escapeHTML(dtStr)}</span>` : ""}
+      </div>
+      ${
+        b.description
+          ? `<div class="dm-batch-note" style="margin-top: 6px;">📝 ${escapeHTML(
+              b.description
+            )}</div>`
+          : ""
+      }
+    </div>
+
+    <div class="confirm-stat-grid" style="margin-top: 8px;">
+      <div class="confirm-stat-tile">
+        <span>Uploaded Rows</span>
+        <strong>${b.row_count || 0}</strong>
+      </div>
+      <div class="confirm-stat-tile">
+        <span>Active in Batch</span>
+        <strong>${items.length}</strong>
+        ${
+          linkBreakdown.length > 0
+            ? `<div style="font-size: 11px; color: var(--text-light); margin-top: 2px;">${escapeHTML(
+                linkBreakdown.join(" • ")
+              )}</div>`
+            : ""
+        }
+      </div>
+      ${
+        tierPills.length > 0
+          ? `<div class="confirm-stat-tile is-full">
+               <span>Live Breakdown</span>
+               <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px;">${tierPills.join(
+                 ""
+               )}</div>
+             </div>`
+          : ""
+      }
+      <div class="confirm-stat-tile is-full">
+        <span>Reference File</span>
+        <div style="margin-top: 2px;">${refBtnHtml}</div>
+      </div>
+    </div>
+    ${undoneHtml}
+    ${diffNoteHtml}
+  `;
+}
+
+function handleBatchSummarySearch() {
+  clearTimeout(batchSummaryState.searchTimer);
+  batchSummaryState.searchTimer = setTimeout(() => {
+    batchSummaryState.search = (
+      document.getElementById("bsum-search-input")?.value || ""
+    )
+      .trim()
+      .toLowerCase();
+    batchSummaryState.showAll = false;
+    renderBatchSummaryAddresses();
+  }, 150);
+}
+
+function setBatchSummaryFilter(filter) {
+  batchSummaryState.filter = filter || "all";
+  batchSummaryState.showAll = false;
+  if (navigator.vibrate) navigator.vibrate(14);
+  renderBatchSummaryAddresses();
+}
+
+function expandBatchSummaryAddresses() {
+  batchSummaryState.showAll = true;
+  renderBatchSummaryAddresses();
+}
+
+function renderBatchSummaryAddresses() {
+  const filterWrap = document.getElementById("bsum-filter-wrap");
+  const chipsEl = document.getElementById("bsum-filter-chips");
+  const listEl = document.getElementById("bsum-addresses-list");
+  const b = batchSummaryState.batch;
+  if (!listEl || !b) return;
+
+  const all = batchSummaryState.items;
+  if (all.length === 0) {
+    filterWrap?.classList.add("hidden");
+    listEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 22px 14px;">${
+      b.reverted_at
+        ? "All addresses from this batch were undone."
+        : "No active or pending addresses remain for this batch."
+    }</div>`;
+    return;
+  }
+
+  filterWrap?.classList.remove("hidden");
+
+  const q = batchSummaryState.search;
+  const textMatched = q
+    ? all.filter((it) => {
+        const hay = `${it.address || ""} ${it.uploaded_address || ""} ${
+          it.office_name || ""
+        } ${it.pin || ""}`.toLowerCase();
+        return hay.includes(q);
+      })
+    : all;
+
+  const isCat = (it, cat) => {
+    const ot = detectOfficeType(it.address);
+    const pr = Number(it.priority);
+    const isPending = it.link_type === "PENDING_ADD";
+    if (cat === "office") return Boolean(ot);
+    if (cat === "priority") return !ot && pr >= 1;
+    if (cat === "verified") return !ot && pr === 0 && !isPending;
+    if (cat === "unverified") return !ot && pr === -1;
+    if (cat === "matched") return it.link_type !== "CREATED" && !isPending;
+    if (cat === "pending") return isPending;
+    return true;
+  };
+
+  const catDefs = [
+    { key: "all", label: "All", cls: "" },
+    { key: "office", label: "📮 Offices", cls: "is-office" },
+    { key: "priority", label: "⚡ Priority", cls: "is-priority" },
+    { key: "verified", label: "✓ Verified", cls: "is-regular" },
+    { key: "unverified", label: "⚠️ Unverified", cls: "is-unverified" },
+    { key: "matched", label: "🔗 Matched", cls: "is-office" },
+    { key: "pending", label: "⏳ Pending", cls: "is-priority" },
+  ];
+
+  if (chipsEl) {
+    const visibleCats = catDefs.filter(
+      (c) => c.key === "all" || all.some((it) => isCat(it, c.key))
+    );
+    if (!visibleCats.some((c) => c.key === batchSummaryState.filter)) {
+      batchSummaryState.filter = "all";
+    }
+    chipsEl.innerHTML = visibleCats
+      .map((c) => {
+        const cnt =
+          c.key === "all"
+            ? textMatched.length
+            : textMatched.filter((it) => isCat(it, c.key)).length;
+        const active = batchSummaryState.filter === c.key ? "active" : "";
+        return `<button type="button" class="dir-filter-chip ${c.cls} ${active}" onclick="setBatchSummaryFilter('${c.key}')">
+          <span>${c.label}</span>
+          <span class="dir-chip-count">${cnt}</span>
+        </button>`;
+      })
+      .join("");
+  }
+
+  const filtered =
+    batchSummaryState.filter === "all"
+      ? textMatched
+      : textMatched.filter((it) => isCat(it, batchSummaryState.filter));
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 20px 14px;">No addresses match this filter.</div>`;
+    return;
+  }
+
+  const RENDER_CAP = 120;
+  const visible = batchSummaryState.showAll
+    ? filtered
+    : filtered.slice(0, RENDER_CAP);
+  const remaining = filtered.length - visible.length;
+
+  const groups = new Map();
+  visible.forEach((it) => {
+    const offName = it.office_name || "Unknown Office";
+    const pinStr = it.pin ? String(it.pin) : "";
+    const gKey = `${offName}|${pinStr}`;
+    if (!groups.has(gKey)) {
+      groups.set(gKey, { office: offName, pin: pinStr, items: [] });
+    }
+    groups.get(gKey).items.push(it);
+  });
+
+  const hintText = b.reference_path
+    ? "💡 Tap any address to open & highlight it in the reference file."
+    : "💡 Tap any address to view its Record History (attach a file to highlight in-file).";
+
+  const groupsHtml = Array.from(groups.values())
+    .map((g) => {
+      const chipsHtml = g.items
+        .map((it) => {
+          const ot = detectOfficeType(it.address);
+          const pr = Number(it.priority);
+          const isPending = it.link_type === "PENDING_ADD";
+          const linkMeta = getBatchSummaryLinkMeta(it.link_type);
+          const addr = String(it.address || "").trim();
+          const upAddr = String(it.uploaded_address || "").trim();
+          const showAlt = upAddr && upAddr.toLowerCase() !== addr.toLowerCase();
+
+          const tierCls = isPending
+            ? "is-pending"
+            : ot
+            ? "clickable-office-chip"
+            : pr >= 1
+            ? "priority-address-chip"
+            : pr === -1
+            ? "unverified-address-chip"
+            : "verified-address-chip";
+
+          const icon = isPending
+            ? "⏳ "
+            : ot
+            ? "📮 "
+            : pr >= 1
+            ? "⚡ "
+            : pr === -1
+            ? "⚠️ "
+            : "";
+
+          const tip = [
+            linkMeta.label,
+            showAlt ? `Uploaded as: ${upAddr}` : "",
+            b.reference_path ? "Tap to highlight in reference file" : "",
+          ]
+            .filter(Boolean)
+            .join(" • ");
+
+          return `<button
+            type="button"
+            class="directory-address-chip bsum-addr-chip ${tierCls}"
+            title="${escapeHTML(tip)}"
+            onclick="openBatchSummaryAddress(${it._idx})"
+          >
+            <span>${icon}${escapeHTML(addr)}</span>
+            ${
+              showAlt
+                ? `<span class="bsum-addr-alt">(${escapeHTML(upAddr)})</span>`
+                : ""
+            }
+          </button>`;
+        })
+        .join("");
+
+      return `
+        <div class="bsum-office-group">
+          <div class="bsum-office-head">
+            <span class="bsum-office-name">🏢 ${escapeHTML(g.office)}</span>
+            <span class="bsum-office-pin">${
+              g.pin ? `📍 ${escapeHTML(g.pin)} • ` : ""
+            }${g.items.length}</span>
+          </div>
+          <div class="bsum-chips-wrap">${chipsHtml}</div>
+        </div>`;
+    })
+    .join("");
+
+  const moreHtml =
+    remaining > 0
+      ? `<div style="text-align: center; padding: 4px 0;">
+           <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="expandBatchSummaryAddresses()">
+             Show All (${remaining} more)
+           </button>
+         </div>`
+      : "";
+
+  listEl.innerHTML = `<div class="bsum-hint-line">${hintText}</div>${groupsHtml}${moreHtml}`;
+}
+
+function openBatchSummaryAddress(idx) {
+  const b = batchSummaryState.batch;
+  const it = batchSummaryState.items[idx];
+  if (!b || !it) return;
+
+  if (b.reference_path) {
+    openBatchReferenceFile(
+      b.reference_path,
+      b.reference_name || "Reference File",
+      b.reference_mime || "",
+      {
+        batchId: b.id,
+        batchDescription: b.description || "",
+        highlightPoId: it.post_office_id ?? null,
+        highlightAddress: it.address || "",
+        uploadedAddress: it.uploaded_address || it.address || "",
+      }
+    );
+    return;
+  }
+
+  if (it.post_office_id) {
+    viewHistory(it.post_office_id);
+  } else {
+    showToast(
+      "⏳ Pending approval — attach a reference file to inspect in-file.",
+      "info"
+    );
+  }
+}
+
+function renderBatchSummaryFooter() {
+  const footerEl = document.getElementById("bsum-footer-actions");
+  const b = batchSummaryState.batch;
+  if (!footerEl || !b) return;
+
+  const canUndo =
+    !b.reverted_at &&
+    (isCurrentUserAdmin || isCurrentUserSuperadmin) &&
+    typeof undoUploadBatch === "function";
+
+  footerEl.innerHTML = `
+    <button
+      type="button"
+      class="dm-btn ${
+        b.reference_path ? "dm-btn-secondary" : "dm-btn-primary-soft"
+      } dm-btn-sm"
+      onclick="editBatchFromSummary()"
+    >${
+      b.reference_path ? "✏️ Edit Batch / File" : "📎 Attach File / Note"
+    }</button>
+    ${
+      canUndo
+        ? `<button
+             type="button"
+             class="dm-btn dm-btn-danger-soft dm-btn-sm"
+             onclick="undoBatchFromSummary()"
+           >↩️ Undo Batch</button>`
+        : ""
+    }
+  `;
+}
+
+function refreshOpenBatchSummary(forceReloadAddresses = false) {
+  const overlay = document.getElementById("batch-summary-modal-overlay");
+  if (!overlay?.classList.contains("show") || !batchSummaryState.batchId) {
+    return;
+  }
+  const latest = pastBatchesState.items.find(
+    (b) => b.id === batchSummaryState.batchId
+  );
+  if (!latest) {
+    closePastBatchSummary();
+    return;
+  }
+  if (forceReloadAddresses) {
+    openPastBatchSummary(latest.id, { forceRefresh: true });
+    return;
+  }
+  batchSummaryState.batch = latest;
+  renderBatchSummaryMeta();
+  renderBatchSummaryAddresses();
+  renderBatchSummaryFooter();
+}
+
+function editBatchFromSummary() {
+  const b = batchSummaryState.batch;
+  if (!b) return;
+  openBatchRefEditorForIds([b.id], {
+    onSaved: () => refreshOpenBatchSummary(false),
+  });
+}
+
+function undoBatchFromSummary() {
+  const b = batchSummaryState.batch;
+  if (!b || typeof undoUploadBatch !== "function") return;
+  const targetId = b.id;
+  undoUploadBatch(targetId, {
+    onComplete: async () => {
+      pastBatchSummaryCache.delete(targetId);
+      if (typeof refViewerBatchAddrCache !== "undefined") {
+        refViewerBatchAddrCache.delete(targetId);
+      }
+      if (
+        document
+          .getElementById("past-batches-modal-overlay")
+          ?.classList.contains("show")
+      ) {
+        await loadPastBatchesList();
+      }
+      refreshOpenBatchSummary(true);
+    },
+  });
+}
 // --- SHARED REFERENCE LIBRARY & BATCH EDITOR MODAL ---
 async function openSharedRefLibraryModal(scope) {
   if (!(await ensureOnline("Connect to internet to browse existing files."))) {
