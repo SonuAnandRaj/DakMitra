@@ -51,14 +51,16 @@
     <!-- Keep preconnects <= 2 and use lightweight dns-prefetch for secondary origins -->
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
     <link rel="dns-prefetch" href="https://mbaxhhpktidwkxvnvcgx.supabase.co" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-      media="print"
-      onload="this.onload = null; this.media = 'all'"
-    />
+    <script>
+      window.addEventListener("load", function () {
+        var l = document.createElement("link");
+        l.rel = "stylesheet";
+        l.crossOrigin = "anonymous";
+        l.href =
+          "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap";
+        document.head.appendChild(l);
+      });
+    </script>
 
     <!-- Supabase SDK loads dynamically after instant local-cache paint via ensureSupabaseReady() -->
 
@@ -66,6 +68,12 @@
     <link rel="stylesheet" href="css/01-base-layout.css" />
     <link rel="stylesheet" href="css/02-components.css" />
     <link rel="stylesheet" href="css/03-views.css" />
+    <link
+      rel="stylesheet"
+      href="css/03b-views-deferred.css"
+      media="print"
+      onload="this.onload = null; this.media = 'all'"
+    />
     <link
       rel="stylesheet"
       href="css/04-learn.css"
@@ -2536,32 +2544,294 @@
 
         <!-- SETTINGS VIEW -->
         <section id="view-settings" class="view-section">
-          <div
-            class="search-hero-collapse-wrap"
-            id="settings-hero-collapse-wrap"
-          >
-            <div class="search-hero-collapse-inner">
-              <div class="search-hero settings-hero">
-                <h2>Settings</h2>
-                <p>
-                  Customize appearance, offline storage, and device security.
-                </p>
+          <template id="tpl-view-settings">
+            <div
+              class="search-hero-collapse-wrap"
+              id="settings-hero-collapse-wrap"
+            >
+              <div class="search-hero-collapse-inner">
+                <div class="search-hero settings-hero">
+                  <h2>Settings</h2>
+                  <p>
+                    Customize appearance, offline storage, and device security.
+                  </p>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div
-            id="settings-display-area"
-            class="results-container-scroll expanded"
-          >
-            <!-- Display & Appearance Card -->
-            <div class="dm-surface settings-card">
-              <div class="dm-header" style="margin-bottom: 14px">
-                <div class="dm-header-left">
-                  <div class="dm-icon-badge">
+            <div
+              id="settings-display-area"
+              class="results-container-scroll expanded"
+            >
+              <!-- Display & Appearance Card -->
+              <div class="dm-surface settings-card">
+                <div class="dm-header" style="margin-bottom: 14px">
+                  <div class="dm-header-left">
+                    <div class="dm-icon-badge">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="5"></circle>
+                        <line x1="12" y1="1" x2="12" y2="3"></line>
+                        <line x1="12" y1="21" x2="12" y2="23"></line>
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                        <line
+                          x1="18.36"
+                          y1="18.36"
+                          x2="19.78"
+                          y2="19.78"
+                        ></line>
+                        <line x1="1" y1="12" x2="3" y2="12"></line>
+                        <line x1="21" y1="12" x2="23" y2="12"></line>
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+                      </svg>
+                    </div>
+                    <div>
+                      <h3 class="settings-card-title">
+                        Appearance &amp; Layout
+                      </h3>
+                      <span class="settings-card-sub"
+                        >Theme and default Search preferences</span
+                      >
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 3-Way Sliding Theme Picker -->
+                <div class="settings-row settings-row-stack">
+                  <div class="settings-row-info">
+                    <strong>App Theme</strong>
+                    <span
+                      >Light, OLED Dark, or match your phone automatically</span
+                    >
+                  </div>
+                  <div
+                    class="auth-segmented-tabs settings-theme-tabs"
+                    id="settings-theme-tabs"
+                    role="group"
+                    aria-label="App theme"
+                  >
+                    <div class="auth-tab-slider" aria-hidden="true"></div>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="theme-opt-light"
+                      onclick="applyTheme('light')"
+                    >
+                      ☀️ Light
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="theme-opt-dark"
+                      onclick="applyTheme('dark')"
+                    >
+                      🌙 Dark
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="theme-opt-system"
+                      onclick="applyTheme('system')"
+                    >
+                      📱 Auto
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Default Search Layout -->
+                <div class="settings-row">
+                  <div class="settings-row-info">
+                    <strong>Default Search Layout</strong>
+                    <span>Start Search in Cards or Table view</span>
+                  </div>
+                  <div
+                    class="view-mode-switch"
+                    id="settings-default-view-switch"
+                  >
+                    <div class="view-mode-slider" aria-hidden="true"></div>
+                    <button
+                      type="button"
+                      class="toolbar-btn active"
+                      id="settings-view-list-btn"
+                      onclick="saveDefaultView('list')"
+                    >
+                      List
+                    </button>
+                    <button
+                      type="button"
+                      class="toolbar-btn"
+                      id="settings-view-table-btn"
+                      onclick="saveDefaultView('table')"
+                    >
+                      Table
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Export Toolbar Toggle -->
+                <div class="settings-row" id="settings-export-mode-row">
+                  <div class="settings-row-info">
+                    <strong>Search Export Buttons</strong>
+                    <span>Show Copy &amp; CSV buttons in Search toolbar</span>
+                  </div>
+                  <label
+                    class="dm-toggle-switch"
+                    title="Toggle Copy and CSV buttons"
+                  >
+                    <input
+                      type="checkbox"
+                      id="export-mode-toggle"
+                      checked
+                      onchange="saveExportMode(this.checked ? 'show' : 'hide')"
+                    />
+                    <span class="dm-toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Offline Data & Sync Card -->
+              <div class="dm-surface settings-card">
+                <div class="dm-header" style="margin-bottom: 14px">
+                  <div class="dm-header-left">
+                    <div class="dm-icon-badge">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                        <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                        <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                      </svg>
+                    </div>
+                    <div>
+                      <h3 class="settings-card-title">
+                        Data &amp; Offline Sync
+                      </h3>
+                      <span class="settings-card-sub"
+                        >Local cache stored on this device</span
+                      >
+                    </div>
+                  </div>
+                  <span class="settings-status-pill" id="settings-network-pill"
+                    >Online</span
+                  >
+                </div>
+
+                <div class="settings-stats-strip">
+                  <div class="settings-stat-tile">
+                    <span>Cached Addresses</span>
+                    <strong id="settings-stat-addresses">0</strong>
+                  </div>
+                  <div class="settings-stat-tile">
+                    <span>Delivery Offices</span>
+                    <strong id="settings-stat-offices">0</strong>
+                  </div>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-info">
+                    <strong>Sync Database</strong>
+                    <span
+                      >Fetch latest records &amp; office staff from server</span
+                    >
+                  </div>
+                  <button
+                    type="button"
+                    id="sync-db-btn"
+                    class="dm-btn dm-btn-primary-soft dm-btn-sm"
+                    onclick="syncDatabase()"
+                  >
                     <svg
-                      width="20"
-                      height="20"
+                      class="dm-icon-spin"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <polyline points="23 4 23 10 17 10"></polyline>
+                      <polyline points="1 20 1 14 7 14"></polyline>
+                      <path
+                        d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+                      ></path>
+                    </svg>
+                    <span>Sync</span>
+                  </button>
+                </div>
+
+                <div class="settings-row" id="settings-export-excel-row">
+                  <div class="settings-row-info">
+                    <strong>Export Database</strong>
+                    <span>Download entire database as an Excel file</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="export-excel-btn"
+                    class="dm-btn dm-btn-success-soft dm-btn-sm"
+                    onclick="exportFullTableToExcel()"
+                  >
+                    <svg
+                      class="dm-icon-down"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"
+                      ></path>
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span>Excel</span>
+                  </button>
+                </div>
+
+                <div class="settings-row" id="settings-ref-cache-row">
+                  <div class="settings-row-info">
+                    <strong>Cached Reference Files</strong>
+                    <span id="settings-ref-cache-meta"
+                      >0 files cached offline</span
+                    >
+                  </div>
+                  <button
+                    type="button"
+                    id="clear-ref-cache-btn"
+                    class="dm-btn dm-btn-danger-soft dm-btn-sm"
+                    onclick="clearReferenceFilesCacheUI()"
+                    disabled
+                  >
+                    <span>Clear</span>
+                  </button>
+                </div>
+
+                <div style="margin-top: 14px">
+                  <button
+                    type="button"
+                    id="clear-cache-btn"
+                    class="dm-btn dm-btn-danger dm-btn-full"
+                    onclick="clearAppCache()"
+                  >
+                    <svg
+                      class="dm-icon-tilt"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -2569,178 +2839,189 @@
                       stroke-linecap="round"
                       stroke-linejoin="round"
                     >
-                      <circle cx="12" cy="12" r="5"></circle>
-                      <line x1="12" y1="1" x2="12" y2="3"></line>
-                      <line x1="12" y1="21" x2="12" y2="23"></line>
-                      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-                      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-                      <line x1="1" y1="12" x2="3" y2="12"></line>
-                      <line x1="21" y1="12" x2="23" y2="12"></line>
-                      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-                      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+                      <polyline points="3 6 5 6 21 6"></polyline>
+                      <path
+                        d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"
+                      ></path>
+                      <path d="M10 11v6"></path>
+                      <path d="M14 11v6"></path>
+                      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
                     </svg>
+                    <span>Clear App Cache</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Device Security Card -->
+              <div class="dm-surface settings-card">
+                <div class="dm-header" style="margin-bottom: 14px">
+                  <div class="dm-header-left">
+                    <div class="dm-icon-badge">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+                        ></path>
+                        <rect x="9" y="11" width="6" height="5" rx="1"></rect>
+                        <path d="M10 11V9a2 2 0 0 1 4 0v2"></path>
+                      </svg>
+                    </div>
+                    <div>
+                      <h3 class="settings-card-title">Device Security</h3>
+                      <span class="settings-card-sub"
+                        >Biometric passkey for faster sign-in</span
+                      >
+                    </div>
                   </div>
-                  <div>
-                    <h3 class="settings-card-title">Appearance &amp; Layout</h3>
-                    <span class="settings-card-sub"
-                      >Theme and default Search preferences</span
+                </div>
+
+                <div class="settings-row" style="padding-top: 2px">
+                  <div class="settings-row-info">
+                    <strong>Account Password</strong>
+                    <span>Update your sign-in password anytime</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="open-change-password-btn"
+                    class="dm-btn dm-btn-secondary dm-btn-sm"
+                    onclick="openChangePasswordModal()"
+                  >
+                    <span>Change</span>
+                  </button>
+                </div>
+
+                <div class="settings-row">
+                  <div class="settings-row-info">
+                    <strong>Hardware Passkey</strong>
+                    <span
+                      >Bind this account to this phone's fingerprint or Face
+                      ID</span
                     >
                   </div>
                 </div>
-              </div>
 
-              <!-- 3-Way Sliding Theme Picker -->
-              <div class="settings-row settings-row-stack">
-                <div class="settings-row-info">
-                  <strong>App Theme</strong>
-                  <span
-                    >Light, OLED Dark, or match your phone automatically</span
-                  >
-                </div>
-                <div
-                  class="auth-segmented-tabs settings-theme-tabs"
-                  id="settings-theme-tabs"
-                  role="group"
-                  aria-label="App theme"
-                >
-                  <div class="auth-tab-slider" aria-hidden="true"></div>
-                  <button
-                    type="button"
-                    class="tab-btn"
-                    id="theme-opt-light"
-                    onclick="applyTheme('light')"
-                  >
-                    ☀️ Light
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-btn"
-                    id="theme-opt-dark"
-                    onclick="applyTheme('dark')"
-                  >
-                    🌙 Dark
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-btn"
-                    id="theme-opt-system"
-                    onclick="applyTheme('system')"
-                  >
-                    📱 Auto
-                  </button>
-                </div>
-              </div>
-
-              <!-- Default Search Layout -->
-              <div class="settings-row">
-                <div class="settings-row-info">
-                  <strong>Default Search Layout</strong>
-                  <span>Start Search in Cards or Table view</span>
-                </div>
-                <div class="view-mode-switch" id="settings-default-view-switch">
-                  <div class="view-mode-slider" aria-hidden="true"></div>
-                  <button
-                    type="button"
-                    class="toolbar-btn active"
-                    id="settings-view-list-btn"
-                    onclick="saveDefaultView('list')"
-                  >
-                    List
-                  </button>
-                  <button
-                    type="button"
-                    class="toolbar-btn"
-                    id="settings-view-table-btn"
-                    onclick="saveDefaultView('table')"
-                  >
-                    Table
-                  </button>
-                </div>
-              </div>
-
-              <!-- Export Toolbar Toggle -->
-              <div class="settings-row" id="settings-export-mode-row">
-                <div class="settings-row-info">
-                  <strong>Search Export Buttons</strong>
-                  <span>Show Copy &amp; CSV buttons in Search toolbar</span>
-                </div>
-                <label
-                  class="dm-toggle-switch"
-                  title="Toggle Copy and CSV buttons"
-                >
-                  <input
-                    type="checkbox"
-                    id="export-mode-toggle"
-                    checked
-                    onchange="saveExportMode(this.checked ? 'show' : 'hide')"
-                  />
-                  <span class="dm-toggle-slider"></span>
-                </label>
-              </div>
-            </div>
-
-            <!-- Offline Data & Sync Card -->
-            <div class="dm-surface settings-card">
-              <div class="dm-header" style="margin-bottom: 14px">
-                <div class="dm-header-left">
-                  <div class="dm-icon-badge">
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.1"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
-                      <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
-                      <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
-                    </svg>
-                  </div>
-                  <div>
-                    <h3 class="settings-card-title">Data &amp; Offline Sync</h3>
-                    <span class="settings-card-sub"
-                      >Local cache stored on this device</span
-                    >
-                  </div>
-                </div>
-                <span class="settings-status-pill" id="settings-network-pill"
-                  >Online</span
-                >
-              </div>
-
-              <div class="settings-stats-strip">
-                <div class="settings-stat-tile">
-                  <span>Cached Addresses</span>
-                  <strong id="settings-stat-addresses">0</strong>
-                </div>
-                <div class="settings-stat-tile">
-                  <span>Delivery Offices</span>
-                  <strong id="settings-stat-offices">0</strong>
-                </div>
-              </div>
-
-              <div class="settings-row">
-                <div class="settings-row-info">
-                  <strong>Sync Database</strong>
-                  <span
-                    >Fetch latest records &amp; office staff from server</span
-                  >
-                </div>
                 <button
                   type="button"
-                  id="sync-db-btn"
-                  class="dm-btn dm-btn-primary-soft dm-btn-sm"
-                  onclick="syncDatabase()"
+                  id="register-passkey-btn"
+                  class="dm-btn dm-btn-primary dm-btn-full"
+                  style="margin-top: 6px"
+                  onclick="registerDevicePasskey()"
+                >
+                  <svg
+                    class="dm-icon-pop"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.1"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect
+                      x="3"
+                      y="11"
+                      width="18"
+                      height="11"
+                      rx="2"
+                      ry="2"
+                    ></rect>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                  </svg>
+                  <span>Lock to This Device</span>
+                </button>
+              </div>
+
+              <!-- App Information Card -->
+              <div class="dm-surface settings-card">
+                <div class="dm-header" style="margin-bottom: 14px">
+                  <div class="dm-header-left">
+                    <div class="dm-icon-badge">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="16" x2="12" y2="12"></line>
+                        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                      </svg>
+                    </div>
+                    <div>
+                      <h3 class="settings-card-title">App Information</h3>
+                      <span class="settings-card-sub"
+                        >DakMitra build @2026</span
+                      >
+                    </div>
+                  </div>
+                </div>
+
+                <div class="settings-meta-grid">
+                  <div
+                    class="settings-stat-tile is-clickable"
+                    onclick="openChangelogModal()"
+                    title="Tap to view What's New & Updates"
+                  >
+                    <span>App Version</span>
+                    <strong data-app-version>v1.0.0</strong>
+                  </div>
+                  <div class="settings-stat-tile">
+                    <span>Build Number</span>
+                    <strong id="app-build-code">#100</strong>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  id="whats-new-btn"
+                  class="dm-btn dm-btn-secondary dm-btn-full"
+                  style="margin-bottom: 10px"
+                  onclick="openChangelogModal()"
+                >
+                  <svg
+                    class="dm-icon-pop"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.1"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"
+                    ></path>
+                  </svg>
+                  <span>What's New &amp; Updates</span>
+                  <span
+                    class="changelog-new-dot hidden"
+                    data-changelog-dot
+                    aria-hidden="true"
+                  ></span>
+                </button>
+
+                <button
+                  type="button"
+                  id="check-updates-btn"
+                  class="dm-btn dm-btn-primary dm-btn-full"
+                  onclick="checkForAppUpdate()"
                 >
                   <svg
                     class="dm-icon-spin"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    stroke-width="2.2"
+                    stroke-width="2.1"
                     stroke-linecap="round"
                     stroke-linejoin="round"
                   >
@@ -2750,266 +3031,11 @@
                       d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
                     ></path>
                   </svg>
-                  <span>Sync</span>
-                </button>
-              </div>
-
-              <div class="settings-row" id="settings-export-excel-row">
-                <div class="settings-row-info">
-                  <strong>Export Database</strong>
-                  <span>Download entire database as an Excel file</span>
-                </div>
-                <button
-                  type="button"
-                  id="export-excel-btn"
-                  class="dm-btn dm-btn-success-soft dm-btn-sm"
-                  onclick="exportFullTableToExcel()"
-                >
-                  <svg
-                    class="dm-icon-down"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                    <polyline points="7 10 12 15 17 10"></polyline>
-                    <line x1="12" y1="15" x2="12" y2="3"></line>
-                  </svg>
-                  <span>Excel</span>
-                </button>
-              </div>
-
-              <div class="settings-row" id="settings-ref-cache-row">
-                <div class="settings-row-info">
-                  <strong>Cached Reference Files</strong>
-                  <span id="settings-ref-cache-meta"
-                    >0 files cached offline</span
-                  >
-                </div>
-                <button
-                  type="button"
-                  id="clear-ref-cache-btn"
-                  class="dm-btn dm-btn-danger-soft dm-btn-sm"
-                  onclick="clearReferenceFilesCacheUI()"
-                  disabled
-                >
-                  <span>Clear</span>
-                </button>
-              </div>
-
-              <div style="margin-top: 14px">
-                <button
-                  type="button"
-                  id="clear-cache-btn"
-                  class="dm-btn dm-btn-danger dm-btn-full"
-                  onclick="clearAppCache()"
-                >
-                  <svg
-                    class="dm-icon-tilt"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.1"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <polyline points="3 6 5 6 21 6"></polyline>
-                    <path
-                      d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"
-                    ></path>
-                    <path d="M10 11v6"></path>
-                    <path d="M14 11v6"></path>
-                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
-                  </svg>
-                  <span>Clear App Cache</span>
+                  <span>Check for App Updates</span>
                 </button>
               </div>
             </div>
-
-            <!-- Device Security Card -->
-            <div class="dm-surface settings-card">
-              <div class="dm-header" style="margin-bottom: 14px">
-                <div class="dm-header-left">
-                  <div class="dm-icon-badge">
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.1"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path
-                        d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
-                      ></path>
-                      <rect x="9" y="11" width="6" height="5" rx="1"></rect>
-                      <path d="M10 11V9a2 2 0 0 1 4 0v2"></path>
-                    </svg>
-                  </div>
-                  <div>
-                    <h3 class="settings-card-title">Device Security</h3>
-                    <span class="settings-card-sub"
-                      >Biometric passkey for faster sign-in</span
-                    >
-                  </div>
-                </div>
-              </div>
-
-              <div class="settings-row" style="padding-top: 2px">
-                <div class="settings-row-info">
-                  <strong>Account Password</strong>
-                  <span>Update your sign-in password anytime</span>
-                </div>
-                <button
-                  type="button"
-                  id="open-change-password-btn"
-                  class="dm-btn dm-btn-secondary dm-btn-sm"
-                  onclick="openChangePasswordModal()"
-                >
-                  <span>Change</span>
-                </button>
-              </div>
-
-              <div class="settings-row">
-                <div class="settings-row-info">
-                  <strong>Hardware Passkey</strong>
-                  <span
-                    >Bind this account to this phone's fingerprint or Face
-                    ID</span
-                  >
-                </div>
-              </div>
-
-              <button
-                type="button"
-                id="register-passkey-btn"
-                class="dm-btn dm-btn-primary dm-btn-full"
-                style="margin-top: 6px"
-                onclick="registerDevicePasskey()"
-              >
-                <svg
-                  class="dm-icon-pop"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.1"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <rect
-                    x="3"
-                    y="11"
-                    width="18"
-                    height="11"
-                    rx="2"
-                    ry="2"
-                  ></rect>
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                </svg>
-                <span>Lock to This Device</span>
-              </button>
-            </div>
-
-            <!-- App Information Card -->
-            <div class="dm-surface settings-card">
-              <div class="dm-header" style="margin-bottom: 14px">
-                <div class="dm-header-left">
-                  <div class="dm-icon-badge">
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.1"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <line x1="12" y1="16" x2="12" y2="12"></line>
-                      <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                    </svg>
-                  </div>
-                  <div>
-                    <h3 class="settings-card-title">App Information</h3>
-                    <span class="settings-card-sub">DakMitra build @2026</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="settings-meta-grid">
-                <div
-                  class="settings-stat-tile is-clickable"
-                  onclick="openChangelogModal()"
-                  title="Tap to view What's New & Updates"
-                >
-                  <span>App Version</span>
-                  <strong data-app-version>v1.0.0</strong>
-                </div>
-                <div class="settings-stat-tile">
-                  <span>Build Number</span>
-                  <strong id="app-build-code">#100</strong>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                id="whats-new-btn"
-                class="dm-btn dm-btn-secondary dm-btn-full"
-                style="margin-bottom: 10px"
-                onclick="openChangelogModal()"
-              >
-                <svg
-                  class="dm-icon-pop"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.1"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path
-                    d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"
-                  ></path>
-                </svg>
-                <span>What's New &amp; Updates</span>
-                <span
-                  class="changelog-new-dot hidden"
-                  data-changelog-dot
-                  aria-hidden="true"
-                ></span>
-              </button>
-
-              <button
-                type="button"
-                id="check-updates-btn"
-                class="dm-btn dm-btn-primary dm-btn-full"
-                onclick="checkForAppUpdate()"
-              >
-                <svg
-                  class="dm-icon-spin"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.1"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <polyline points="23 4 23 10 17 10"></polyline>
-                  <polyline points="1 20 1 14 7 14"></polyline>
-                  <path
-                    d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
-                  ></path>
-                </svg>
-                <span>Check for App Updates</span>
-              </button>
-            </div>
-          </div>
+          </template>
         </section>
         <!-- UPLOAD VIEW (Hidden by default) -->
         <section id="view-upload" class="view-section">
@@ -6746,74 +6772,76 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeHistoryModal();"
     >
-      <div
-        class="modal-card"
-        style="
-          max-width: 500px;
-          width: 95%;
-          max-height: 80vh;
-          display: flex;
-          flex-direction: column;
-          padding: 26px 22px 22px;
-        "
-      >
-        <div class="dm-header" style="margin-bottom: 16px">
-          <div class="dm-header-left">
-            <div class="dm-icon-badge">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <circle cx="12" cy="12" r="10"></circle>
-                <polyline points="12 6 12 12 16 14"></polyline>
-              </svg>
-            </div>
-            <div>
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                Record History
-              </h3>
-              <span
-                style="
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 500;
-                "
-              >
-                Audit log & past edits
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closeHistoryModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <!-- Scrollable container for the timeline -->
+      <template>
         <div
-          id="history-modal-content"
+          class="modal-card"
           style="
-            flex: 1;
-            overflow-y: auto;
-            text-align: left;
-            padding-right: 8px;
+            max-width: 500px;
+            width: 95%;
+            max-height: 80vh;
+            display: flex;
+            flex-direction: column;
+            padding: 26px 22px 22px;
           "
         >
-          <ul class="list-container">
-            <li class="list-empty">Loading history...</li>
-          </ul>
+          <div class="dm-header" style="margin-bottom: 16px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+              </div>
+              <div>
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  Record History
+                </h3>
+                <span
+                  style="
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 500;
+                  "
+                >
+                  Audit log & past edits
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeHistoryModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <!-- Scrollable container for the timeline -->
+          <div
+            id="history-modal-content"
+            style="
+              flex: 1;
+              overflow-y: auto;
+              text-align: left;
+              padding-right: 8px;
+            "
+          >
+            <ul class="list-container">
+              <li class="list-empty">Loading history...</li>
+            </ul>
+          </div>
         </div>
-      </div>
+      </template>
     </div>
 
     <!-- OFFICE DETAILS MODAL (BO / SO / HO) -->
@@ -6822,105 +6850,116 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeOfficeDetailsModal();"
     >
-      <div
-        class="modal-card"
-        style="
-          max-width: 440px;
-          width: 92%;
-          text-align: left;
-          padding: 26px 22px 22px;
-        "
-      >
+      <template>
         <div
-          class="dm-header"
-          style="align-items: flex-start; margin-bottom: 12px"
+          class="modal-card"
+          style="
+            max-width: 440px;
+            width: 92%;
+            text-align: left;
+            padding: 26px 22px 22px;
+          "
         >
-          <div style="flex: 1; min-width: 0">
-            <span
-              id="office-modal-badge"
-              class="badge badge-primary"
-              style="margin-bottom: 6px; font-size: 11px; padding: 4px 10px"
-              >OFFICE</span
-            >
-            <h3
-              id="office-modal-title"
-              class="modal-title"
-              style="margin: 0; font-size: 20px; word-break: break-word"
-            >
-              Office Name
-            </h3>
-            <p
-              id="office-modal-subtitle"
-              style="font-size: 12px; color: var(--text-light); margin-top: 2px"
-            ></p>
-          </div>
-
           <div
-            style="display: flex; align-items: center; gap: 8px; flex-shrink: 0"
+            class="dm-header"
+            style="align-items: flex-start; margin-bottom: 12px"
+          >
+            <div style="flex: 1; min-width: 0">
+              <span
+                id="office-modal-badge"
+                class="badge badge-primary"
+                style="margin-bottom: 6px; font-size: 11px; padding: 4px 10px"
+                >OFFICE</span
+              >
+              <h3
+                id="office-modal-title"
+                class="modal-title"
+                style="margin: 0; font-size: 20px; word-break: break-word"
+              >
+                Office Name
+              </h3>
+              <p
+                id="office-modal-subtitle"
+                style="
+                  font-size: 12px;
+                  color: var(--text-light);
+                  margin-top: 2px;
+                "
+              ></p>
+            </div>
+
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex-shrink: 0;
+              "
+            >
+              <button
+                type="button"
+                id="office-modal-edit-btn"
+                class="staff-icon-btn"
+                onclick="openOfficeStaffEditor()"
+                title="Add or Edit Staff Details"
+              >
+                ➕ Add
+              </button>
+              <button
+                type="button"
+                class="dm-close-btn"
+                onclick="closeOfficeDetailsModal()"
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <!-- Dynamic Body (Switches between View Cards & CRUD Form) -->
+          <div id="office-modal-body" class="staff-detail-list"></div>
+
+          <!-- Default View Footer -->
+          <div
+            id="office-modal-view-actions"
+            class="modal-actions"
+            style="margin-top: 20px"
           >
             <button
               type="button"
-              id="office-modal-edit-btn"
-              class="staff-icon-btn"
-              onclick="openOfficeStaffEditor()"
-              title="Add or Edit Staff Details"
+              class="dm-btn dm-btn-secondary dm-btn-full"
+              onclick="closeOfficeDetailsModal()"
             >
-              ➕ Add
+              Close
+            </button>
+          </div>
+
+          <!-- CRUD Edit Footer (Hidden in View Mode) -->
+          <div
+            id="office-modal-edit-actions"
+            class="modal-actions hidden"
+            style="margin-top: 20px"
+          >
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary"
+              style="flex: 0.45"
+              onclick="renderOfficeStaffViewMode()"
+            >
+              Cancel
             </button>
             <button
               type="button"
-              class="dm-close-btn"
-              onclick="closeOfficeDetailsModal()"
-              title="Close"
+              id="save-office-staff-btn"
+              class="dm-btn dm-btn-primary"
+              style="flex: 1"
+              onclick="saveOfficeStaffDetails()"
             >
-              ✕
+              💾 Save
             </button>
           </div>
         </div>
-
-        <!-- Dynamic Body (Switches between View Cards & CRUD Form) -->
-        <div id="office-modal-body" class="staff-detail-list"></div>
-
-        <!-- Default View Footer -->
-        <div
-          id="office-modal-view-actions"
-          class="modal-actions"
-          style="margin-top: 20px"
-        >
-          <button
-            type="button"
-            class="dm-btn dm-btn-secondary dm-btn-full"
-            onclick="closeOfficeDetailsModal()"
-          >
-            Close
-          </button>
-        </div>
-
-        <!-- CRUD Edit Footer (Hidden in View Mode) -->
-        <div
-          id="office-modal-edit-actions"
-          class="modal-actions hidden"
-          style="margin-top: 20px"
-        >
-          <button
-            type="button"
-            class="dm-btn dm-btn-secondary"
-            style="flex: 0.45"
-            onclick="renderOfficeStaffViewMode()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="save-office-staff-btn"
-            class="dm-btn dm-btn-primary"
-            style="flex: 1"
-            onclick="saveOfficeStaffDetails()"
-          >
-            💾 Save
-          </button>
-        </div>
-      </div>
+      </template>
     </div>
 
     <!-- READ-ONLY OTHER USER PROFILE MODAL -->
@@ -6963,78 +7002,54 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeEditRecordModal();"
     >
-      <div class="modal-card edit-modal-card">
-        <div class="edit-modal-header">
-          <div class="edit-modal-header-left">
-            <div class="edit-modal-icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M12 20h9"></path>
-                <path
-                  d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"
-                ></path>
-              </svg>
+      <template>
+        <div class="modal-card edit-modal-card">
+          <div class="edit-modal-header">
+            <div class="edit-modal-header-left">
+              <div class="edit-modal-icon">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 20h9"></path>
+                  <path
+                    d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"
+                  ></path>
+                </svg>
+              </div>
+              <div>
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  Edit Record
+                </h3>
+                <span
+                  style="
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 500;
+                  "
+                >
+                  Changes apply immediately
+                </span>
+              </div>
             </div>
-            <div>
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                Edit Record
-              </h3>
-              <span
-                style="
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 500;
-                "
-              >
-                Changes apply immediately
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="edit-modal-close-btn"
-            onclick="closeEditRecordModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div class="input-group edit-modal-field" style="margin-bottom: 14px">
-          <label>Address</label>
-          <div class="profile-input-wrapper">
-            <svg
-              class="field-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
+            <button
+              type="button"
+              class="edit-modal-close-btn"
+              onclick="closeEditRecordModal()"
+              title="Close"
             >
-              <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-              <polyline points="9 22 9 12 15 12 15 22"></polyline>
-            </svg>
-            <input
-              type="search"
-              id="inline-edit-address"
-              placeholder="Address"
-              autocomplete="off"
-            />
+              ✕
+            </button>
           </div>
-        </div>
 
-        <div class="input-group edit-modal-field" style="margin-bottom: 14px">
-          <label>Office</label>
-          <div class="autocomplete-wrapper">
+          <div class="input-group edit-modal-field" style="margin-bottom: 14px">
+            <label>Address</label>
             <div class="profile-input-wrapper">
               <svg
                 class="field-icon"
@@ -7045,111 +7060,137 @@
                 stroke-linecap="round"
                 stroke-linejoin="round"
               >
-                <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
-                <path d="M9 22v-4h6v4"></path>
-                <path d="M8 6h.01"></path>
-                <path d="M16 6h.01"></path>
-                <path d="M12 6h.01"></path>
-                <path d="M12 10h.01"></path>
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                <polyline points="9 22 9 12 15 12 15 22"></polyline>
               </svg>
               <input
                 type="search"
-                id="inline-edit-office"
-                placeholder="Search & Select Office..."
+                id="inline-edit-address"
+                placeholder="Address"
                 autocomplete="off"
-                oninput="handleInlineEditOfficeInput(this)"
-                onfocus="handleInlineEditOfficeInput(this)"
-                onblur="scheduleCloseDropdowns(200)"
-                style="padding-right: 40px; width: 100%"
               />
-              <button
-                type="button"
-                id="inline-edit-office-clear"
-                class="clear-btn hidden"
-                onpointerdown="event.preventDefault()"
-                style="
-                  position: absolute;
-                  right: 6px;
-                  top: 50%;
-                  transform: translateY(-50%);
-                  width: 34px;
-                  height: 34px;
-                  padding: 0;
-                  margin: 0;
-                  z-index: 2;
-                "
-                onclick="clearInlineEditOffice()"
-                title="Clear Office"
-              >
-                ✕
-              </button>
             </div>
-            <div
-              id="inline-edit-office-dropdown"
-              class="autocomplete-dropdown"
-            ></div>
           </div>
-        </div>
 
-        <div class="input-group edit-modal-field" style="margin-bottom: 6px">
-          <label>Pin</label>
-          <div class="profile-input-wrapper">
-            <svg
-              class="field-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
-              <circle cx="12" cy="10" r="3"></circle>
-            </svg>
-            <input
-              type="text"
-              id="inline-edit-pin"
-              placeholder="Auto-filled from Office"
-              autocomplete="off"
-              readonly
-            />
+          <div class="input-group edit-modal-field" style="margin-bottom: 14px">
+            <label>Office</label>
+            <div class="autocomplete-wrapper">
+              <div class="profile-input-wrapper">
+                <svg
+                  class="field-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
+                  <path d="M9 22v-4h6v4"></path>
+                  <path d="M8 6h.01"></path>
+                  <path d="M16 6h.01"></path>
+                  <path d="M12 6h.01"></path>
+                  <path d="M12 10h.01"></path>
+                </svg>
+                <input
+                  type="search"
+                  id="inline-edit-office"
+                  placeholder="Search & Select Office..."
+                  autocomplete="off"
+                  oninput="handleInlineEditOfficeInput(this)"
+                  onfocus="handleInlineEditOfficeInput(this)"
+                  onblur="scheduleCloseDropdowns(200)"
+                  style="padding-right: 40px; width: 100%"
+                />
+                <button
+                  type="button"
+                  id="inline-edit-office-clear"
+                  class="clear-btn hidden"
+                  onpointerdown="event.preventDefault()"
+                  style="
+                    position: absolute;
+                    right: 6px;
+                    top: 50%;
+                    transform: translateY(-50%);
+                    width: 34px;
+                    height: 34px;
+                    padding: 0;
+                    margin: 0;
+                    z-index: 2;
+                  "
+                  onclick="clearInlineEditOffice()"
+                  title="Clear Office"
+                >
+                  ✕
+                </button>
+              </div>
+              <div
+                id="inline-edit-office-dropdown"
+                class="autocomplete-dropdown"
+              ></div>
+            </div>
           </div>
-        </div>
 
-        <div class="edit-modal-actions">
-          <button
-            type="button"
-            class="btn modal-btn-cancel"
-            onclick="closeEditRecordModal()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="inline-edit-save-btn"
-            class="btn-save-profile"
-            onclick="saveInlineEditRecord()"
-          >
-            <span class="btn-content" id="inline-edit-save-btn-content">
+          <div class="input-group edit-modal-field" style="margin-bottom: 6px">
+            <label>Pin</label>
+            <div class="profile-input-wrapper">
               <svg
+                class="field-icon"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                stroke-width="2.2"
+                stroke-width="2"
                 stroke-linecap="round"
                 stroke-linejoin="round"
               >
-                <path
-                  d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"
-                ></path>
-                <polyline points="17 21 17 13 7 13 7 21"></polyline>
-                <polyline points="7 3 7 8 15 8"></polyline>
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                <circle cx="12" cy="10" r="3"></circle>
               </svg>
-              <span>Save Changes</span>
-            </span>
-          </button>
+              <input
+                type="text"
+                id="inline-edit-pin"
+                placeholder="Auto-filled from Office"
+                autocomplete="off"
+                readonly
+              />
+            </div>
+          </div>
+
+          <div class="edit-modal-actions">
+            <button
+              type="button"
+              class="btn modal-btn-cancel"
+              onclick="closeEditRecordModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="inline-edit-save-btn"
+              class="btn-save-profile"
+              onclick="saveInlineEditRecord()"
+            >
+              <span class="btn-content" id="inline-edit-save-btn-content">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"
+                  ></path>
+                  <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                  <polyline points="7 3 7 8 15 8"></polyline>
+                </svg>
+                <span>Save Changes</span>
+              </span>
+            </button>
+          </div>
         </div>
-      </div>
+      </template>
     </div>
 
     <!-- DIRECTORY QUICK-ADD MULTIPLE ADDRESSES MODAL -->
@@ -7158,1709 +7199,136 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeQuickAddModal();"
     >
-      <div class="modal-card edit-modal-card">
-        <div class="edit-modal-header">
-          <div class="edit-modal-header-left">
-            <div class="edit-modal-icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.4"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-            </div>
-            <div>
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                Add Addresses
-              </h3>
-              <span
-                id="quick-add-subtitle"
-                style="
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 600;
-                "
-              >
-                🏢 Office • 📍 PIN
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="edit-modal-close-btn"
-            onclick="closeQuickAddModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <!-- Add As (Regular / Priority Batch Switch) -->
-        <div
-          class="dir-filter-bar qd-filter-bar edit-modal-field"
-          style="flex-direction: row; align-items: center; gap: 10px"
-        >
-          <span class="appr-filter-label" style="white-space: nowrap">
-            Add as:
-          </span>
-          <div
-            class="dir-filter-chips"
-            role="group"
-            aria-label="Set priority for added addresses"
-          >
-            <button
-              type="button"
-              id="qa-prio-priority"
-              class="dir-filter-chip is-priority active"
-              style="padding: 5px 12px"
-              onpointerdown="event.preventDefault()"
-              onclick="setQuickAddPriority(1)"
-            >
-              <span>⚡ Priority</span>
-            </button>
-            <button
-              type="button"
-              id="qa-prio-regular"
-              class="dir-filter-chip is-regular"
-              style="padding: 5px 12px"
-              onpointerdown="event.preventDefault()"
-              onclick="setQuickAddPriority(0)"
-            >
-              <span>Regular</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="input-group edit-modal-field" style="margin-bottom: 10px">
-          <label for="quick-add-batch-description"
-            >Batch Description (Optional)</label
-          >
-          <input
-            type="text"
-            id="quick-add-batch-description"
-            maxlength="160"
-            placeholder="e.g. Verified beat list from BO"
-            autocomplete="off"
-          />
-        </div>
-
-        <div class="input-group edit-modal-field" style="margin-bottom: 10px">
-          <label>Reference File (Optional)</label>
-          <input
-            type="file"
-            id="quick-add-ref-file-input"
-            accept=".pdf,.xlsx,.xls,.csv,image/jpeg,image/png,image/webp"
-            class="hidden"
-            onchange="handleBatchRefFileSelect('quick-add', event)"
-          />
-          <div id="quick-add-ref-picker-btn" class="batch-ref-picker-actions">
-            <button
-              type="button"
-              class="feedback-upload-dropzone batch-ref-picker-btn"
-              onclick="document.getElementById('quick-add-ref-file-input').click()"
-            >
-              <span>📎 Upload New (Max 5 MB)</span>
-            </button>
-            <button
-              type="button"
-              class="dm-btn dm-btn-secondary dm-btn-sm batch-ref-reuse-btn"
-              onclick="openSharedRefLibraryModal('quick-add')"
-              title="Link a previously uploaded reference file without re-uploading"
-            >
-              📚 Reuse Existing
-            </button>
-          </div>
-          <div
-            id="quick-add-ref-preview"
-            class="feedback-preview-row batch-ref-preview-row hidden"
-          >
-            <div class="batch-ref-file-badge" id="quick-add-ref-badge">
-              FILE
-            </div>
-            <div style="flex: 1; min-width: 0">
-              <strong
-                id="quick-add-ref-name"
-                style="
-                  display: block;
-                  font-size: 13px;
-                  color: var(--text);
-                  white-space: nowrap;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                "
-                >reference.pdf</strong
-              >
-              <span
-                id="quick-add-ref-meta"
-                style="font-size: 11.5px; color: var(--text-light)"
-                >Ready to attach</span
-              >
+      <template>
+        <div class="modal-card edit-modal-card">
+          <div class="edit-modal-header">
+            <div class="edit-modal-header-left">
+              <div class="edit-modal-icon">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+              </div>
+              <div>
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  Add Addresses
+                </h3>
+                <span
+                  id="quick-add-subtitle"
+                  style="
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  🏢 Office • 📍 PIN
+                </span>
+              </div>
             </div>
             <button
               type="button"
-              class="dm-close-btn"
-              onclick="clearBatchRefFile('quick-add')"
-              title="Remove reference file"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-
-        <div class="input-group edit-modal-field" style="margin-bottom: 10px">
-          <label>Addresses (one per line, commas, or two spaces)</label>
-          <textarea
-            id="quick-add-addresses-input"
-            class="bulk-textarea"
-            style="min-height: 105px"
-            placeholder="Example:&#10;Nauha&#10;Lapsi, Khutaha Maunas  Bhatauli"
-            oninput="updateQuickAddPreview()"
-          ></textarea>
-        </div>
-
-        <!-- Compact Live Preview Chips -->
-        <div
-          id="quick-add-preview-box"
-          class="bulk-preview-box edit-modal-field hidden"
-          style="
-            margin-top: 0;
-            margin-bottom: 6px;
-            max-height: 120px;
-            overflow-y: auto;
-          "
-        >
-          <div
-            style="
-              display: flex;
-              justify-content: space-between;
-              align-items: center;
-              gap: 8px;
-            "
-          >
-            <strong
-              id="quick-add-preview-count"
-              style="font-size: 12.5px; color: var(--primary)"
-            >
-              0 addresses ready
-            </strong>
-            <button
-              type="button"
-              class="toolbar-btn"
-              style="color: #ef4444; padding: 2px 6px; font-size: 11.5px"
-              onclick="clearQuickAddAddresses()"
-            >
-              Clear
-            </button>
-          </div>
-          <div id="quick-add-preview-chips" class="bulk-preview-chips"></div>
-        </div>
-
-        <div class="edit-modal-actions">
-          <button
-            type="button"
-            class="btn modal-btn-cancel"
-            onclick="closeQuickAddModal()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="quick-add-save-btn"
-            class="btn-save-profile"
-            onclick="submitQuickAddModal()"
-          >
-            <span class="btn-content" id="quick-add-save-btn-content">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path
-                  d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"
-                ></path>
-                <polyline points="17 21 17 13 7 13 7 21"></polyline>
-                <polyline points="7 3 7 8 15 8"></polyline>
-              </svg>
-              <span>Add Addresses</span>
-            </span>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- DIRECTORY QUICK-DELETE MULTIPLE ADDRESSES MODAL -->
-    <div
-      id="quick-delete-modal-overlay"
-      class="modal-overlay"
-      onclick="if (event.target === this) closeQuickDeleteModal();"
-    >
-      <div class="modal-card edit-modal-card delete-modal-card">
-        <div class="edit-modal-header">
-          <div class="edit-modal-header-left">
-            <div class="edit-modal-icon delete-modal-icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                <path d="M10 11v6"></path>
-                <path d="M14 11v6"></path>
-                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
-              </svg>
-            </div>
-            <div>
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                Delete Addresses
-              </h3>
-              <span
-                id="quick-delete-subtitle"
-                style="
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 600;
-                "
-              >
-                🏢 Office • 📍 PIN
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="edit-modal-close-btn"
-            onclick="closeQuickDeleteModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <!-- Filter Addresses Inside Modal -->
-        <div class="input-group edit-modal-field" style="margin-bottom: 10px">
-          <div class="profile-input-wrapper">
-            <svg
-              class="field-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input
-              type="search"
-              id="quick-delete-filter-input"
-              placeholder="Filter addresses to delete..."
-              autocomplete="off"
-              oninput="renderQuickDeleteChips()"
-            />
-          </div>
-        </div>
-
-        <!-- Category Filter Chips (Reuses Directory Filter Bar) -->
-        <div
-          id="quick-delete-category-bar"
-          class="dir-filter-bar qd-filter-bar edit-modal-field hidden"
-        >
-          <div
-            id="quick-delete-category-chips"
-            class="dir-filter-chips"
-            role="group"
-            aria-label="Filter addresses by category"
-          >
-            <button
-              type="button"
-              id="qd-chip-all"
-              class="dir-filter-chip active"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickDeleteFilterChip('all')"
-            >
-              <span>All</span>
-              <span class="dir-chip-count" id="qd-count-all">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qd-chip-office"
-              class="dir-filter-chip is-office"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickDeleteFilterChip('office')"
-            >
-              <span>📮 Offices</span>
-              <span class="dir-chip-count" id="qd-count-office">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qd-chip-priority"
-              class="dir-filter-chip is-priority"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickDeleteFilterChip('priority')"
-            >
-              <span>⚡ Priority</span>
-              <span class="dir-chip-count" id="qd-count-priority">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qd-chip-regular"
-              class="dir-filter-chip is-regular"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickDeleteFilterChip('regular')"
-            >
-              <span>Regular</span>
-              <span class="dir-chip-count" id="qd-count-regular">0</span>
-            </button>
-            <button
-              type="button"
-              id="qd-chip-unverified"
-              class="dir-filter-chip is-unverified"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickDeleteFilterChip('unverified')"
-            >
-              <span>⚠️ Unverified</span>
-              <span class="dir-chip-count" id="qd-count-unverified">0</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Selection Toolbar -->
-        <div class="quick-delete-toolbar edit-modal-field">
-          <strong
-            id="quick-delete-count"
-            style="font-size: 12.5px; color: var(--text-light)"
-          >
-            0 selected
-          </strong>
-          <div
-            style="display: flex; align-items: center; gap: 6px; flex-shrink: 0"
-          >
-            <button
-              type="button"
-              id="quick-delete-show-all-btn"
-              class="toolbar-btn"
-              style="color: var(--primary); padding: 4px 8px; font-size: 12px"
-              onclick="toggleQuickDeleteShowAll()"
-            >
-              Show All
-            </button>
-            <button
-              type="button"
-              id="quick-delete-select-all-btn"
-              class="toolbar-btn"
-              style="color: var(--primary); padding: 4px 8px; font-size: 12px"
-              onclick="toggleSelectAllQuickDelete()"
-            >
-              Select All
-            </button>
-          </div>
-        </div>
-
-        <!-- Tap-to-Select Address Chips -->
-        <div
-          id="quick-delete-chips-container"
-          class="quick-delete-chips-wrap edit-modal-field"
-        ></div>
-
-        <!-- Selected-for-Deletion Red Chips Tray -->
-        <div
-          id="quick-delete-selected-box"
-          class="quick-delete-selected-box hidden"
-        >
-          <div class="quick-delete-selected-header">
-            <strong id="quick-delete-selected-label"
-              >0 marked for deletion</strong
-            >
-            <div class="quick-delete-selected-controls">
-              <button
-                type="button"
-                id="quick-delete-expand-btn"
-                class="quick-delete-tray-btn hidden"
-                onclick="toggleQuickDeleteTrayExpand()"
-              >
-                Expand
-              </button>
-              <button
-                type="button"
-                class="quick-delete-tray-btn is-clear"
-                onclick="clearAllQuickDeleteSelected()"
-              >
-                Clear
-              </button>
-            </div>
-          </div>
-          <div
-            id="quick-delete-selected-chips"
-            class="quick-delete-selected-chips"
-          ></div>
-        </div>
-
-        <div class="edit-modal-actions">
-          <button
-            type="button"
-            class="btn modal-btn-cancel"
-            onclick="closeQuickDeleteModal()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="quick-delete-submit-btn"
-            class="btn-save-profile btn-delete-profile"
-            onclick="confirmQuickDeleteModal()"
-            disabled
-          >
-            <span class="btn-content" id="quick-delete-submit-btn-content">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-              </svg>
-              <span>Delete Selected</span>
-            </span>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- DIRECTORY BULK PRIORITY (FREQUENT ADDRESSES) MODAL -->
-    <div
-      id="quick-priority-modal-overlay"
-      class="modal-overlay"
-      onclick="if (event.target === this) closeQuickPriorityModal();"
-    >
-      <div class="modal-card edit-modal-card priority-modal-card">
-        <div class="edit-modal-header">
-          <div class="edit-modal-header-left">
-            <div class="edit-modal-icon priority-modal-icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <polygon
-                  points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
-                ></polygon>
-              </svg>
-            </div>
-            <div>
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                Priority Addresses
-              </h3>
-              <span
-                id="quick-priority-subtitle"
-                style="
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 600;
-                "
-              >
-                🏢 Office • 📍 PIN
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="edit-modal-close-btn"
-            onclick="closeQuickPriorityModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div class="priority-modal-note edit-modal-field">
-          🌐 Mark important villages as <strong>Priority</strong> to rank them
-          higher in search.
-        </div>
-
-        <!-- Filter Addresses Inside Modal -->
-        <div class="input-group edit-modal-field" style="margin-bottom: 10px">
-          <div class="profile-input-wrapper">
-            <svg
-              class="field-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input
-              type="search"
-              id="quick-priority-filter-input"
-              placeholder="Filter addresses..."
-              autocomplete="off"
-              oninput="renderQuickPriorityChips()"
-            />
-          </div>
-        </div>
-
-        <!-- Category Filter Chips (Reuses Directory Filter Bar) -->
-        <div
-          id="quick-priority-category-bar"
-          class="dir-filter-bar qd-filter-bar edit-modal-field hidden"
-        >
-          <div
-            id="quick-priority-category-chips"
-            class="dir-filter-chips"
-            role="group"
-            aria-label="Filter addresses by category"
-          >
-            <button
-              type="button"
-              id="qp-chip-all"
-              class="dir-filter-chip active"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickPriorityFilterChip('all')"
-            >
-              <span>All</span>
-              <span class="dir-chip-count" id="qp-count-all">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qp-chip-office"
-              class="dir-filter-chip is-office"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickPriorityFilterChip('office')"
-            >
-              <span>📮 Offices</span>
-              <span class="dir-chip-count" id="qp-count-office">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qp-chip-priority"
-              class="dir-filter-chip is-priority"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickPriorityFilterChip('priority')"
-            >
-              <span>⚡ Priority</span>
-              <span class="dir-chip-count" id="qp-count-priority">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qp-chip-regular"
-              class="dir-filter-chip is-regular"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickPriorityFilterChip('regular')"
-            >
-              <span>Regular</span>
-              <span class="dir-chip-count" id="qp-count-regular">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qp-chip-unverified"
-              class="dir-filter-chip is-unverified"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickPriorityFilterChip('unverified')"
-            >
-              <span>⚠️ Unverified</span>
-              <span class="dir-chip-count" id="qp-count-unverified">0</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Selection Toolbar -->
-        <div class="quick-delete-toolbar edit-modal-field">
-          <strong
-            id="quick-priority-count"
-            style="font-size: 12.5px; color: var(--text-light)"
-          >
-            0 priority
-          </strong>
-          <button
-            type="button"
-            id="quick-priority-show-all-btn"
-            class="toolbar-btn"
-            style="color: var(--primary); padding: 4px 8px; font-size: 12px"
-            onclick="toggleQuickPriorityShowAll()"
-          >
-            Show All
-          </button>
-        </div>
-
-        <!-- Tap-to-Toggle Address Chips -->
-        <div
-          id="quick-priority-chips-container"
-          class="quick-delete-chips-wrap edit-modal-field"
-        ></div>
-
-        <div class="edit-modal-actions">
-          <button
-            type="button"
-            class="btn modal-btn-cancel"
-            onclick="closeQuickPriorityModal()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="quick-priority-save-btn"
-            class="btn-save-profile btn-priority-save"
-            onclick="saveQuickPriorityModal()"
-            disabled
-          >
-            <span class="btn-content" id="quick-priority-save-btn-content">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <polygon
-                  points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
-                ></polygon>
-              </svg>
-              <span>Save Changes</span>
-            </span>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- DIRECTORY BULK VERIFY ADDRESSES MODAL -->
-    <div
-      id="quick-verify-modal-overlay"
-      class="modal-overlay"
-      onclick="if (event.target === this) closeQuickVerifyModal();"
-    >
-      <div class="modal-card edit-modal-card verify-modal-card">
-        <div class="edit-modal-header">
-          <div class="edit-modal-header-left">
-            <div class="edit-modal-icon verify-modal-icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.5"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-            </div>
-            <div>
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                Verify Addresses
-              </h3>
-              <span
-                id="quick-verify-subtitle"
-                style="
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 600;
-                "
-              >
-                🏢 Office • 📍 PIN
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="edit-modal-close-btn"
-            onclick="closeQuickVerifyModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div class="verify-modal-note edit-modal-field">
-          ✅ Tap unverified addresses to mark them
-          <strong>Verified</strong> (unlocks Learn &amp; Quiz), or tap
-          <strong>Show All</strong> to undo a mistaken verification.
-        </div>
-
-        <!-- Filter Addresses Inside Modal -->
-        <div class="input-group edit-modal-field" style="margin-bottom: 10px">
-          <div class="profile-input-wrapper">
-            <svg
-              class="field-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input
-              type="search"
-              id="quick-verify-filter-input"
-              placeholder="Filter unverified addresses..."
-              autocomplete="off"
-              oninput="renderQuickVerifyChips()"
-            />
-          </div>
-        </div>
-
-        <!-- Category Filter Chips (Shown when Show All is ON) -->
-        <div
-          id="quick-verify-category-bar"
-          class="dir-filter-bar qd-filter-bar edit-modal-field hidden"
-        >
-          <div
-            id="quick-verify-category-chips"
-            class="dir-filter-chips"
-            role="group"
-            aria-label="Filter addresses by category"
-          >
-            <button
-              type="button"
-              id="qv-chip-all"
-              class="dir-filter-chip active"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickVerifyFilterChip('all')"
-            >
-              <span>All</span>
-              <span class="dir-chip-count" id="qv-count-all">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qv-chip-unverified"
-              class="dir-filter-chip is-unverified"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickVerifyFilterChip('unverified')"
-            >
-              <span>⚠️ Unverified</span>
-              <span class="dir-chip-count" id="qv-count-unverified">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qv-chip-regular"
-              class="dir-filter-chip is-regular"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickVerifyFilterChip('regular')"
-            >
-              <span>✓ Verified</span>
-              <span class="dir-chip-count" id="qv-count-regular">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qv-chip-priority"
-              class="dir-filter-chip is-priority"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickVerifyFilterChip('priority')"
-            >
-              <span>⚡ Priority</span>
-              <span class="dir-chip-count" id="qv-count-priority">0</span>
-            </button>
-
-            <button
-              type="button"
-              id="qv-chip-office"
-              class="dir-filter-chip is-office"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickVerifyFilterChip('office')"
-            >
-              <span>📮 Offices</span>
-              <span class="dir-chip-count" id="qv-count-office">0</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Selection Toolbar -->
-        <div class="quick-delete-toolbar edit-modal-field">
-          <strong
-            id="quick-verify-count"
-            style="font-size: 12.5px; color: var(--text-light)"
-          >
-            0 verified
-          </strong>
-          <div
-            style="display: flex; align-items: center; gap: 6px; flex-shrink: 0"
-          >
-            <button
-              type="button"
-              id="quick-verify-show-all-btn"
-              class="toolbar-btn"
-              style="color: var(--primary); padding: 4px 8px; font-size: 12px"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleQuickVerifyShowAll()"
-            >
-              Show All
-            </button>
-            <button
-              type="button"
-              id="quick-verify-select-all-btn"
-              class="toolbar-btn"
-              style="color: var(--primary); padding: 4px 8px; font-size: 12px"
-              onpointerdown="event.preventDefault()"
-              onclick="toggleSelectAllQuickVerify()"
-            >
-              Verify All
-            </button>
-          </div>
-        </div>
-
-        <!-- Tap-to-Toggle Address Chips -->
-        <div
-          id="quick-verify-chips-container"
-          class="quick-delete-chips-wrap edit-modal-field"
-        ></div>
-
-        <div class="edit-modal-actions">
-          <button
-            type="button"
-            class="btn modal-btn-cancel"
-            onclick="closeQuickVerifyModal()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="quick-verify-save-btn"
-            class="btn-save-profile btn-verify-save"
-            onclick="saveQuickVerifyModal()"
-            disabled
-          >
-            <span class="btn-content" id="quick-verify-save-btn-content">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.5"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-              <span>Save Changes</span>
-            </span>
-          </button>
-        </div>
-      </div>
-    </div>
-    <!-- DIRECTORY CROSS-OFFICE DUPLICATES AUDIT MODAL -->
-    <div
-      id="duplicates-modal-overlay"
-      class="modal-overlay"
-      onclick="if (event.target === this) closeCrossOfficeDuplicatesModal();"
-    >
-      <div class="modal-card edit-modal-card dup-modal-card">
-        <div class="dm-header" style="margin-bottom: 12px">
-          <div class="dm-header-left">
-            <div class="dm-icon-badge dup-modal-icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.1"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <rect x="8" y="8" width="13" height="13" rx="2"></rect>
-                <path
-                  d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"
-                ></path>
-              </svg>
-            </div>
-            <div style="min-width: 0">
-              <h3 class="modal-title" style="margin: 0; font-size: 18.5px">
-                Cross-Office Duplicates
-              </h3>
-              <span
-                id="dup-modal-subtitle"
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 600;
-                "
-              >
-                Scanning directory...
-              </span>
-            </div>
-          </div>
-
-          <div
-            style="display: flex; align-items: center; gap: 6px; flex-shrink: 0"
-          >
-            <button
-              type="button"
-              id="dup-guide-toggle-btn"
-              class="dm-close-btn dup-info-toggle-btn"
-              onclick="toggleDuplicatesGuide()"
-              title="How to resolve cross-office duplicates"
-              aria-label="Toggle resolution guide"
-            >
-              ?
-            </button>
-            <button
-              type="button"
-              class="dm-close-btn"
-              onclick="closeCrossOfficeDuplicatesModal()"
+              class="edit-modal-close-btn"
+              onclick="closeQuickAddModal()"
               title="Close"
             >
               ✕
             </button>
           </div>
-        </div>
 
-        <!-- Collapsible Resolution Guide -->
-        <div id="dup-guide-box" class="dup-guide-box hidden">
-          <strong
-            >Why duplicates appear across offices &amp; how to fix them:</strong
-          >
-          <ul>
-            <li>
-              <b>✅ All Valid (Homonyms):</b> Real same-name villages exist in
-              different blocks (often 30+ km apart). Admins can mark
-              <em>All Valid</em> — any ⚠️ Unverified rows in the group are
-              automatically verified.
-            </li>
-            <li>
-              <b>🗑️ Partial / All Wrong:</b> Select wrong office mappings and
-              delete them (Admins delete immediately; Staff submit to
-              Approvals).
-            </li>
-            <li>
-              <b>✏️ Edit / Move / Disambiguate:</b> Tap <em>Edit</em> on any row
-              to move it to the right office or add a qualifier like
-              <em>(Kalan)</em> / <em>BO</em>.
-            </li>
-            <li>
-              <b>⚡ Priority Tie-Breaker:</b> If both are valid but one receives
-              most mail, tap <em>⚡</em> so it ranks first in Search.
-            </li>
-            <li>
-              <b>🔤 Similar (Phonetic):</b> Catches Hindi/English spelling
-              variants. If two names are distinct places, Admins can mark
-              <em>Not Duplicate</em>.
-            </li>
-          </ul>
-        </div>
-
-        <!-- Unresolved / Reviewed Segmented Tabs -->
-        <div
-          class="auth-segmented-tabs dup-status-tabs"
-          id="dup-status-tabs"
-          role="tablist"
-          aria-label="Duplicate review status"
-        >
-          <div class="auth-tab-slider" aria-hidden="true"></div>
-          <button
-            type="button"
-            class="tab-btn active"
-            id="dup-tab-unresolved"
-            role="tab"
-            aria-selected="true"
-            onclick="setDuplicatesReviewTab('unresolved')"
-          >
-            Unresolved (<span id="dup-tab-unresolved-count">0</span>)
-          </button>
-          <button
-            type="button"
-            class="tab-btn"
-            id="dup-tab-reviewed"
-            role="tab"
-            aria-selected="false"
-            onclick="setDuplicatesReviewTab('reviewed')"
-          >
-            Reviewed (<span id="dup-tab-reviewed-count">0</span>)
-          </button>
-        </div>
-
-        <!-- Search + Full-Width Office Selector Bar -->
-        <div class="dup-controls-row">
-          <div class="search-input-wrapper dup-search-wrap">
-            <span style="margin-left: 6px; font-size: 14px">🔍</span>
-            <input
-              type="search"
-              id="dup-search-input"
-              placeholder="Search address, office, PIN..."
-              oninput="handleDuplicatesSearchInput()"
-              autocomplete="off"
-            />
-          </div>
-
-          <div class="dup-office-picker-btn" id="dup-office-picker-btn">
-            <button
-              type="button"
-              class="dup-office-picker-main"
-              onclick="toggleDuplicatesOfficePanel()"
-              aria-expanded="false"
-            >
-              <span>🏢</span>
-              <span id="dup-office-picker-label" class="dup-office-picker-text"
-                >All Offices</span
-              >
-              <span class="dup-office-caret" aria-hidden="true">▾</span>
-            </button>
-            <button
-              type="button"
-              id="clear-dup-office-btn"
-              class="dup-office-clear-btn hidden"
-              onclick="event.stopPropagation(); clearDuplicatesOfficeFilter()"
-              title="Show All Offices"
-              aria-label="Show All Offices"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-
-        <!-- Full-Width Inline Office Selector Panel (Pushes list cleanly, never overlaps cards) -->
-        <div id="dup-office-panel" class="dup-office-panel hidden">
+          <!-- Add As (Regular / Priority Batch Switch) -->
           <div
-            class="search-input-wrapper filter-wrapper dup-office-panel-search"
+            class="dir-filter-bar qd-filter-bar edit-modal-field"
+            style="flex-direction: row; align-items: center; gap: 10px"
           >
-            <span class="filter-icon">🏢</span>
-            <input
-              type="search"
-              id="dup-office-filter"
-              placeholder="Type office name to filter..."
-              oninput="handleDuplicatesOfficeInput()"
-              autocomplete="off"
-              aria-label="Filter offices by name"
-            />
-          </div>
-          <div id="dup-office-list" class="dup-office-list"></div>
-        </div>
-
-        <!-- Match Type & Triage Filter Chips -->
-        <div class="dir-filter-bar qd-filter-bar" style="margin-bottom: 10px">
-          <div
-            id="dup-filter-chips"
-            class="dir-filter-chips"
-            role="group"
-            aria-label="Filter duplicate groups"
-          >
-            <button
-              type="button"
-              id="dup-chip-all"
-              class="dir-filter-chip active"
-              onclick="setDuplicatesTypeFilter('all')"
-            >
-              <span>All</span>
-              <span class="dir-chip-count" id="dup-count-all">0</span>
-            </button>
-            <button
-              type="button"
-              id="dup-chip-exact"
-              class="dir-filter-chip is-danger"
-              onclick="setDuplicatesTypeFilter('exact')"
-            >
-              <span>🎯 Exact</span>
-              <span class="dir-chip-count" id="dup-count-exact">0</span>
-            </button>
-            <button
-              type="button"
-              id="dup-chip-phonetic"
-              class="dir-filter-chip is-priority"
-              onclick="setDuplicatesTypeFilter('phonetic')"
-            >
-              <span>🔤 Similar</span>
-              <span class="dir-chip-count" id="dup-count-phonetic">0</span>
-            </button>
-            <button
-              type="button"
-              id="dup-chip-unverified"
-              class="dir-filter-chip is-unverified"
-              onclick="setDuplicatesTypeFilter('unverified')"
-            >
-              <span>⚠️ Unverified</span>
-              <span class="dir-chip-count" id="dup-count-unverified">0</span>
-            </button>
-            <button
-              type="button"
-              id="dup-chip-office"
-              class="dir-filter-chip is-office"
-              onclick="setDuplicatesTypeFilter('office')"
-            >
-              <span>📮 Has BO</span>
-              <span class="dir-chip-count" id="dup-count-office">0</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Scrollable Duplicate Groups Container -->
-        <div id="dup-groups-list" class="dup-groups-list"></div>
-      </div>
-    </div>
-    <!-- IN-APP REFERENCE FILE VIEWER MODAL (PDF, EXCEL, CSV, IMAGE + BATCH CHIPS) -->
-    <div
-      id="ref-viewer-modal-overlay"
-      class="modal-overlay"
-      onclick="if (event.target === this) closeRefViewerModal();"
-    >
-      <div class="modal-card refv-modal-card">
-        <!-- Top Header -->
-        <div class="refv-header">
-          <div class="refv-header-left">
-            <div class="batch-ref-file-badge" id="refv-type-badge">PDF</div>
-            <div class="refv-title-wrap">
-              <h3 id="refv-title" class="refv-title">Reference File</h3>
-              <div class="refv-sub-row">
-                <span id="refv-subtitle" class="refv-subtitle">Loading...</span>
-                <span id="refv-cache-pill" class="refv-cache-pill hidden"
-                  >⚡ Cached Offline</span
-                >
-              </div>
-            </div>
-          </div>
-          <div class="refv-header-actions">
-            <button
-              type="button"
-              id="refv-download-btn"
-              class="refv-icon-btn"
-              onclick="downloadActiveRefFile()"
-              title="Save copy to device"
-              aria-label="Download file"
-            >
-              ⬇️
-            </button>
-            <button
-              type="button"
-              id="refv-open-ext-btn"
-              class="refv-icon-btn"
-              onclick="openActiveRefFileExternal()"
-              title="Open in external app / browser tab"
-              aria-label="Open externally"
-            >
-              ↗️
-            </button>
-            <button
-              type="button"
-              class="dm-close-btn"
-              onclick="closeRefViewerModal()"
-              title="Close viewer"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-
-        <!-- Collapsible Batch Addresses Strip -->
-        <div id="refv-batch-section" class="refv-batch-section hidden">
-          <div class="refv-batch-bar">
-            <button
-              type="button"
-              id="refv-batch-toggle-btn"
-              class="refv-batch-toggle-btn"
-              onclick="toggleRefViewerBatchStrip()"
-              aria-expanded="true"
-            >
-              <span id="refv-batch-title">📦 Batch Addresses</span>
-              <span id="refv-batch-chevron" class="refv-chevron">▾</span>
-            </button>
-            <button
-              type="button"
-              id="refv-focus-chip-btn"
-              class="refv-focus-pill hidden"
-              onclick="refViewerFindFocusedAddress()"
-              title="Jump to this address in the file"
-            ></button>
-          </div>
-
-          <div id="refv-batch-body" class="refv-batch-body">
-            <div id="refv-batch-note" class="refv-batch-note hidden"></div>
-            <div class="refv-batch-filter-row">
-              <input
-                type="search"
-                id="refv-batch-filter"
-                class="refv-mini-input"
-                placeholder="Filter uploaded addresses..."
-                oninput="filterRefViewerBatchChips()"
-                autocomplete="off"
-              />
-            </div>
-            <div id="refv-batch-chips" class="refv-batch-chips"></div>
-          </div>
-        </div>
-
-        <!-- Find & Navigation Toolbar -->
-        <div id="refv-toolbar" class="refv-toolbar">
-          <div id="refv-find-group" class="refv-find-group">
-            <div class="refv-find-input-wrap">
-              <span class="refv-find-icon">🔍</span>
-              <input
-                type="search"
-                id="refv-find-input"
-                placeholder="Find in file..."
-                oninput="handleRefViewerFindInput()"
-                onkeydown="if (event.key === 'Enter') { event.preventDefault(); refViewerJumpMatch(event.shiftKey ? -1 : 1); }"
-                autocomplete="off"
-              />
-              <span id="refv-find-count" class="refv-find-count"></span>
-            </div>
-            <button
-              type="button"
-              id="refv-find-prev"
-              class="refv-nav-btn"
-              onclick="refViewerJumpMatch(-1)"
-              title="Previous match"
-              disabled
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              id="refv-find-next"
-              class="refv-nav-btn"
-              onclick="refViewerJumpMatch(1)"
-              title="Next match"
-              disabled
-            >
-              ›
-            </button>
-          </div>
-
-          <div id="refv-controls-row" class="refv-controls-row hidden">
-            <div id="refv-sheet-tabs" class="refv-sheet-tabs hidden"></div>
-
-            <div id="refv-pdf-pager" class="refv-ctrl-cluster hidden">
-              <button
-                type="button"
-                id="refv-page-prev"
-                class="refv-nav-btn"
-                onclick="refViewerStepPage(-1)"
-                title="Previous page"
-              >
-                ‹
-              </button>
-              <span id="refv-page-indicator" class="refv-ctrl-label"
-                >1 / 1</span
-              >
-              <button
-                type="button"
-                id="refv-page-next"
-                class="refv-nav-btn"
-                onclick="refViewerStepPage(1)"
-                title="Next page"
-              >
-                ›
-              </button>
-            </div>
-
-            <div id="refv-zoom-controls" class="refv-ctrl-cluster hidden">
-              <button
-                type="button"
-                class="refv-nav-btn"
-                onclick="refViewerAdjustZoom(-0.2)"
-                title="Zoom out"
-              >
-                −
-              </button>
-              <span id="refv-zoom-label" class="refv-ctrl-label">100%</span>
-              <button
-                type="button"
-                class="refv-nav-btn"
-                onclick="refViewerAdjustZoom(0.2)"
-                title="Zoom in"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                class="refv-nav-btn refv-fit-btn"
-                onclick="refViewerResetZoom()"
-                title="Reset zoom"
-              >
-                Fit
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Contextual Notice Strip (e.g. Scanned PDF or Phonetic match note) -->
-        <div id="refv-notice" class="refv-notice hidden"></div>
-
-        <!-- Document Viewport -->
-        <div id="refv-viewport" class="refv-viewport"></div>
-      </div>
-    </div>
-
-    <!-- PAST UPLOAD BATCHES MANAGER MODAL (ADMIN BACKFILL) -->
-    <div
-      id="past-batches-modal-overlay"
-      class="modal-overlay"
-      onclick="if (event.target === this) closePastBatchesModal();"
-    >
-      <div class="modal-card edit-modal-card past-batches-modal-card">
-        <div class="dm-header" style="margin-bottom: 12px">
-          <div class="dm-header-left">
-            <div class="dm-icon-badge">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.1"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path
-                  d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
-                ></path>
-                <line x1="12" y1="11" x2="12" y2="17"></line>
-                <line x1="9" y1="14" x2="15" y2="14"></line>
-              </svg>
-            </div>
-            <div style="min-width: 0">
-              <h3 class="modal-title" style="margin: 0; font-size: 18.5px">
-                Past Upload Batches
-              </h3>
-              <span
-                id="past-batches-subtitle"
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 600;
-                "
-              >
-                Attach files &amp; edit descriptions
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closePastBatchesModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div
-          class="search-input-wrapper dup-search-wrap"
-          style="margin-bottom: 10px"
-        >
-          <span style="margin-left: 6px; font-size: 14px">🔍</span>
-          <input
-            type="search"
-            id="past-batches-search"
-            placeholder="Search batch ID, office, file, note..."
-            oninput="handlePastBatchesSearch()"
-            autocomplete="off"
-          />
-        </div>
-
-        <div class="dir-filter-bar qd-filter-bar" style="margin-bottom: 8px">
-          <div
-            class="dir-filter-chips"
-            role="group"
-            aria-label="Filter past upload batches"
-          >
-            <button
-              type="button"
-              id="pb-chip-all"
-              class="dir-filter-chip active"
-              onclick="setPastBatchesFilter('all')"
-            >
-              <span>All</span>
-              <span class="dir-chip-count" id="pb-count-all">0</span>
-            </button>
-            <button
-              type="button"
-              id="pb-chip-missing"
-              class="dir-filter-chip is-priority"
-              onclick="setPastBatchesFilter('missing')"
-            >
-              <span>⚠️ Missing File</span>
-              <span class="dir-chip-count" id="pb-count-missing">0</span>
-            </button>
-            <button
-              type="button"
-              id="pb-chip-hasfile"
-              class="dir-filter-chip is-regular"
-              onclick="setPastBatchesFilter('hasfile')"
-            >
-              <span>📎 Has File</span>
-              <span class="dir-chip-count" id="pb-count-hasfile">0</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Multi-Select Action Bar -->
-        <div id="past-batches-bulk-bar" class="past-batches-bulk-bar">
-          <span id="past-batches-select-info" class="past-batches-select-info">
-            Select batches to link 1 shared file
-          </span>
-          <div class="past-batches-bulk-actions">
-            <button
-              type="button"
-              id="pb-select-missing-btn"
-              class="toolbar-btn"
-              style="color: var(--primary); padding: 4px 8px; font-size: 11.5px"
-              onclick="selectVisibleMissingBatches()"
-            >
-              Select Missing
-            </button>
-            <button
-              type="button"
-              id="pb-clear-select-btn"
-              class="toolbar-btn hidden"
-              style="color: #ef4444; padding: 4px 8px; font-size: 11.5px"
-              onclick="clearPastBatchesSelection()"
-            >
-              Clear
-            </button>
-            <button
-              type="button"
-              id="pb-attach-selected-btn"
-              class="dm-btn dm-btn-primary dm-btn-sm hidden"
-              style="height: 32px; padding: 0 11px; font-size: 12px"
-              onclick="openBatchRefEditorForSelected()"
-            >
-              📎 Attach File
-            </button>
-          </div>
-        </div>
-
-        <div id="past-batches-list" class="dup-groups-list"></div>
-      </div>
-    </div>
-
-    <!-- BATCH UPLOAD SUMMARY MODAL -->
-    <div
-      id="batch-summary-modal-overlay"
-      class="modal-overlay"
-      onclick="if (event.target === this) closePastBatchSummary();"
-    >
-      <div class="modal-card edit-modal-card batch-summary-modal-card">
-        <div class="dm-header" style="margin-bottom: 10px">
-          <div class="dm-header-left">
-            <div class="dm-icon-badge">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.1"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path
-                  d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"
-                ></path>
-                <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-                <line x1="12" y1="22.08" x2="12" y2="12"></line>
-              </svg>
-            </div>
-            <div style="min-width: 0">
-              <h3
-                id="bsum-title"
-                class="modal-title"
-                style="margin: 0; font-size: 18px"
-              >
-                Batch Summary
-              </h3>
-              <span
-                id="bsum-subtitle"
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 600;
-                "
-              >
-                Loading batch details...
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closePastBatchSummary()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div id="bsum-scroll" class="batch-ref-modal-scroll bsum-scroll">
-          <div id="bsum-meta-area"></div>
-
-          <div id="bsum-filter-wrap" class="bsum-filter-wrap hidden">
-            <div class="search-input-wrapper dup-search-wrap">
-              <span style="margin-left: 6px; font-size: 14px">🔍</span>
-              <input
-                type="search"
-                id="bsum-search-input"
-                placeholder="Filter addresses or offices in batch..."
-                oninput="handleBatchSummarySearch()"
-                autocomplete="off"
-              />
-            </div>
+            <span class="appr-filter-label" style="white-space: nowrap">
+              Add as:
+            </span>
             <div
-              id="bsum-filter-chips"
               class="dir-filter-chips"
               role="group"
-              aria-label="Filter addresses in batch"
-            ></div>
-          </div>
-
-          <div id="bsum-addresses-list" class="bsum-addresses-list"></div>
-        </div>
-
-        <div id="bsum-footer-actions" class="bsum-footer-actions"></div>
-      </div>
-    </div>
-
-    <!-- SHARED REFERENCE LIBRARY & BATCH EDITOR MODAL -->
-    <div
-      id="batch-ref-modal-overlay"
-      class="modal-overlay"
-      onclick="if (event.target === this) closeBatchRefModal();"
-    >
-      <div class="modal-card edit-modal-card batch-ref-modal-card">
-        <div class="dm-header" style="margin-bottom: 12px">
-          <div class="dm-header-left">
-            <div class="dm-icon-badge">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.1"
-                stroke-linecap="round"
-                stroke-linejoin="round"
+              aria-label="Set priority for added addresses"
+            >
+              <button
+                type="button"
+                id="qa-prio-priority"
+                class="dir-filter-chip is-priority active"
+                style="padding: 5px 12px"
+                onpointerdown="event.preventDefault()"
+                onclick="setQuickAddPriority(1)"
               >
-                <path
-                  d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
-                ></path>
-              </svg>
-            </div>
-            <div style="min-width: 0">
-              <h3
-                id="bref-modal-title"
-                class="modal-title"
-                style="margin: 0; font-size: 18px"
+                <span>⚡ Priority</span>
+              </button>
+              <button
+                type="button"
+                id="qa-prio-regular"
+                class="dir-filter-chip is-regular"
+                style="padding: 5px 12px"
+                onpointerdown="event.preventDefault()"
+                onclick="setQuickAddPriority(0)"
               >
-                Batch Reference File
-              </h3>
-              <span
-                id="bref-modal-subtitle"
-                style="
-                  display: block;
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 600;
-                "
-              >
-                Upload once &amp; reuse across batches
-              </span>
+                <span>Regular</span>
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closeBatchRefModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
 
-        <div class="batch-ref-modal-scroll">
-          <!-- Batch Description Field (Hidden in Reuse-Picker-Only Mode) -->
-          <div
-            id="bref-desc-group"
-            class="input-group"
-            style="margin-bottom: 12px"
-          >
-            <label for="bref-desc-input">Batch Description (Optional)</label>
+          <div class="input-group edit-modal-field" style="margin-bottom: 10px">
+            <label for="quick-add-batch-description"
+              >Batch Description (Optional)</label
+            >
             <input
               type="text"
-              id="bref-desc-input"
+              id="quick-add-batch-description"
               maxlength="160"
-              placeholder="e.g. Beat list from Postman Ramesh"
+              placeholder="e.g. Verified beat list from BO"
               autocomplete="off"
             />
-            <span
-              id="bref-desc-hint"
-              class="hidden"
-              style="
-                display: block;
-                font-size: 11px;
-                color: var(--text-light);
-                margin-top: 4px;
-              "
-            >
-              Leave blank to keep each selected batch's existing description.
-            </span>
           </div>
 
-          <!-- Staged / Current Reference Preview (Hidden in Picker-Only Mode) -->
-          <div
-            id="bref-editor-file-section"
-            class="input-group"
-            style="margin-bottom: 12px"
-          >
-            <label>Reference File</label>
+          <div class="input-group edit-modal-field" style="margin-bottom: 10px">
+            <label>Reference File (Optional)</label>
             <input
               type="file"
-              id="bref-upload-input"
+              id="quick-add-ref-file-input"
               accept=".pdf,.xlsx,.xls,.csv,image/jpeg,image/png,image/webp"
               class="hidden"
-              onchange="handleBatchRefModalFileInput(event)"
+              onchange="handleBatchRefFileSelect('quick-add', event)"
             />
-
+            <div id="quick-add-ref-picker-btn" class="batch-ref-picker-actions">
+              <button
+                type="button"
+                class="feedback-upload-dropzone batch-ref-picker-btn"
+                onclick="document.getElementById('quick-add-ref-file-input').click()"
+              >
+                <span>📎 Upload New (Max 5 MB)</span>
+              </button>
+              <button
+                type="button"
+                class="dm-btn dm-btn-secondary dm-btn-sm batch-ref-reuse-btn"
+                onclick="openSharedRefLibraryModal('quick-add')"
+                title="Link a previously uploaded reference file without re-uploading"
+              >
+                📚 Reuse Existing
+              </button>
+            </div>
             <div
-              id="bref-selected-preview"
+              id="quick-add-ref-preview"
               class="feedback-preview-row batch-ref-preview-row hidden"
-              style="margin-bottom: 8px"
             >
-              <div class="batch-ref-file-badge" id="bref-selected-badge">
+              <div class="batch-ref-file-badge" id="quick-add-ref-badge">
                 FILE
               </div>
               <div style="flex: 1; min-width: 0">
                 <strong
-                  id="bref-selected-name"
+                  id="quick-add-ref-name"
                   style="
                     display: block;
                     font-size: 13px;
@@ -8872,92 +7340,1714 @@
                   >reference.pdf</strong
                 >
                 <span
-                  id="bref-selected-meta"
+                  id="quick-add-ref-meta"
                   style="font-size: 11.5px; color: var(--text-light)"
-                  >Linked file</span
+                  >Ready to attach</span
                 >
               </div>
               <button
                 type="button"
-                id="bref-preview-open-btn"
-                class="dup-mini-btn"
-                onclick="previewStagedBatchRefModalFile()"
-                title="Open / preview file"
-              >
-                👁️
-              </button>
-              <button
-                type="button"
                 class="dm-close-btn"
-                onclick="clearStagedBatchRefModalFile()"
+                onclick="clearBatchRefFile('quick-add')"
                 title="Remove reference file"
               >
                 ✕
               </button>
             </div>
+          </div>
 
-            <div class="batch-ref-picker-actions">
+          <div class="input-group edit-modal-field" style="margin-bottom: 10px">
+            <label>Addresses (one per line, commas, or two spaces)</label>
+            <textarea
+              id="quick-add-addresses-input"
+              class="bulk-textarea"
+              style="min-height: 105px"
+              placeholder="Example:&#10;Nauha&#10;Lapsi, Khutaha Maunas  Bhatauli"
+              oninput="updateQuickAddPreview()"
+            ></textarea>
+          </div>
+
+          <!-- Compact Live Preview Chips -->
+          <div
+            id="quick-add-preview-box"
+            class="bulk-preview-box edit-modal-field hidden"
+            style="
+              margin-top: 0;
+              margin-bottom: 6px;
+              max-height: 120px;
+              overflow-y: auto;
+            "
+          >
+            <div
+              style="
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 8px;
+              "
+            >
+              <strong
+                id="quick-add-preview-count"
+                style="font-size: 12.5px; color: var(--primary)"
+              >
+                0 addresses ready
+              </strong>
               <button
                 type="button"
-                class="feedback-upload-dropzone batch-ref-picker-btn"
-                onclick="document.getElementById('bref-upload-input').click()"
+                class="toolbar-btn"
+                style="color: #ef4444; padding: 2px 6px; font-size: 11.5px"
+                onclick="clearQuickAddAddresses()"
               >
-                <span>📤 Upload New File</span>
+                Clear
+              </button>
+            </div>
+            <div id="quick-add-preview-chips" class="bulk-preview-chips"></div>
+          </div>
+
+          <div class="edit-modal-actions">
+            <button
+              type="button"
+              class="btn modal-btn-cancel"
+              onclick="closeQuickAddModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="quick-add-save-btn"
+              class="btn-save-profile"
+              onclick="submitQuickAddModal()"
+            >
+              <span class="btn-content" id="quick-add-save-btn-content">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"
+                  ></path>
+                  <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                  <polyline points="7 3 7 8 15 8"></polyline>
+                </svg>
+                <span>Add Addresses</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- DIRECTORY QUICK-DELETE MULTIPLE ADDRESSES MODAL -->
+    <div
+      id="quick-delete-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeQuickDeleteModal();"
+    >
+      <template>
+        <div class="modal-card edit-modal-card delete-modal-card">
+          <div class="edit-modal-header">
+            <div class="edit-modal-header-left">
+              <div class="edit-modal-icon delete-modal-icon">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path
+                    d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"
+                  ></path>
+                  <path d="M10 11v6"></path>
+                  <path d="M14 11v6"></path>
+                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                </svg>
+              </div>
+              <div>
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  Delete Addresses
+                </h3>
+                <span
+                  id="quick-delete-subtitle"
+                  style="
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  🏢 Office • 📍 PIN
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="edit-modal-close-btn"
+              onclick="closeQuickDeleteModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <!-- Filter Addresses Inside Modal -->
+          <div class="input-group edit-modal-field" style="margin-bottom: 10px">
+            <div class="profile-input-wrapper">
+              <svg
+                class="field-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="quick-delete-filter-input"
+                placeholder="Filter addresses to delete..."
+                autocomplete="off"
+                oninput="renderQuickDeleteChips()"
+              />
+            </div>
+          </div>
+
+          <!-- Category Filter Chips (Reuses Directory Filter Bar) -->
+          <div
+            id="quick-delete-category-bar"
+            class="dir-filter-bar qd-filter-bar edit-modal-field hidden"
+          >
+            <div
+              id="quick-delete-category-chips"
+              class="dir-filter-chips"
+              role="group"
+              aria-label="Filter addresses by category"
+            >
+              <button
+                type="button"
+                id="qd-chip-all"
+                class="dir-filter-chip active"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickDeleteFilterChip('all')"
+              >
+                <span>All</span>
+                <span class="dir-chip-count" id="qd-count-all">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qd-chip-office"
+                class="dir-filter-chip is-office"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickDeleteFilterChip('office')"
+              >
+                <span>📮 Offices</span>
+                <span class="dir-chip-count" id="qd-count-office">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qd-chip-priority"
+                class="dir-filter-chip is-priority"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickDeleteFilterChip('priority')"
+              >
+                <span>⚡ Priority</span>
+                <span class="dir-chip-count" id="qd-count-priority">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qd-chip-regular"
+                class="dir-filter-chip is-regular"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickDeleteFilterChip('regular')"
+              >
+                <span>Regular</span>
+                <span class="dir-chip-count" id="qd-count-regular">0</span>
               </button>
               <button
                 type="button"
-                id="bref-toggle-library-btn"
-                class="dm-btn dm-btn-secondary dm-btn-sm batch-ref-reuse-btn"
-                onclick="toggleBatchRefLibrarySection()"
+                id="qd-chip-unverified"
+                class="dir-filter-chip is-unverified"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickDeleteFilterChip('unverified')"
               >
-                📚 Pick Existing
+                <span>⚠️ Unverified</span>
+                <span class="dir-chip-count" id="qd-count-unverified">0</span>
               </button>
             </div>
           </div>
 
-          <!-- Shared Uploaded Files Library -->
-          <div id="bref-library-section" class="bref-library-section">
-            <div
-              class="search-input-wrapper dup-search-wrap"
-              style="margin-bottom: 8px"
+          <!-- Selection Toolbar -->
+          <div class="quick-delete-toolbar edit-modal-field">
+            <strong
+              id="quick-delete-count"
+              style="font-size: 12.5px; color: var(--text-light)"
             >
+              0 selected
+            </strong>
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+              "
+            >
+              <button
+                type="button"
+                id="quick-delete-show-all-btn"
+                class="toolbar-btn"
+                style="color: var(--primary); padding: 4px 8px; font-size: 12px"
+                onclick="toggleQuickDeleteShowAll()"
+              >
+                Show All
+              </button>
+              <button
+                type="button"
+                id="quick-delete-select-all-btn"
+                class="toolbar-btn"
+                style="color: var(--primary); padding: 4px 8px; font-size: 12px"
+                onclick="toggleSelectAllQuickDelete()"
+              >
+                Select All
+              </button>
+            </div>
+          </div>
+
+          <!-- Tap-to-Select Address Chips -->
+          <div
+            id="quick-delete-chips-container"
+            class="quick-delete-chips-wrap edit-modal-field"
+          ></div>
+
+          <!-- Selected-for-Deletion Red Chips Tray -->
+          <div
+            id="quick-delete-selected-box"
+            class="quick-delete-selected-box hidden"
+          >
+            <div class="quick-delete-selected-header">
+              <strong id="quick-delete-selected-label"
+                >0 marked for deletion</strong
+              >
+              <div class="quick-delete-selected-controls">
+                <button
+                  type="button"
+                  id="quick-delete-expand-btn"
+                  class="quick-delete-tray-btn hidden"
+                  onclick="toggleQuickDeleteTrayExpand()"
+                >
+                  Expand
+                </button>
+                <button
+                  type="button"
+                  class="quick-delete-tray-btn is-clear"
+                  onclick="clearAllQuickDeleteSelected()"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+            <div
+              id="quick-delete-selected-chips"
+              class="quick-delete-selected-chips"
+            ></div>
+          </div>
+
+          <div class="edit-modal-actions">
+            <button
+              type="button"
+              class="btn modal-btn-cancel"
+              onclick="closeQuickDeleteModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="quick-delete-submit-btn"
+              class="btn-save-profile btn-delete-profile"
+              onclick="confirmQuickDeleteModal()"
+              disabled
+            >
+              <span class="btn-content" id="quick-delete-submit-btn-content">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path
+                    d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"
+                  ></path>
+                </svg>
+                <span>Delete Selected</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- DIRECTORY BULK PRIORITY (FREQUENT ADDRESSES) MODAL -->
+    <div
+      id="quick-priority-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeQuickPriorityModal();"
+    >
+      <template>
+        <div class="modal-card edit-modal-card priority-modal-card">
+          <div class="edit-modal-header">
+            <div class="edit-modal-header-left">
+              <div class="edit-modal-icon priority-modal-icon">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polygon
+                    points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
+                  ></polygon>
+                </svg>
+              </div>
+              <div>
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  Priority Addresses
+                </h3>
+                <span
+                  id="quick-priority-subtitle"
+                  style="
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  🏢 Office • 📍 PIN
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="edit-modal-close-btn"
+              onclick="closeQuickPriorityModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="priority-modal-note edit-modal-field">
+            🌐 Mark important villages as <strong>Priority</strong> to rank them
+            higher in search.
+          </div>
+
+          <!-- Filter Addresses Inside Modal -->
+          <div class="input-group edit-modal-field" style="margin-bottom: 10px">
+            <div class="profile-input-wrapper">
+              <svg
+                class="field-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="quick-priority-filter-input"
+                placeholder="Filter addresses..."
+                autocomplete="off"
+                oninput="renderQuickPriorityChips()"
+              />
+            </div>
+          </div>
+
+          <!-- Category Filter Chips (Reuses Directory Filter Bar) -->
+          <div
+            id="quick-priority-category-bar"
+            class="dir-filter-bar qd-filter-bar edit-modal-field hidden"
+          >
+            <div
+              id="quick-priority-category-chips"
+              class="dir-filter-chips"
+              role="group"
+              aria-label="Filter addresses by category"
+            >
+              <button
+                type="button"
+                id="qp-chip-all"
+                class="dir-filter-chip active"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickPriorityFilterChip('all')"
+              >
+                <span>All</span>
+                <span class="dir-chip-count" id="qp-count-all">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qp-chip-office"
+                class="dir-filter-chip is-office"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickPriorityFilterChip('office')"
+              >
+                <span>📮 Offices</span>
+                <span class="dir-chip-count" id="qp-count-office">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qp-chip-priority"
+                class="dir-filter-chip is-priority"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickPriorityFilterChip('priority')"
+              >
+                <span>⚡ Priority</span>
+                <span class="dir-chip-count" id="qp-count-priority">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qp-chip-regular"
+                class="dir-filter-chip is-regular"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickPriorityFilterChip('regular')"
+              >
+                <span>Regular</span>
+                <span class="dir-chip-count" id="qp-count-regular">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qp-chip-unverified"
+                class="dir-filter-chip is-unverified"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickPriorityFilterChip('unverified')"
+              >
+                <span>⚠️ Unverified</span>
+                <span class="dir-chip-count" id="qp-count-unverified">0</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Selection Toolbar -->
+          <div class="quick-delete-toolbar edit-modal-field">
+            <strong
+              id="quick-priority-count"
+              style="font-size: 12.5px; color: var(--text-light)"
+            >
+              0 priority
+            </strong>
+            <button
+              type="button"
+              id="quick-priority-show-all-btn"
+              class="toolbar-btn"
+              style="color: var(--primary); padding: 4px 8px; font-size: 12px"
+              onclick="toggleQuickPriorityShowAll()"
+            >
+              Show All
+            </button>
+          </div>
+
+          <!-- Tap-to-Toggle Address Chips -->
+          <div
+            id="quick-priority-chips-container"
+            class="quick-delete-chips-wrap edit-modal-field"
+          ></div>
+
+          <div class="edit-modal-actions">
+            <button
+              type="button"
+              class="btn modal-btn-cancel"
+              onclick="closeQuickPriorityModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="quick-priority-save-btn"
+              class="btn-save-profile btn-priority-save"
+              onclick="saveQuickPriorityModal()"
+              disabled
+            >
+              <span class="btn-content" id="quick-priority-save-btn-content">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polygon
+                    points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
+                  ></polygon>
+                </svg>
+                <span>Save Changes</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- DIRECTORY BULK VERIFY ADDRESSES MODAL -->
+    <div
+      id="quick-verify-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeQuickVerifyModal();"
+    >
+      <template>
+        <div class="modal-card edit-modal-card verify-modal-card">
+          <div class="edit-modal-header">
+            <div class="edit-modal-header-left">
+              <div class="edit-modal-icon verify-modal-icon">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              </div>
+              <div>
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  Verify Addresses
+                </h3>
+                <span
+                  id="quick-verify-subtitle"
+                  style="
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  🏢 Office • 📍 PIN
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="edit-modal-close-btn"
+              onclick="closeQuickVerifyModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="verify-modal-note edit-modal-field">
+            ✅ Tap unverified addresses to mark them
+            <strong>Verified</strong> (unlocks Learn &amp; Quiz), or tap
+            <strong>Show All</strong> to undo a mistaken verification.
+          </div>
+
+          <!-- Filter Addresses Inside Modal -->
+          <div class="input-group edit-modal-field" style="margin-bottom: 10px">
+            <div class="profile-input-wrapper">
+              <svg
+                class="field-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="quick-verify-filter-input"
+                placeholder="Filter unverified addresses..."
+                autocomplete="off"
+                oninput="renderQuickVerifyChips()"
+              />
+            </div>
+          </div>
+
+          <!-- Category Filter Chips (Shown when Show All is ON) -->
+          <div
+            id="quick-verify-category-bar"
+            class="dir-filter-bar qd-filter-bar edit-modal-field hidden"
+          >
+            <div
+              id="quick-verify-category-chips"
+              class="dir-filter-chips"
+              role="group"
+              aria-label="Filter addresses by category"
+            >
+              <button
+                type="button"
+                id="qv-chip-all"
+                class="dir-filter-chip active"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickVerifyFilterChip('all')"
+              >
+                <span>All</span>
+                <span class="dir-chip-count" id="qv-count-all">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qv-chip-unverified"
+                class="dir-filter-chip is-unverified"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickVerifyFilterChip('unverified')"
+              >
+                <span>⚠️ Unverified</span>
+                <span class="dir-chip-count" id="qv-count-unverified">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qv-chip-regular"
+                class="dir-filter-chip is-regular"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickVerifyFilterChip('regular')"
+              >
+                <span>✓ Verified</span>
+                <span class="dir-chip-count" id="qv-count-regular">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qv-chip-priority"
+                class="dir-filter-chip is-priority"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickVerifyFilterChip('priority')"
+              >
+                <span>⚡ Priority</span>
+                <span class="dir-chip-count" id="qv-count-priority">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="qv-chip-office"
+                class="dir-filter-chip is-office"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickVerifyFilterChip('office')"
+              >
+                <span>📮 Offices</span>
+                <span class="dir-chip-count" id="qv-count-office">0</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Selection Toolbar -->
+          <div class="quick-delete-toolbar edit-modal-field">
+            <strong
+              id="quick-verify-count"
+              style="font-size: 12.5px; color: var(--text-light)"
+            >
+              0 verified
+            </strong>
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+              "
+            >
+              <button
+                type="button"
+                id="quick-verify-show-all-btn"
+                class="toolbar-btn"
+                style="color: var(--primary); padding: 4px 8px; font-size: 12px"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleQuickVerifyShowAll()"
+              >
+                Show All
+              </button>
+              <button
+                type="button"
+                id="quick-verify-select-all-btn"
+                class="toolbar-btn"
+                style="color: var(--primary); padding: 4px 8px; font-size: 12px"
+                onpointerdown="event.preventDefault()"
+                onclick="toggleSelectAllQuickVerify()"
+              >
+                Verify All
+              </button>
+            </div>
+          </div>
+
+          <!-- Tap-to-Toggle Address Chips -->
+          <div
+            id="quick-verify-chips-container"
+            class="quick-delete-chips-wrap edit-modal-field"
+          ></div>
+
+          <div class="edit-modal-actions">
+            <button
+              type="button"
+              class="btn modal-btn-cancel"
+              onclick="closeQuickVerifyModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="quick-verify-save-btn"
+              class="btn-save-profile btn-verify-save"
+              onclick="saveQuickVerifyModal()"
+              disabled
+            >
+              <span class="btn-content" id="quick-verify-save-btn-content">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+                <span>Save Changes</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </template>
+    </div>
+    <!-- DIRECTORY CROSS-OFFICE DUPLICATES AUDIT MODAL -->
+    <div
+      id="duplicates-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeCrossOfficeDuplicatesModal();"
+    >
+      <template>
+        <div class="modal-card edit-modal-card dup-modal-card">
+          <div class="dm-header" style="margin-bottom: 12px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge dup-modal-icon">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="8" y="8" width="13" height="13" rx="2"></rect>
+                  <path
+                    d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"
+                  ></path>
+                </svg>
+              </div>
+              <div style="min-width: 0">
+                <h3 class="modal-title" style="margin: 0; font-size: 18.5px">
+                  Cross-Office Duplicates
+                </h3>
+                <span
+                  id="dup-modal-subtitle"
+                  style="
+                    display: block;
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  Scanning directory...
+                </span>
+              </div>
+            </div>
+
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+              "
+            >
+              <button
+                type="button"
+                id="dup-guide-toggle-btn"
+                class="dm-close-btn dup-info-toggle-btn"
+                onclick="toggleDuplicatesGuide()"
+                title="How to resolve cross-office duplicates"
+                aria-label="Toggle resolution guide"
+              >
+                ?
+              </button>
+              <button
+                type="button"
+                class="dm-close-btn"
+                onclick="closeCrossOfficeDuplicatesModal()"
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Resolution Guide -->
+          <div id="dup-guide-box" class="dup-guide-box hidden">
+            <strong
+              >Why duplicates appear across offices &amp; how to fix
+              them:</strong
+            >
+            <ul>
+              <li>
+                <b>✅ All Valid (Homonyms):</b> Real same-name villages exist in
+                different blocks (often 30+ km apart). Admins can mark
+                <em>All Valid</em> — any ⚠️ Unverified rows in the group are
+                automatically verified.
+              </li>
+              <li>
+                <b>🗑️ Partial / All Wrong:</b> Select wrong office mappings and
+                delete them (Admins delete immediately; Staff submit to
+                Approvals).
+              </li>
+              <li>
+                <b>✏️ Edit / Move / Disambiguate:</b> Tap <em>Edit</em> on any
+                row to move it to the right office or add a qualifier like
+                <em>(Kalan)</em> / <em>BO</em>.
+              </li>
+              <li>
+                <b>⚡ Priority Tie-Breaker:</b> If both are valid but one
+                receives most mail, tap <em>⚡</em> so it ranks first in Search.
+              </li>
+              <li>
+                <b>🔤 Similar (Phonetic):</b> Catches Hindi/English spelling
+                variants. If two names are distinct places, Admins can mark
+                <em>Not Duplicate</em>.
+              </li>
+            </ul>
+          </div>
+
+          <!-- Unresolved / Reviewed Segmented Tabs -->
+          <div
+            class="auth-segmented-tabs dup-status-tabs"
+            id="dup-status-tabs"
+            role="tablist"
+            aria-label="Duplicate review status"
+          >
+            <div class="auth-tab-slider" aria-hidden="true"></div>
+            <button
+              type="button"
+              class="tab-btn active"
+              id="dup-tab-unresolved"
+              role="tab"
+              aria-selected="true"
+              onclick="setDuplicatesReviewTab('unresolved')"
+            >
+              Unresolved (<span id="dup-tab-unresolved-count">0</span>)
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              id="dup-tab-reviewed"
+              role="tab"
+              aria-selected="false"
+              onclick="setDuplicatesReviewTab('reviewed')"
+            >
+              Reviewed (<span id="dup-tab-reviewed-count">0</span>)
+            </button>
+          </div>
+
+          <!-- Search + Full-Width Office Selector Bar -->
+          <div class="dup-controls-row">
+            <div class="search-input-wrapper dup-search-wrap">
               <span style="margin-left: 6px; font-size: 14px">🔍</span>
               <input
                 type="search"
-                id="bref-library-search"
-                placeholder="Search existing reference files..."
-                oninput="renderBatchRefLibraryList()"
+                id="dup-search-input"
+                placeholder="Search address, office, PIN..."
+                oninput="handleDuplicatesSearchInput()"
                 autocomplete="off"
               />
             </div>
-            <div id="bref-library-list" class="bref-library-list"></div>
+
+            <div class="dup-office-picker-btn" id="dup-office-picker-btn">
+              <button
+                type="button"
+                class="dup-office-picker-main"
+                onclick="toggleDuplicatesOfficePanel()"
+                aria-expanded="false"
+              >
+                <span>🏢</span>
+                <span
+                  id="dup-office-picker-label"
+                  class="dup-office-picker-text"
+                  >All Offices</span
+                >
+                <span class="dup-office-caret" aria-hidden="true">▾</span>
+              </button>
+              <button
+                type="button"
+                id="clear-dup-office-btn"
+                class="dup-office-clear-btn hidden"
+                onclick="event.stopPropagation(); clearDuplicatesOfficeFilter()"
+                title="Show All Offices"
+                aria-label="Show All Offices"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <!-- Full-Width Inline Office Selector Panel (Pushes list cleanly, never overlaps cards) -->
+          <div id="dup-office-panel" class="dup-office-panel hidden">
+            <div
+              class="search-input-wrapper filter-wrapper dup-office-panel-search"
+            >
+              <span class="filter-icon">🏢</span>
+              <input
+                type="search"
+                id="dup-office-filter"
+                placeholder="Type office name to filter..."
+                oninput="handleDuplicatesOfficeInput()"
+                autocomplete="off"
+                aria-label="Filter offices by name"
+              />
+            </div>
+            <div id="dup-office-list" class="dup-office-list"></div>
+          </div>
+
+          <!-- Match Type & Triage Filter Chips -->
+          <div class="dir-filter-bar qd-filter-bar" style="margin-bottom: 10px">
+            <div
+              id="dup-filter-chips"
+              class="dir-filter-chips"
+              role="group"
+              aria-label="Filter duplicate groups"
+            >
+              <button
+                type="button"
+                id="dup-chip-all"
+                class="dir-filter-chip active"
+                onclick="setDuplicatesTypeFilter('all')"
+              >
+                <span>All</span>
+                <span class="dir-chip-count" id="dup-count-all">0</span>
+              </button>
+              <button
+                type="button"
+                id="dup-chip-exact"
+                class="dir-filter-chip is-danger"
+                onclick="setDuplicatesTypeFilter('exact')"
+              >
+                <span>🎯 Exact</span>
+                <span class="dir-chip-count" id="dup-count-exact">0</span>
+              </button>
+              <button
+                type="button"
+                id="dup-chip-phonetic"
+                class="dir-filter-chip is-priority"
+                onclick="setDuplicatesTypeFilter('phonetic')"
+              >
+                <span>🔤 Similar</span>
+                <span class="dir-chip-count" id="dup-count-phonetic">0</span>
+              </button>
+              <button
+                type="button"
+                id="dup-chip-unverified"
+                class="dir-filter-chip is-unverified"
+                onclick="setDuplicatesTypeFilter('unverified')"
+              >
+                <span>⚠️ Unverified</span>
+                <span class="dir-chip-count" id="dup-count-unverified">0</span>
+              </button>
+              <button
+                type="button"
+                id="dup-chip-office"
+                class="dir-filter-chip is-office"
+                onclick="setDuplicatesTypeFilter('office')"
+              >
+                <span>📮 Has BO</span>
+                <span class="dir-chip-count" id="dup-count-office">0</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Scrollable Duplicate Groups Container -->
+          <div id="dup-groups-list" class="dup-groups-list"></div>
+        </div>
+      </template>
+    </div>
+    <!-- IN-APP REFERENCE FILE VIEWER MODAL (PDF, EXCEL, CSV, IMAGE + BATCH CHIPS) -->
+    <div
+      id="ref-viewer-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeRefViewerModal();"
+    >
+      <template>
+        <div class="modal-card refv-modal-card">
+          <!-- Top Header -->
+          <div class="refv-header">
+            <div class="refv-header-left">
+              <div class="batch-ref-file-badge" id="refv-type-badge">PDF</div>
+              <div class="refv-title-wrap">
+                <h3 id="refv-title" class="refv-title">Reference File</h3>
+                <div class="refv-sub-row">
+                  <span id="refv-subtitle" class="refv-subtitle"
+                    >Loading...</span
+                  >
+                  <span id="refv-cache-pill" class="refv-cache-pill hidden"
+                    >⚡ Cached Offline</span
+                  >
+                </div>
+              </div>
+            </div>
+            <div class="refv-header-actions">
+              <button
+                type="button"
+                id="refv-download-btn"
+                class="refv-icon-btn"
+                onclick="downloadActiveRefFile()"
+                title="Save copy to device"
+                aria-label="Download file"
+              >
+                ⬇️
+              </button>
+              <button
+                type="button"
+                id="refv-open-ext-btn"
+                class="refv-icon-btn"
+                onclick="openActiveRefFileExternal()"
+                title="Open in external app / browser tab"
+                aria-label="Open externally"
+              >
+                ↗️
+              </button>
+              <button
+                type="button"
+                class="dm-close-btn"
+                onclick="closeRefViewerModal()"
+                title="Close viewer"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Batch Addresses Strip -->
+          <div id="refv-batch-section" class="refv-batch-section hidden">
+            <div class="refv-batch-bar">
+              <button
+                type="button"
+                id="refv-batch-toggle-btn"
+                class="refv-batch-toggle-btn"
+                onclick="toggleRefViewerBatchStrip()"
+                aria-expanded="true"
+              >
+                <span id="refv-batch-title">📦 Batch Addresses</span>
+                <span id="refv-batch-chevron" class="refv-chevron">▾</span>
+              </button>
+              <button
+                type="button"
+                id="refv-focus-chip-btn"
+                class="refv-focus-pill hidden"
+                onclick="refViewerFindFocusedAddress()"
+                title="Jump to this address in the file"
+              ></button>
+            </div>
+
+            <div id="refv-batch-body" class="refv-batch-body">
+              <div id="refv-batch-note" class="refv-batch-note hidden"></div>
+              <div class="refv-batch-filter-row">
+                <input
+                  type="search"
+                  id="refv-batch-filter"
+                  class="refv-mini-input"
+                  placeholder="Filter uploaded addresses..."
+                  oninput="filterRefViewerBatchChips()"
+                  autocomplete="off"
+                />
+              </div>
+              <div id="refv-batch-chips" class="refv-batch-chips"></div>
+            </div>
+          </div>
+
+          <!-- Find & Navigation Toolbar -->
+          <div id="refv-toolbar" class="refv-toolbar">
+            <div id="refv-find-group" class="refv-find-group">
+              <div class="refv-find-input-wrap">
+                <span class="refv-find-icon">🔍</span>
+                <input
+                  type="search"
+                  id="refv-find-input"
+                  placeholder="Find in file..."
+                  oninput="handleRefViewerFindInput()"
+                  onkeydown="if (event.key === 'Enter') { event.preventDefault(); refViewerJumpMatch(event.shiftKey ? -1 : 1); }"
+                  autocomplete="off"
+                />
+                <span id="refv-find-count" class="refv-find-count"></span>
+              </div>
+              <button
+                type="button"
+                id="refv-find-prev"
+                class="refv-nav-btn"
+                onclick="refViewerJumpMatch(-1)"
+                title="Previous match"
+                disabled
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                id="refv-find-next"
+                class="refv-nav-btn"
+                onclick="refViewerJumpMatch(1)"
+                title="Next match"
+                disabled
+              >
+                ›
+              </button>
+            </div>
+
+            <div id="refv-controls-row" class="refv-controls-row hidden">
+              <div id="refv-sheet-tabs" class="refv-sheet-tabs hidden"></div>
+
+              <div id="refv-pdf-pager" class="refv-ctrl-cluster hidden">
+                <button
+                  type="button"
+                  id="refv-page-prev"
+                  class="refv-nav-btn"
+                  onclick="refViewerStepPage(-1)"
+                  title="Previous page"
+                >
+                  ‹
+                </button>
+                <span id="refv-page-indicator" class="refv-ctrl-label"
+                  >1 / 1</span
+                >
+                <button
+                  type="button"
+                  id="refv-page-next"
+                  class="refv-nav-btn"
+                  onclick="refViewerStepPage(1)"
+                  title="Next page"
+                >
+                  ›
+                </button>
+              </div>
+
+              <div id="refv-zoom-controls" class="refv-ctrl-cluster hidden">
+                <button
+                  type="button"
+                  class="refv-nav-btn"
+                  onclick="refViewerAdjustZoom(-0.2)"
+                  title="Zoom out"
+                >
+                  −
+                </button>
+                <span id="refv-zoom-label" class="refv-ctrl-label">100%</span>
+                <button
+                  type="button"
+                  class="refv-nav-btn"
+                  onclick="refViewerAdjustZoom(0.2)"
+                  title="Zoom in"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  class="refv-nav-btn refv-fit-btn"
+                  onclick="refViewerResetZoom()"
+                  title="Reset zoom"
+                >
+                  Fit
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Contextual Notice Strip (e.g. Scanned PDF or Phonetic match note) -->
+          <div id="refv-notice" class="refv-notice hidden"></div>
+
+          <!-- Document Viewport -->
+          <div id="refv-viewport" class="refv-viewport"></div>
+        </div>
+      </template>
+    </div>
+
+    <!-- PAST UPLOAD BATCHES MANAGER MODAL (ADMIN BACKFILL) -->
+    <div
+      id="past-batches-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closePastBatchesModal();"
+    >
+      <template>
+        <div class="modal-card edit-modal-card past-batches-modal-card">
+          <div class="dm-header" style="margin-bottom: 12px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+                  ></path>
+                  <line x1="12" y1="11" x2="12" y2="17"></line>
+                  <line x1="9" y1="14" x2="15" y2="14"></line>
+                </svg>
+              </div>
+              <div style="min-width: 0">
+                <h3 class="modal-title" style="margin: 0; font-size: 18.5px">
+                  Past Upload Batches
+                </h3>
+                <span
+                  id="past-batches-subtitle"
+                  style="
+                    display: block;
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  Attach files &amp; edit descriptions
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closePastBatchesModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div
+            class="search-input-wrapper dup-search-wrap"
+            style="margin-bottom: 10px"
+          >
+            <span style="margin-left: 6px; font-size: 14px">🔍</span>
+            <input
+              type="search"
+              id="past-batches-search"
+              placeholder="Search batch ID, office, file, note..."
+              oninput="handlePastBatchesSearch()"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="dir-filter-bar qd-filter-bar" style="margin-bottom: 8px">
+            <div
+              class="dir-filter-chips"
+              role="group"
+              aria-label="Filter past upload batches"
+            >
+              <button
+                type="button"
+                id="pb-chip-all"
+                class="dir-filter-chip active"
+                onclick="setPastBatchesFilter('all')"
+              >
+                <span>All</span>
+                <span class="dir-chip-count" id="pb-count-all">0</span>
+              </button>
+              <button
+                type="button"
+                id="pb-chip-missing"
+                class="dir-filter-chip is-priority"
+                onclick="setPastBatchesFilter('missing')"
+              >
+                <span>⚠️ Missing File</span>
+                <span class="dir-chip-count" id="pb-count-missing">0</span>
+              </button>
+              <button
+                type="button"
+                id="pb-chip-hasfile"
+                class="dir-filter-chip is-regular"
+                onclick="setPastBatchesFilter('hasfile')"
+              >
+                <span>📎 Has File</span>
+                <span class="dir-chip-count" id="pb-count-hasfile">0</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Multi-Select Action Bar -->
+          <div id="past-batches-bulk-bar" class="past-batches-bulk-bar">
+            <span
+              id="past-batches-select-info"
+              class="past-batches-select-info"
+            >
+              Select batches to link 1 shared file
+            </span>
+            <div class="past-batches-bulk-actions">
+              <button
+                type="button"
+                id="pb-select-missing-btn"
+                class="toolbar-btn"
+                style="
+                  color: var(--primary);
+                  padding: 4px 8px;
+                  font-size: 11.5px;
+                "
+                onclick="selectVisibleMissingBatches()"
+              >
+                Select Missing
+              </button>
+              <button
+                type="button"
+                id="pb-clear-select-btn"
+                class="toolbar-btn hidden"
+                style="color: #ef4444; padding: 4px 8px; font-size: 11.5px"
+                onclick="clearPastBatchesSelection()"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                id="pb-attach-selected-btn"
+                class="dm-btn dm-btn-primary dm-btn-sm hidden"
+                style="height: 32px; padding: 0 11px; font-size: 12px"
+                onclick="openBatchRefEditorForSelected()"
+              >
+                📎 Attach File
+              </button>
+            </div>
+          </div>
+
+          <div id="past-batches-list" class="dup-groups-list"></div>
+        </div>
+      </template>
+    </div>
+
+    <!-- BATCH UPLOAD SUMMARY MODAL -->
+    <div
+      id="batch-summary-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closePastBatchSummary();"
+    >
+      <template>
+        <div class="modal-card edit-modal-card batch-summary-modal-card">
+          <div class="dm-header" style="margin-bottom: 10px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"
+                  ></path>
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                  <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                </svg>
+              </div>
+              <div style="min-width: 0">
+                <h3
+                  id="bsum-title"
+                  class="modal-title"
+                  style="margin: 0; font-size: 18px"
+                >
+                  Batch Summary
+                </h3>
+                <span
+                  id="bsum-subtitle"
+                  style="
+                    display: block;
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  Loading batch details...
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closePastBatchSummary()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div id="bsum-scroll" class="batch-ref-modal-scroll bsum-scroll">
+            <div id="bsum-meta-area"></div>
+
+            <div id="bsum-filter-wrap" class="bsum-filter-wrap hidden">
+              <div class="search-input-wrapper dup-search-wrap">
+                <span style="margin-left: 6px; font-size: 14px">🔍</span>
+                <input
+                  type="search"
+                  id="bsum-search-input"
+                  placeholder="Filter addresses or offices in batch..."
+                  oninput="handleBatchSummarySearch()"
+                  autocomplete="off"
+                />
+              </div>
+              <div
+                id="bsum-filter-chips"
+                class="dir-filter-chips"
+                role="group"
+                aria-label="Filter addresses in batch"
+              ></div>
+            </div>
+
+            <div id="bsum-addresses-list" class="bsum-addresses-list"></div>
+          </div>
+
+          <div id="bsum-footer-actions" class="bsum-footer-actions"></div>
+        </div>
+      </template>
+    </div>
+
+    <!-- SHARED REFERENCE LIBRARY & BATCH EDITOR MODAL -->
+    <div
+      id="batch-ref-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeBatchRefModal();"
+    >
+      <template>
+        <div class="modal-card edit-modal-card batch-ref-modal-card">
+          <div class="dm-header" style="margin-bottom: 12px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
+                  ></path>
+                </svg>
+              </div>
+              <div style="min-width: 0">
+                <h3
+                  id="bref-modal-title"
+                  class="modal-title"
+                  style="margin: 0; font-size: 18px"
+                >
+                  Batch Reference File
+                </h3>
+                <span
+                  id="bref-modal-subtitle"
+                  style="
+                    display: block;
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  Upload once &amp; reuse across batches
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeBatchRefModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="batch-ref-modal-scroll">
+            <!-- Batch Description Field (Hidden in Reuse-Picker-Only Mode) -->
+            <div
+              id="bref-desc-group"
+              class="input-group"
+              style="margin-bottom: 12px"
+            >
+              <label for="bref-desc-input">Batch Description (Optional)</label>
+              <input
+                type="text"
+                id="bref-desc-input"
+                maxlength="160"
+                placeholder="e.g. Beat list from Postman Ramesh"
+                autocomplete="off"
+              />
+              <span
+                id="bref-desc-hint"
+                class="hidden"
+                style="
+                  display: block;
+                  font-size: 11px;
+                  color: var(--text-light);
+                  margin-top: 4px;
+                "
+              >
+                Leave blank to keep each selected batch's existing description.
+              </span>
+            </div>
+
+            <!-- Staged / Current Reference Preview (Hidden in Picker-Only Mode) -->
+            <div
+              id="bref-editor-file-section"
+              class="input-group"
+              style="margin-bottom: 12px"
+            >
+              <label>Reference File</label>
+              <input
+                type="file"
+                id="bref-upload-input"
+                accept=".pdf,.xlsx,.xls,.csv,image/jpeg,image/png,image/webp"
+                class="hidden"
+                onchange="handleBatchRefModalFileInput(event)"
+              />
+
+              <div
+                id="bref-selected-preview"
+                class="feedback-preview-row batch-ref-preview-row hidden"
+                style="margin-bottom: 8px"
+              >
+                <div class="batch-ref-file-badge" id="bref-selected-badge">
+                  FILE
+                </div>
+                <div style="flex: 1; min-width: 0">
+                  <strong
+                    id="bref-selected-name"
+                    style="
+                      display: block;
+                      font-size: 13px;
+                      color: var(--text);
+                      white-space: nowrap;
+                      overflow: hidden;
+                      text-overflow: ellipsis;
+                    "
+                    >reference.pdf</strong
+                  >
+                  <span
+                    id="bref-selected-meta"
+                    style="font-size: 11.5px; color: var(--text-light)"
+                    >Linked file</span
+                  >
+                </div>
+                <button
+                  type="button"
+                  id="bref-preview-open-btn"
+                  class="dup-mini-btn"
+                  onclick="previewStagedBatchRefModalFile()"
+                  title="Open / preview file"
+                >
+                  👁️
+                </button>
+                <button
+                  type="button"
+                  class="dm-close-btn"
+                  onclick="clearStagedBatchRefModalFile()"
+                  title="Remove reference file"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div class="batch-ref-picker-actions">
+                <button
+                  type="button"
+                  class="feedback-upload-dropzone batch-ref-picker-btn"
+                  onclick="document.getElementById('bref-upload-input').click()"
+                >
+                  <span>📤 Upload New File</span>
+                </button>
+                <button
+                  type="button"
+                  id="bref-toggle-library-btn"
+                  class="dm-btn dm-btn-secondary dm-btn-sm batch-ref-reuse-btn"
+                  onclick="toggleBatchRefLibrarySection()"
+                >
+                  📚 Pick Existing
+                </button>
+              </div>
+            </div>
+
+            <!-- Shared Uploaded Files Library -->
+            <div id="bref-library-section" class="bref-library-section">
+              <div
+                class="search-input-wrapper dup-search-wrap"
+                style="margin-bottom: 8px"
+              >
+                <span style="margin-left: 6px; font-size: 14px">🔍</span>
+                <input
+                  type="search"
+                  id="bref-library-search"
+                  placeholder="Search existing reference files..."
+                  oninput="renderBatchRefLibraryList()"
+                  autocomplete="off"
+                />
+              </div>
+              <div id="bref-library-list" class="bref-library-list"></div>
+            </div>
+          </div>
+
+          <div
+            id="bref-modal-actions"
+            class="modal-actions"
+            style="margin-top: 14px; flex-shrink: 0"
+          >
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary"
+              style="flex: 0.45"
+              onclick="closeBatchRefModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="bref-save-btn"
+              class="dm-btn dm-btn-primary"
+              style="flex: 1"
+              onclick="saveBatchRefModalChanges()"
+            >
+              💾 Save Changes
+            </button>
           </div>
         </div>
-
-        <div
-          id="bref-modal-actions"
-          class="modal-actions"
-          style="margin-top: 14px; flex-shrink: 0"
-        >
-          <button
-            type="button"
-            class="dm-btn dm-btn-secondary"
-            style="flex: 0.45"
-            onclick="closeBatchRefModal()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="bref-save-btn"
-            class="dm-btn dm-btn-primary"
-            style="flex: 1"
-            onclick="saveBatchRefModalChanges()"
-          >
-            💾 Save Changes
-          </button>
-        </div>
-      </div>
+      </template>
     </div>
 
     <!-- ADMIN FEEDBACK TRIAGE & OFFICIAL RESPONSE MODAL -->
@@ -9794,65 +9884,67 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeSupportModal();"
     >
-      <div
-        class="modal-card edit-modal-card"
-        style="max-width: 420px; width: 92%"
-      >
-        <div class="dm-header" style="margin-bottom: 14px">
-          <div class="dm-header-left">
-            <div class="dm-icon-badge">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.1"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <circle cx="12" cy="12" r="10"></circle>
-                <circle cx="12" cy="12" r="4"></circle>
-                <line x1="4.93" y1="4.93" x2="9.17" y2="9.17"></line>
-                <line x1="14.83" y1="14.83" x2="19.07" y2="19.07"></line>
-                <line x1="14.83" y1="9.17" x2="19.07" y2="4.93"></line>
-                <line x1="4.93" y1="19.07" x2="9.17" y2="14.83"></line>
-              </svg>
+      <template>
+        <div
+          class="modal-card edit-modal-card"
+          style="max-width: 420px; width: 92%"
+        >
+          <div class="dm-header" style="margin-bottom: 14px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <circle cx="12" cy="12" r="4"></circle>
+                  <line x1="4.93" y1="4.93" x2="9.17" y2="9.17"></line>
+                  <line x1="14.83" y1="14.83" x2="19.07" y2="19.07"></line>
+                  <line x1="14.83" y1="9.17" x2="19.07" y2="4.93"></line>
+                  <line x1="4.93" y1="19.07" x2="9.17" y2="14.83"></line>
+                </svg>
+              </div>
+              <div>
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  Contact Support
+                </h3>
+                <span
+                  id="support-modal-subtitle"
+                  style="font-size: 12px; color: var(--text-light)"
+                >
+                  Stuck on login, device lock, or approval?
+                </span>
+              </div>
             </div>
-            <div>
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                Contact Support
-              </h3>
-              <span
-                id="support-modal-subtitle"
-                style="font-size: 12px; color: var(--text-light)"
-              >
-                Stuck on login, device lock, or approval?
-              </span>
-            </div>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeSupportModal()"
+              title="Close"
+            >
+              ✕
+            </button>
           </div>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closeSupportModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
 
-        <div id="support-modal-body"></div>
+          <div id="support-modal-body"></div>
 
-        <div class="modal-actions" style="margin-top: 16px">
-          <button
-            type="button"
-            class="dm-btn dm-btn-secondary dm-btn-full"
-            onclick="closeSupportModal()"
-          >
-            Close
-          </button>
+          <div class="modal-actions" style="margin-top: 16px">
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary dm-btn-full"
+              onclick="closeSupportModal()"
+            >
+              Close
+            </button>
+          </div>
         </div>
-      </div>
+      </template>
     </div>
 
     <!-- WHAT'S NEW & UPDATES MODAL -->
@@ -9861,104 +9953,106 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeChangelogModal();"
     >
-      <div
-        class="modal-card"
-        style="
-          max-width: 500px;
-          width: 95%;
-          max-height: 82vh;
-          display: flex;
-          flex-direction: column;
-          padding: 24px 20px 20px;
-        "
-      >
-        <div class="dm-header" style="margin-bottom: 12px">
-          <div class="dm-header-left">
-            <div class="dm-icon-badge">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.1"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path
-                  d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"
-                ></path>
-              </svg>
+      <template>
+        <div
+          class="modal-card"
+          style="
+            max-width: 500px;
+            width: 95%;
+            max-height: 82vh;
+            display: flex;
+            flex-direction: column;
+            padding: 24px 20px 20px;
+          "
+        >
+          <div class="dm-header" style="margin-bottom: 12px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"
+                  ></path>
+                </svg>
+              </div>
+              <div>
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  What's New &amp; Updates
+                </h3>
+                <span
+                  style="
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 500;
+                  "
+                >
+                  Version history &amp; release notes
+                </span>
+              </div>
             </div>
-            <div>
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                What's New &amp; Updates
-              </h3>
-              <span
-                style="
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 500;
-                "
-              >
-                Version history &amp; release notes
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closeChangelogModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div class="dir-filter-bar changelog-filter-bar">
-          <div
-            id="changelog-filter-chips"
-            class="dir-filter-chips"
-            role="group"
-            aria-label="Filter release updates"
-          >
             <button
               type="button"
-              class="dir-filter-chip active"
-              data-cl-filter="all"
-              onclick="setChangelogFilter('all')"
+              class="dm-close-btn"
+              onclick="closeChangelogModal()"
+              title="Close"
             >
-              All
-            </button>
-            <button
-              type="button"
-              class="dir-filter-chip is-office"
-              data-cl-filter="new"
-              onclick="setChangelogFilter('new')"
-            >
-              ✨ New
-            </button>
-            <button
-              type="button"
-              class="dir-filter-chip is-priority"
-              data-cl-filter="improved"
-              onclick="setChangelogFilter('improved')"
-            >
-              ⚡ Improved
-            </button>
-            <button
-              type="button"
-              class="dir-filter-chip is-regular"
-              data-cl-filter="fixed"
-              onclick="setChangelogFilter('fixed')"
-            >
-              🐛 Fixed
+              ✕
             </button>
           </div>
-        </div>
 
-        <div id="changelog-modal-content"></div>
-      </div>
+          <div class="dir-filter-bar changelog-filter-bar">
+            <div
+              id="changelog-filter-chips"
+              class="dir-filter-chips"
+              role="group"
+              aria-label="Filter release updates"
+            >
+              <button
+                type="button"
+                class="dir-filter-chip active"
+                data-cl-filter="all"
+                onclick="setChangelogFilter('all')"
+              >
+                All
+              </button>
+              <button
+                type="button"
+                class="dir-filter-chip is-office"
+                data-cl-filter="new"
+                onclick="setChangelogFilter('new')"
+              >
+                ✨ New
+              </button>
+              <button
+                type="button"
+                class="dir-filter-chip is-priority"
+                data-cl-filter="improved"
+                onclick="setChangelogFilter('improved')"
+              >
+                ⚡ Improved
+              </button>
+              <button
+                type="button"
+                class="dir-filter-chip is-regular"
+                data-cl-filter="fixed"
+                onclick="setChangelogFilter('fixed')"
+              >
+                🐛 Fixed
+              </button>
+            </div>
+          </div>
+
+          <div id="changelog-modal-content"></div>
+        </div>
+      </template>
     </div>
 
     <!-- MAINTENANCE MODE OVERLAY -->

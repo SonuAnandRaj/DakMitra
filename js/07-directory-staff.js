@@ -1477,6 +1477,8 @@ function showParentOfficeDetailsModal(officeName, pinNumber = "") {
   closeAllDirectoryActionTrays();
   const cleanOffice = String(officeName || "").trim();
   if (!cleanOffice) return;
+  window.ensureModalMounted?.("office-details-modal-overlay");
+  window.observeDynamicClearContainer?.("office-modal-body");
 
   const key =
     typeof normalizeOfficeKey === "function"
@@ -1613,6 +1615,8 @@ function showOfficeDetailsModal(addressName, parentOfficeName) {
   if (!record) {
     return showToast("⚠️ Office record not found in local database.");
   }
+  window.ensureModalMounted?.("office-details-modal-overlay");
+  window.observeDynamicClearContainer?.("office-modal-body");
 
   const staffRec =
     typeof getBranchOfficeStaffByPoId === "function"
@@ -2119,6 +2123,7 @@ function getQuickAddBtnDefaultHTML(count = 0) {
 }
 function quickAddForOffice(officeName, pinNumber) {
   closeAllDirectoryActionTrays();
+  window.ensureModalMounted?.("quick-add-modal-overlay");
 
   const cleanPin =
     pinNumber && pinNumber !== "N/A" ? String(pinNumber).trim() : "";
@@ -2517,6 +2522,7 @@ function updateQuickDeleteFilterUI(textMatchedItems) {
 
 function quickDeleteForOffice(officeName, pinNumber) {
   closeAllDirectoryActionTrays();
+  window.ensureModalMounted?.("quick-delete-modal-overlay");
 
   const cleanPin =
     pinNumber && pinNumber !== "N/A" ? String(pinNumber).trim() : "";
@@ -3245,6 +3251,7 @@ function updateQuickPriorityFilterUI(textMatchedItems) {
 
 function quickPriorityForOffice(officeName, pinNumber) {
   closeAllDirectoryActionTrays();
+  window.ensureModalMounted?.("quick-priority-modal-overlay");
 
   const cleanPin =
     pinNumber && pinNumber !== "N/A" ? String(pinNumber).trim() : "";
@@ -3752,6 +3759,7 @@ function updateQuickVerifyFilterUI(textMatchedItems) {
 
 function quickVerifyForOffice(officeName, pinNumber) {
   closeAllDirectoryActionTrays();
+  window.ensureModalMounted?.("quick-verify-modal-overlay");
 
   const cleanPin =
     pinNumber && pinNumber !== "N/A" ? String(pinNumber).trim() : "";
@@ -4657,6 +4665,7 @@ function clearDuplicatesOfficeFilter() {
 
 function openCrossOfficeDuplicatesModal(preselectOffice = "") {
   closeAllDirectoryActionTrays();
+  window.ensureModalMounted?.("duplicates-modal-overlay");
 
   dupModalState.reviewTab = "unresolved";
   dupModalState.typeFilter = "all";

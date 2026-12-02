@@ -290,6 +290,42 @@ function applyAppConfigUI() {
   renderSupportContactUI();
 }
 
+function applyRawAppSettingsMap(settingsMap, shouldApplyUI = true) {
+  if (!settingsMap || typeof settingsMap !== "object") return appConfig;
+  const next = { ...DEFAULT_APP_CONFIG, ...settingsMap };
+  next.announcement_banner = {
+    ...DEFAULT_APP_CONFIG.announcement_banner,
+    ...(next.announcement_banner || {}),
+  };
+  next.maintenance_mode = {
+    ...DEFAULT_APP_CONFIG.maintenance_mode,
+    ...(next.maintenance_mode || {}),
+  };
+  next.support_contact = {
+    ...DEFAULT_APP_CONFIG.support_contact,
+    ...(next.support_contact || {}),
+  };
+
+  appConfig = next;
+  try {
+    localStorage.setItem(APP_CONFIG_CACHE_KEY, JSON.stringify(appConfig));
+  } catch (_) {}
+
+  if (shouldApplyUI) {
+    applyAppConfigUI();
+    if (
+      isCurrentUserSuperadmin &&
+      document
+        .getElementById("view-superadmin")
+        ?.classList.contains("active") &&
+      typeof syncSuperadminControlsUI === "function"
+    ) {
+      syncSuperadminControlsUI();
+    }
+  }
+  return appConfig;
+}
+
 async function fetchAndApplyAppConfig() {
   if (!navigator.onLine || !supabaseClient) {
     applyAppConfigUI();
@@ -310,38 +346,11 @@ async function fetchAndApplyAppConfig() {
       return appConfig;
     }
 
-    const next = { ...DEFAULT_APP_CONFIG };
+    const map = {};
     data.forEach((row) => {
-      if (row && row.key) next[row.key] = row.value;
+      if (row && row.key) map[row.key] = row.value;
     });
-    next.announcement_banner = {
-      ...DEFAULT_APP_CONFIG.announcement_banner,
-      ...(next.announcement_banner || {}),
-    };
-    next.maintenance_mode = {
-      ...DEFAULT_APP_CONFIG.maintenance_mode,
-      ...(next.maintenance_mode || {}),
-    };
-    next.support_contact = {
-      ...DEFAULT_APP_CONFIG.support_contact,
-      ...(next.support_contact || {}),
-    };
-
-    appConfig = next;
-    try {
-      localStorage.setItem(APP_CONFIG_CACHE_KEY, JSON.stringify(appConfig));
-    } catch (_) {}
-
-    applyAppConfigUI();
-    if (
-      isCurrentUserSuperadmin &&
-      document
-        .getElementById("view-superadmin")
-        ?.classList.contains("active") &&
-      typeof syncSuperadminControlsUI === "function"
-    ) {
-      syncSuperadminControlsUI();
-    }
+    applyRawAppSettingsMap(map, true);
   } catch (err) {
     console.warn("App config fetch failed:", err?.message || err);
   }
@@ -509,7 +518,10 @@ function renderSupportContactUI() {
 }
 
 function openSupportModal(context = "auth") {
-  const overlay = document.getElementById("support-modal-overlay");
+  const overlay =
+    typeof ensureModalMounted === "function"
+      ? ensureModalMounted("support-modal-overlay")
+      : document.getElementById("support-modal-overlay");
   const body = document.getElementById("support-modal-body");
   const sub = document.getElementById("support-modal-subtitle");
   if (!overlay || !body) return;
@@ -752,6 +764,60 @@ function getInstantLocalSession() {
 
 let _bootedSessionUserId = null;
 
+function paintSidebarLearnBadgeFromCache() {
+  const badge = document.getElementById("sidebar-learn-badge");
+  if (!badge) return;
+  if (
+    !currentUserId ||
+    !Array.isArray(cachedPostOffices) ||
+    !cachedPostOffices.length
+  ) {
+    badge.classList.add("hidden");
+    return;
+  }
+
+  let prog = null;
+  try {
+    const raw = localStorage.getItem(
+      `dakmitra_learning_progress_${currentUserId}`
+    );
+    if (raw) prog = JSON.parse(raw);
+  } catch (_) {}
+
+  const cards = prog?.cards;
+  if (!cards || typeof cards !== "object") {
+    badge.classList.add("hidden");
+    return;
+  }
+
+  let totalAddresses = 0;
+  let studiedCount = 0;
+  let masteredCount = 0;
+  for (let i = 0; i < cachedPostOffices.length; i++) {
+    const r = cachedPostOffices[i];
+    if (typeof isUnverifiedRecord === "function" && isUnverifiedRecord(r)) {
+      continue;
+    }
+    totalAddresses++;
+    const c = cards[String(r.id)];
+    if (!c) continue;
+    studiedCount++;
+    if (Number(c.box) >= 4) masteredCount++;
+  }
+
+  if (studiedCount > 0) {
+    const masteryPct =
+      totalAddresses > 0
+        ? Math.round((masteredCount / totalAddresses) * 100)
+        : 0;
+    badge.textContent = `${masteryPct}%`;
+    badge.title = `${masteredCount} of ${totalAddresses} addresses mastered`;
+    badge.classList.remove("hidden");
+  } else {
+    badge.classList.add("hidden");
+  }
+}
+
 function bootAppInstantly() {
   const authView = document.getElementById("auth-view");
   const dashboardView = document.getElementById("dashboard-view");
@@ -818,12 +884,8 @@ function bootAppInstantly() {
           deferBootWork(() => {
             if (typeof updateSidebarLearnBadge === "function") {
               updateSidebarLearnBadge();
-            } else if (typeof ensureFeatureScript === "function") {
-              ensureFeatureScript("js/12-learn-quiz.js").then((ok) => {
-                if (ok && typeof updateSidebarLearnBadge === "function") {
-                  updateSidebarLearnBadge();
-                }
-              });
+            } else {
+              paintSidebarLearnBadgeFromCache();
             }
             if (typeof warmSearchIndexInBackground === "function") {
               warmSearchIndexInBackground();
@@ -914,28 +976,52 @@ async function checkUserSession() {
     }
 
     if (navigator.onLine && supabaseClient) {
-      fetchAndApplyAppConfig();
+      const resolveBootPromise =
+        typeof fetchBootState === "function"
+          ? fetchBootState().then(async (bootState) => {
+              if (bootState) {
+                return {
+                  isSuper: Boolean(bootState.is_superadmin),
+                  isAdmin: Boolean(bootState.is_admin),
+                  prof: bootState.profile || null,
+                  appSettings: bootState.app_settings || null,
+                };
+              }
+              fetchAndApplyAppConfig();
+              const [isSuper, isAdmin, profRes] = await Promise.all([
+                Promise.resolve(checkIfSuperadmin(session.user.id)).catch(
+                  () => isCurrentUserSuperadmin
+                ),
+                Promise.resolve(checkIfAdmin(session.user.id)).catch(
+                  () => isCurrentUserAdmin
+                ),
+                Promise.resolve(
+                  supabaseClient
+                    .from("profiles")
+                    .select(
+                      "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
+                    )
+                    .eq("id", session.user.id)
+                    .single()
+                ).catch(() => ({ data: null })),
+              ]);
+              return {
+                isSuper: Boolean(isSuper),
+                isAdmin: Boolean(isAdmin),
+                prof: profRes?.data || null,
+                appSettings: null,
+              };
+            })
+          : Promise.resolve(null);
 
-      Promise.all([
-        Promise.resolve(checkIfSuperadmin(session.user.id)).catch(
-          () => isCurrentUserSuperadmin
-        ),
-        Promise.resolve(checkIfAdmin(session.user.id)).catch(
-          () => isCurrentUserAdmin
-        ),
-        Promise.resolve(
-          supabaseClient
-            .from("profiles")
-            .select(
-              "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
-            )
-            .eq("id", session.user.id)
-            .single()
-        ).catch(() => ({ data: null })),
-      ]).then(async ([isSuper, isAdmin, profRes]) => {
-        const prof = profRes?.data;
+      resolveBootPromise.then(async (res) => {
+        if (!res) return;
+        const { isSuper, isAdmin, prof, appSettings } = res;
         isCurrentUserSuperadmin = Boolean(isSuper);
         isCurrentUserAdmin = isCurrentUserSuperadmin || Boolean(isAdmin);
+        if (appSettings) {
+          applyRawAppSettingsMap(appSettings, false);
+        }
 
         if (prof) {
           const blocked =

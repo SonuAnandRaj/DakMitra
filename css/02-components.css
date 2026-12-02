@@ -924,8 +924,6 @@ body.keyboard-open .toast {
   width: 100vw;
   height: 100vh;
   background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   z-index: 3000;
   display: flex;
   align-items: center;
@@ -939,6 +937,8 @@ body.keyboard-open .toast {
 .modal-overlay.show {
   opacity: 1;
   visibility: visible;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 #confirm-modal-overlay,

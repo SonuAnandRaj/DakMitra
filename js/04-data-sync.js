@@ -337,7 +337,66 @@ function saveLocalSyncMeta(meta) {
   } catch (_) {}
 }
 
-async function fetchServerSyncMeta() {
+let _prefetchedSyncMeta = null;
+let _prefetchedSyncMetaAt = 0;
+let _bootStateInFlight = null;
+
+function seedPrefetchedServerSyncMeta(rawMap) {
+  if (!rawMap || typeof rawMap !== "object") return;
+  const map = {};
+  Object.keys(rawMap).forEach((k) => {
+    const num = Number(rawMap[k]);
+    if (Number.isFinite(num)) map[k] = num;
+  });
+  if (Object.keys(map).length > 0) {
+    _prefetchedSyncMeta = map;
+    _prefetchedSyncMetaAt = Date.now();
+  }
+}
+
+function fetchBootState() {
+  if (!navigator.onLine || !supabaseClient) return Promise.resolve(null);
+  if (_bootStateInFlight) return _bootStateInFlight;
+
+  _bootStateInFlight = supabaseClient
+    .rpc("get_boot_state")
+    .then(({ data, error }) => {
+      if (error || !data || typeof data !== "object") {
+        if (error) console.warn("get_boot_state RPC failed:", error.message);
+        return null;
+      }
+      if (data.sync_meta) {
+        seedPrefetchedServerSyncMeta(data.sync_meta);
+      }
+      return data;
+    })
+    .catch((err) => {
+      console.warn("get_boot_state RPC error:", err?.message || err);
+      return null;
+    })
+    .finally(() => {
+      _bootStateInFlight = null;
+    });
+
+  return _bootStateInFlight;
+}
+
+async function fetchServerSyncMeta(forceNetwork = false) {
+  if (!forceNetwork && _bootStateInFlight) {
+    try {
+      await _bootStateInFlight;
+    } catch (_) {}
+  }
+  if (
+    !forceNetwork &&
+    _prefetchedSyncMeta &&
+    Date.now() - _prefetchedSyncMetaAt < 10000
+  ) {
+    const cached = _prefetchedSyncMeta;
+    _prefetchedSyncMeta = null;
+    _prefetchedSyncMetaAt = 0;
+    return cached;
+  }
   if (!navigator.onLine || !supabaseClient) return null;
   try {
     const { data, error } = await supabaseClient
@@ -725,7 +784,7 @@ async function fetchFromServerBackground(force = false) {
   const runSync = async () => {
     try {
       const localMeta = getLocalSyncMeta();
-      const serverMeta = await fetchServerSyncMeta();
+      const serverMeta = await fetchServerSyncMeta(force);
 
       const hasNormalizedPoCache =
         cachedPostOffices.length > 0 &&
@@ -1979,24 +2038,42 @@ async function hydrateOnlineState(attempt = 1) {
 
     currentUserId = session.user.id;
 
-    const [isSuper, isAdm, profRes] = await Promise.all([
-      typeof checkIfSuperadmin === "function"
-        ? checkIfSuperadmin(session.user.id)
-        : false,
-      checkIfAdmin(session.user.id),
-      client
-        .from("profiles")
-        .select(
-          "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
-        )
-        .eq("id", session.user.id)
-        .maybeSingle(),
-    ]);
+    let isSuper = isCurrentUserSuperadmin;
+    let isAdm = isCurrentUserAdmin;
+    let profileData = null;
+
+    const bootState = await fetchBootState();
+    if (bootState) {
+      isSuper = Boolean(bootState.is_superadmin);
+      isAdm = Boolean(bootState.is_admin);
+      profileData = bootState.profile || null;
+      if (
+        bootState.app_settings &&
+        typeof applyRawAppSettingsMap === "function"
+      ) {
+        applyRawAppSettingsMap(bootState.app_settings, false);
+      }
+    } else {
+      const [superRes, admRes, profRes] = await Promise.all([
+        typeof checkIfSuperadmin === "function"
+          ? checkIfSuperadmin(session.user.id)
+          : false,
+        checkIfAdmin(session.user.id),
+        client
+          .from("profiles")
+          .select(
+            "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
+          )
+          .eq("id", session.user.id)
+          .maybeSingle(),
+      ]);
+      isSuper = Boolean(superRes);
+      isAdm = Boolean(admRes);
+      profileData = profRes?.data || null;
+    }
 
     isCurrentUserSuperadmin = Boolean(isSuper);
     isCurrentUserAdmin = isCurrentUserSuperadmin || Boolean(isAdm);
-
-    const profileData = profRes?.data;
     if (profileData) {
       const blocked =
         typeof getAccountBlockReason === "function"
@@ -2029,7 +2106,7 @@ async function hydrateOnlineState(attempt = 1) {
     }
 
     applyAdminUI();
-    if (typeof fetchAndApplyAppConfig === "function") {
+    if (!bootState && typeof fetchAndApplyAppConfig === "function") {
       fetchAndApplyAppConfig();
     }
 

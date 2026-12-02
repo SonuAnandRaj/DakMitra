@@ -370,6 +370,7 @@ async function openRefViewerModal({
   refViewerState.excelRenderLimit = 400;
 
   // Reset UI immediately
+  window.ensureModalMounted?.("ref-viewer-modal-overlay");
   const badgeEl = document.getElementById("refv-type-badge");
   const titleEl = document.getElementById("refv-title");
   const subEl = document.getElementById("refv-subtitle");

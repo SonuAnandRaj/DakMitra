@@ -253,6 +253,7 @@ function renderChangelogTimeline() {
 
 function openChangelogModal() {
   if (typeof closeSidebar === "function") closeSidebar();
+  ensureModalMounted("changelog-modal-overlay");
 
   try {
     localStorage.setItem(CHANGELOG_SEEN_KEY, APP_VERSION);
@@ -493,11 +494,48 @@ function ensureViewMounted(viewId) {
       { collapseAccum: 110, minScrollTop: 70 }
     );
     if (typeof applyAppConfigUI === "function") applyAppConfigUI();
+  } else if (viewId === "settings") {
+    settingsHeroController = createCollapsibleHero(
+      "settings-display-area",
+      "settings-hero-collapse-wrap",
+      null,
+      { collapseAccum: 110, minScrollTop: 70 }
+    );
+    section.querySelectorAll("[data-app-version]").forEach((el) => {
+      el.textContent = `v${APP_VERSION}`;
+    });
+    const buildEl = document.getElementById("app-build-code");
+    if (buildEl) buildEl.textContent = `#${APP_BUILD_CODE}`;
+    syncChangelogUnreadDot();
+    if (typeof syncSettingsViewSwitchUI === "function") {
+      syncSettingsViewSwitchUI(
+        localStorage.getItem("dakmitra_default_view") || "list"
+      );
+    }
+    const exportToggle = document.getElementById("export-mode-toggle");
+    if (exportToggle) {
+      exportToggle.checked =
+        (localStorage.getItem("dakmitra_export_mode") || "show") !== "hide";
+    }
+    if (typeof applyAppConfigUI === "function") applyAppConfigUI();
+    if (typeof updateSettingsStatusUI === "function") updateSettingsStatusUI();
   }
 
   return true;
 }
 window.ensureViewMounted = ensureViewMounted;
+
+function ensureModalMounted(overlayId) {
+  const overlay = document.getElementById(overlayId);
+  if (!overlay) return null;
+  const tpl = overlay.querySelector(":scope > template");
+  if (tpl) {
+    overlay.appendChild(tpl.content.cloneNode(true));
+    tpl.remove();
+  }
+  return overlay;
+}
+window.ensureModalMounted = ensureModalMounted;
 
 function switchDashboardView(viewId) {
   ensureViewMounted(viewId);
@@ -1771,12 +1809,7 @@ const membersHeroController = createCollapsibleHero(
 let feedbackHeroController = NOOP_HERO_CTRL;
 let superadminHeroController = NOOP_HERO_CTRL;
 
-const settingsHeroController = createCollapsibleHero(
-  "settings-display-area",
-  "settings-hero-collapse-wrap",
-  null,
-  { collapseAccum: 110, minScrollTop: 70 }
-);
+let settingsHeroController = NOOP_HERO_CTRL;
 
 let uploadHeroController = NOOP_HERO_CTRL;
 let helpHeroController = NOOP_HERO_CTRL;

@@ -25,6 +25,7 @@ function getInlineSaveBtnDefaultHTML() {
 
 function updateRecord(id, currentAddress, currentOffice, currentPin) {
   closeAllDirectoryActionTrays();
+  window.ensureModalMounted?.("edit-record-modal-overlay");
 
   const safePin =
     !currentPin || currentPin === "null" || currentPin === "undefined"
@@ -349,6 +350,7 @@ function closeHistoryModal() {
 
 async function viewHistory(postOfficeId) {
   closeAllDirectoryActionTrays();
+  window.ensureModalMounted?.("history-modal-overlay");
   const contentDiv = document.getElementById("history-modal-content");
   contentDiv.innerHTML = `<ul class="list-container"><li class="list-empty">Fetching records...</li></ul>`;
   document.getElementById("history-modal-overlay").classList.add("show");
@@ -3365,6 +3367,7 @@ async function openPastBatchesModal() {
     return;
   }
 
+  window.ensureModalMounted?.("past-batches-modal-overlay");
   pastBatchesState.filter = "all";
   pastBatchesState.search = "";
   pastBatchesState.selectedIds.clear();
@@ -3754,6 +3757,7 @@ async function openPastBatchSummary(batchId, options = {}) {
   const batch = pastBatchesState.items.find((b) => b.id === cleanId) || null;
   if (!batch) return;
 
+  window.ensureModalMounted?.("batch-summary-modal-overlay");
   const seq = ++batchSummaryState.openSeq;
   batchSummaryState.batchId = cleanId;
   batchSummaryState.batch = batch;
@@ -4349,6 +4353,7 @@ async function openSharedRefLibraryModal(scope) {
     return;
   }
 
+  window.ensureModalMounted?.("batch-ref-modal-overlay");
   batchRefModalState.mode = "picker";
   batchRefModalState.targetScope = scope;
   batchRefModalState.batchIds = [];
@@ -4407,6 +4412,7 @@ async function openBatchRefEditorForIds(batchIds = [], options = {}) {
   );
   if (cleanIds.length === 0) return;
   if (!(await ensureOnline("Connect to internet to edit batch."))) return;
+  window.ensureModalMounted?.("batch-ref-modal-overlay");
 
   let singleBatch = null;
   if (cleanIds.length === 1) {

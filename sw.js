@@ -1,5 +1,5 @@
-const CACHE_NAME = "po-directory-v75";
-const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v2";
+const CACHE_NAME = "po-directory-v77";
+const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
 const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v2";
 
 const IS_LOCAL_DEV =
@@ -8,14 +8,14 @@ const IS_LOCAL_DEV =
   self.location.hostname === "[::1]";
 
 const LOCAL_ASSETS = [
-  "./index.html",
+  "./",
   "./manifest.json",
   "./icon-192.png",
-  "./icon-512.png",
   // Modular Stylesheets
   "./css/01-base-layout.css",
   "./css/02-components.css",
   "./css/03-views.css",
+  "./css/03b-views-deferred.css",
   "./css/04-learn.css",
   "./css/05-superadmin.css",
   // Modular Scripts
@@ -113,14 +113,15 @@ self.addEventListener("fetch", (event) => {
         reqUrl.pathname.includes("/fuse.js") ||
         reqUrl.pathname.includes("/pdfjs-dist@") ||
         reqUrl.pathname.includes("/xlsx/"))) ||
+    reqUrl.hostname === "fonts.googleapis.com" ||
     reqUrl.hostname === "fonts.gstatic.com";
   const targetCacheName = isPersistentVendorCdn
     ? VENDOR_CDN_CACHE_NAME
     : CACHE_NAME;
 
-  const cacheKey = isNavigation ? "./index.html" : event.request;
+  const cacheKey = isNavigation ? "./" : event.request;
   const fetchInput = isNavigation
-    ? "./index.html"
+    ? "./"
     : isSameOrigin
     ? event.request.url
     : event.request;
