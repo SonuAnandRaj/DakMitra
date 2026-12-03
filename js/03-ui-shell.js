@@ -1142,7 +1142,7 @@ function renderDirectoryLink(
     const insideModal = el.closest(".modal-overlay.show");
     const scrollParent =
       el.closest(
-        ".feedback-submit-panel, .staff-detail-list, .results-container-scroll, #view-upload, #view-profile, #view-settings, #view-learn"
+        ".approvals-filters-panel, .feedback-submit-panel, .staff-detail-list, .results-container-scroll, #auth-view, #view-upload, #view-profile, #view-settings, #view-learn"
       ) ||
       insideModal ||
       null;
@@ -1212,11 +1212,8 @@ function renderDirectoryLink(
 
     document.body.classList.toggle("keyboard-open", isKeyboardOpen);
 
-    // Prevent Chrome from shifting the outer page up above the keyboard on dashboard views
-    const isDashboardVisible = !document
-      .getElementById("dashboard-view")
-      ?.classList.contains("hidden");
-    if (isDashboardVisible && window.scrollY > 0) {
+    // Prevent Chrome from shifting the locked outer viewport above the keyboard
+    if (window.scrollY > 0) {
       window.scrollTo(0, 0);
     }
 
@@ -1530,6 +1527,7 @@ function createCollapsibleHero(
   const topZoneHeight = options.topZoneHeight ?? 64;
 
   let isCollapsed = false;
+  let isManualCollapse = false;
   let isTransitioning = false;
   let transitionTimer = null;
   let scrollAccum = 0;
@@ -1537,6 +1535,32 @@ function createCollapsibleHero(
   let activeScrollEl = scrollEls[0] || null;
   const lastScrollMap = new WeakMap();
   scrollEls.forEach((el) => lastScrollMap.set(el, 0));
+
+  // Auto-inject slim tap/pull-down handle directly after each collapsible hero
+  let handleBtn = null;
+  if (wrapEl) {
+    if (wrapEl.nextElementSibling?.classList.contains("hero-expand-handle")) {
+      handleBtn = wrapEl.nextElementSibling;
+    } else {
+      handleBtn = document.createElement("button");
+      handleBtn.type = "button";
+      handleBtn.className = "hero-expand-handle";
+      handleBtn.title = "Tap or swipe down to show header";
+      handleBtn.setAttribute("aria-label", "Show header and search");
+      handleBtn.setAttribute("aria-hidden", "true");
+      handleBtn.tabIndex = -1;
+      handleBtn.innerHTML =
+        '<span class="hero-expand-handle-bar" aria-hidden="true"></span>';
+      wrapEl.insertAdjacentElement("afterend", handleBtn);
+    }
+  }
+
+  function syncHandleState(visible) {
+    if (!handleBtn) return;
+    handleBtn.classList.toggle("is-visible", Boolean(visible));
+    handleBtn.setAttribute("aria-hidden", visible ? "false" : "true");
+    handleBtn.tabIndex = visible ? 0 : -1;
+  }
 
   function resetTracking() {
     scrollAccum = 0;
@@ -1551,7 +1575,7 @@ function createCollapsibleHero(
 
   function finishTransition() {
     clearTimeout(transitionTimer);
-    if (wrapEl) wrapEl.classList.remove("is-animating");
+    if (wrapEl) wrapEl.classList.remove("is-animating", "is-flick");
     isTransitioning = false;
     resetTracking();
 
@@ -1559,16 +1583,20 @@ function createCollapsibleHero(
       lastScrollMap.set(activeScrollEl, Math.max(0, activeScrollEl.scrollTop));
       const remainingScroll =
         activeScrollEl.scrollHeight - activeScrollEl.clientHeight;
-      if (isCollapsed && remainingScroll <= 20) {
+      if (isCollapsed && !isManualCollapse && remainingScroll <= 20) {
         setCollapsed(false);
       }
     }
   }
 
-  function setCollapsed(shouldCollapse, instant = false) {
+  function setCollapsed(shouldCollapse, instant = false, opts = {}) {
     if (!wrapEl) return;
 
+    const isManual = Boolean(opts?.manual);
+    const useFastAnim = Boolean(opts?.fast || isManual);
+
     if (isCollapsed === shouldCollapse) {
+      if (shouldCollapse && isManual) isManualCollapse = true;
       if (instant) {
         resetTracking();
         syncAllScrollTops();
@@ -1577,11 +1605,13 @@ function createCollapsibleHero(
     }
 
     isCollapsed = shouldCollapse;
+    isManualCollapse = shouldCollapse ? isManual : false;
     clearTimeout(transitionTimer);
     resetTracking();
+    syncHandleState(shouldCollapse);
 
     if (instant) {
-      wrapEl.classList.remove("is-animating");
+      wrapEl.classList.remove("is-animating", "is-flick");
       wrapEl.classList.toggle("collapsed", shouldCollapse);
       isTransitioning = false;
       syncAllScrollTops();
@@ -1590,6 +1620,7 @@ function createCollapsibleHero(
 
     isTransitioning = true;
     wrapEl.classList.add("is-animating");
+    wrapEl.classList.toggle("is-flick", useFastAnim);
 
     if (shouldCollapse) {
       if (typeof onCollapse === "function") onCollapse();
@@ -1598,7 +1629,7 @@ function createCollapsibleHero(
       wrapEl.classList.remove("collapsed");
     }
 
-    transitionTimer = setTimeout(finishTransition, 400);
+    transitionTimer = setTimeout(finishTransition, useFastAnim ? 290 : 400);
   }
 
   if (wrapEl) {
@@ -1606,6 +1637,186 @@ function createCollapsibleHero(
       if (e.target === wrapEl && e.propertyName === "grid-template-rows") {
         finishTransition();
       }
+    });
+
+    // Flick / swipe up directly on the hero to hide it immediately
+    let flickStartX = 0;
+    let flickStartY = 0;
+    let flickStartTs = 0;
+    let flickTracking = false;
+    let flickTriggered = false;
+
+    const shouldIgnoreFlickTarget = (target) => {
+      if (!(target instanceof Element)) return true;
+      if (
+        target.closest(
+          ".autocomplete-dropdown.show, textarea, select, input[type='range']"
+        )
+      ) {
+        return true;
+      }
+      let el = target;
+      while (el && el !== wrapEl) {
+        const st = getComputedStyle(el);
+        if (
+          (st.overflowY === "auto" || st.overflowY === "scroll") &&
+          el.scrollHeight > el.clientHeight + 2 &&
+          el.scrollTop + el.clientHeight < el.scrollHeight - 2
+        ) {
+          return true;
+        }
+        el = el.parentElement;
+      }
+      return false;
+    };
+
+    const triggerHeroFlickCollapse = () => {
+      if (flickTriggered || isCollapsed || isTransitioning) return;
+      flickTriggered = true;
+      flickTracking = false;
+
+      if (
+        document.activeElement &&
+        wrapEl.contains(document.activeElement) &&
+        typeof document.activeElement.blur === "function"
+      ) {
+        document.activeElement.blur();
+      }
+
+      const suppressClick = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      };
+      wrapEl.addEventListener("click", suppressClick, {
+        once: true,
+        capture: true,
+      });
+      setTimeout(() => {
+        wrapEl.removeEventListener("click", suppressClick, { capture: true });
+      }, 320);
+
+      setCollapsed(true, false, { manual: true });
+      if (navigator.vibrate) navigator.vibrate(14);
+    };
+
+    wrapEl.addEventListener(
+      "touchstart",
+      (e) => {
+        flickTracking = false;
+        flickTriggered = false;
+        if (isCollapsed || isTransitioning || e.touches.length !== 1) return;
+        if (shouldIgnoreFlickTarget(e.target)) return;
+        flickStartX = e.touches[0].clientX;
+        flickStartY = e.touches[0].clientY;
+        flickStartTs = performance.now();
+        flickTracking = true;
+      },
+      { passive: true }
+    );
+
+    wrapEl.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!flickTracking || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - flickStartX;
+        const dy = e.touches[0].clientY - flickStartY;
+
+        if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy)) {
+          flickTracking = false;
+          return;
+        }
+
+        const elapsed = Math.max(1, performance.now() - flickStartTs);
+        const upDist = -dy;
+        const upVelocity = upDist / elapsed;
+
+        if (
+          upDist > Math.abs(dx) * 1.35 &&
+          (upDist >= 36 || (upDist >= 20 && upVelocity >= 0.42))
+        ) {
+          triggerHeroFlickCollapse();
+        }
+      },
+      { passive: true }
+    );
+
+    wrapEl.addEventListener(
+      "touchend",
+      (e) => {
+        if (flickTracking && !flickTriggered && e.changedTouches.length > 0) {
+          const dx = e.changedTouches[0].clientX - flickStartX;
+          const dy = e.changedTouches[0].clientY - flickStartY;
+          const elapsed = Math.max(1, performance.now() - flickStartTs);
+          const upDist = -dy;
+          const upVelocity = upDist / elapsed;
+
+          if (
+            upDist >= 18 &&
+            upDist > Math.abs(dx) * 1.35 &&
+            upVelocity >= 0.38
+          ) {
+            triggerHeroFlickCollapse();
+          }
+        }
+        flickTracking = false;
+      },
+      { passive: true }
+    );
+
+    wrapEl.addEventListener(
+      "touchcancel",
+      () => {
+        flickTracking = false;
+        flickTriggered = false;
+      },
+      { passive: true }
+    );
+  }
+
+  if (handleBtn) {
+    let hStartX = 0;
+    let hStartY = 0;
+    let hTracking = false;
+
+    handleBtn.addEventListener("click", () => {
+      if (!isCollapsed) return;
+      setCollapsed(false, false, { fast: true });
+      if (navigator.vibrate) navigator.vibrate(14);
+    });
+
+    handleBtn.addEventListener(
+      "touchstart",
+      (e) => {
+        hTracking = false;
+        if (!isCollapsed || e.touches.length !== 1) return;
+        hStartX = e.touches[0].clientX;
+        hStartY = e.touches[0].clientY;
+        hTracking = true;
+      },
+      { passive: true }
+    );
+
+    handleBtn.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!hTracking || !isCollapsed || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - hStartX;
+        const dy = e.touches[0].clientY - hStartY;
+        if (dy >= 18 && dy > Math.abs(dx) * 1.2) {
+          hTracking = false;
+          setCollapsed(false, false, { fast: true });
+          if (navigator.vibrate) navigator.vibrate(14);
+        }
+      },
+      { passive: true }
+    );
+
+    const endHandleTouch = () => {
+      hTracking = false;
+    };
+    handleBtn.addEventListener("touchend", endHandleTouch, { passive: true });
+    handleBtn.addEventListener("touchcancel", endHandleTouch, {
+      passive: true,
     });
   }
 
@@ -1692,7 +1903,9 @@ function createCollapsibleHero(
           }
 
           if (currentScroll <= 10) {
-            if (isCollapsed) setCollapsed(false);
+            if (isCollapsed && (!isManualCollapse || prevScroll > 10)) {
+              setCollapsed(false);
+            }
             lastScrollMap.set(scrollEl, currentScroll);
             resetTracking();
             return;
@@ -2286,210 +2499,6 @@ function filterHelpGuide(resetScroll = false) {
       isLast ? (isSubmittableForm ? "go" : "done") : "next"
     );
   });
-})();
-
-// --- CHAIN UPWARD SCROLL FROM TOP OF INNER SCROLLERS TO OUTER SCROLL (SLOW & SMOOTH) ---
-(function initInnerToOuterTopScrollChain() {
-  // Adjust these 3 values to fine-tune speed (lower = slower)
-  const WHEEL_SPEED = 0.3; // 30% of normal mouse wheel speed
-  const TOUCH_SPEED = 0.4; // 40% of finger drag speed on phone
-  const SMOOTH_FACTOR = 0.1; // Easing speed per frame (0.06 = very slow glide, 0.2 = snappier)
-
-  const anim = {
-    el: null,
-    currentTop: 0,
-    targetTop: 0,
-    rafId: null,
-  };
-
-  function stopAnim() {
-    if (anim.rafId) {
-      cancelAnimationFrame(anim.rafId);
-      anim.rafId = null;
-    }
-    anim.el = null;
-  }
-
-  function stepAnim() {
-    if (!anim.el) {
-      stopAnim();
-      return;
-    }
-
-    const diff = anim.targetTop - anim.currentTop;
-    if (Math.abs(diff) < 0.5) {
-      anim.currentTop = anim.targetTop;
-      anim.el.scrollTop = Math.round(anim.targetTop);
-      stopAnim();
-      return;
-    }
-
-    anim.currentTop += diff * SMOOTH_FACTOR;
-    anim.el.scrollTop = anim.currentTop;
-    anim.rafId = requestAnimationFrame(stepAnim);
-  }
-
-  function nudgeOuterScrollUp(outerEl, negativeDelta) {
-    if (!outerEl || negativeDelta >= 0) return;
-
-    if (anim.el !== outerEl || !anim.rafId) {
-      stopAnim();
-      anim.el = outerEl;
-      anim.currentTop = outerEl.scrollTop;
-      anim.targetTop = outerEl.scrollTop;
-    }
-
-    anim.targetTop = Math.max(0, anim.targetTop + negativeDelta);
-
-    if (!anim.rafId) {
-      anim.rafId = requestAnimationFrame(stepAnim);
-    }
-  }
-
-  const isVerticallyScrollable = (el) => {
-    if (!el || el === document.body || el === document.documentElement) {
-      return false;
-    }
-    const style = getComputedStyle(el);
-    return (
-      (style.overflowY === "auto" || style.overflowY === "scroll") &&
-      el.scrollHeight > el.clientHeight + 1
-    );
-  };
-
-  function findInnerScrollable(target) {
-    let el = target instanceof Element ? target : target?.parentElement;
-    while (el && el !== document.body && el !== document.documentElement) {
-      if (isVerticallyScrollable(el)) return el;
-      el = el.parentElement;
-    }
-    return null;
-  }
-
-  function findOuterScrollableUp(innerEl) {
-    let el = innerEl ? innerEl.parentElement : null;
-    while (el && el !== document.body && el !== document.documentElement) {
-      if (el.scrollTop > 0 && isVerticallyScrollable(el)) {
-        return el;
-      }
-      el = el.parentElement;
-    }
-    const docScroller = document.scrollingElement || document.documentElement;
-    if (docScroller && docScroller.scrollTop > 0) {
-      return docScroller;
-    }
-    return null;
-  }
-
-  function isBlockedContext(target) {
-    if (document.documentElement.classList.contains("dm-scroll-locked")) {
-      return true;
-    }
-    if (
-      target instanceof Element &&
-      target.closest(
-        ".modal-overlay.show, .sidebar.open, #crop-stage, #lightbox-stage"
-      )
-    ) {
-      return true;
-    }
-    return false;
-  }
-
-  // 1. Desktop wheel / trackpad (passive so native scrolling never blocks)
-  document.addEventListener(
-    "wheel",
-    (e) => {
-      if (e.deltaY > 0) {
-        stopAnim();
-        return;
-      }
-      if (e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      if (isBlockedContext(e.target)) return;
-
-      const innerEl = findInnerScrollable(e.target);
-      if (!innerEl || innerEl.scrollTop > 1) return;
-
-      const outerEl = findOuterScrollableUp(innerEl);
-      if (!outerEl) return;
-
-      const deltaY =
-        e.deltaMode === 1
-          ? e.deltaY * 32
-          : e.deltaMode === 2
-          ? e.deltaY * window.innerHeight
-          : e.deltaY;
-
-      const dampedStep = Math.max(-40, deltaY * WHEEL_SPEED);
-      nudgeOuterScrollUp(outerEl, dampedStep);
-    },
-    { passive: true }
-  );
-
-  // 2. Mobile touch (passive so Android compositor stays at 60fps)
-  let touchStartX = 0;
-  let touchStartY = 0;
-  let lastTouchY = 0;
-  let activeInner = null;
-  let gestureAxis = null;
-
-  document.addEventListener(
-    "touchstart",
-    (e) => {
-      stopAnim();
-      if (e.touches.length !== 1 || isBlockedContext(e.target)) {
-        activeInner = null;
-        gestureAxis = null;
-        return;
-      }
-      touchStartX = e.touches[0].clientX;
-      touchStartY = e.touches[0].clientY;
-      lastTouchY = touchStartY;
-      activeInner = findInnerScrollable(e.target);
-      gestureAxis = null;
-    },
-    { passive: true }
-  );
-
-  document.addEventListener(
-    "touchmove",
-    (e) => {
-      if (!activeInner || e.touches.length !== 1) return;
-      if (activeInner.scrollTop > 1) return;
-      if (isBlockedContext(e.target)) return;
-
-      const currX = e.touches[0].clientX;
-      const currY = e.touches[0].clientY;
-      const dy = currY - lastTouchY;
-      lastTouchY = currY;
-
-      if (gestureAxis === null) {
-        const totalDx = Math.abs(currX - touchStartX);
-        const totalDy = Math.abs(currY - touchStartY);
-        if (totalDx < 5 && totalDy < 5) return;
-        gestureAxis = totalDx > totalDy ? "x" : "y";
-      }
-      if (gestureAxis !== "y") return;
-      if (dy < 0) {
-        stopAnim();
-        return;
-      }
-      if (dy === 0) return;
-
-      const outerEl = findOuterScrollableUp(activeInner);
-      if (!outerEl) return;
-
-      nudgeOuterScrollUp(outerEl, -dy * TOUCH_SPEED);
-    },
-    { passive: true }
-  );
-
-  const resetTouch = () => {
-    activeInner = null;
-    gestureAxis = null;
-  };
-  document.addEventListener("touchend", resetTouch, { passive: true });
-  document.addEventListener("touchcancel", resetTouch, { passive: true });
 })();
 
 // --- GLOBAL AUTO-CLEAR (✕) BUTTONS FOR ALL ELIGIBLE INPUTS ---

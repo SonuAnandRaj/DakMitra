@@ -3,14 +3,11 @@
    Reuses DakMitra tokens & surface components for Light + OLED Dark
    ========================================================= */
 
-/* --- FIXED-VIEWPORT SCROLL CONTAINER (Matches #view-upload / #view-profile) --- */
+/* --- FLEX-FILL SCROLL CONTAINER (Matches #view-profile) --- */
 #view-learn.active {
   display: block;
-  height: calc(
-    100dvh - 105px - env(safe-area-inset-top, 0px) -
-      env(safe-area-inset-bottom, 0px)
-  );
-  min-height: 360px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
@@ -19,8 +16,6 @@
 }
 
 body.keyboard-open #view-learn.active {
-  height: calc(var(--vvh, 100dvh) - 88px - env(safe-area-inset-top, 0px));
-  min-height: 0;
   padding-bottom: 18px;
 }
 

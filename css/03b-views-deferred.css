@@ -1998,30 +1998,7 @@ body.keyboard-open .quick-delete-selected-chips.is-expanded {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 
-/* Lock dashboard outer scroll & remove bottom-nav padding while keyboard is open */
-body.keyboard-open:has(#dashboard-view:not(.hidden)) {
-  height: var(--vvh, 100dvh);
-  min-height: 0;
-  overflow: hidden;
-}
-
-body.keyboard-open #dashboard-view main.container {
-  padding-bottom: 0;
-}
-
-body.keyboard-open #view-search.active,
-body.keyboard-open #view-approvals.active,
-body.keyboard-open #view-directory.active,
-body.keyboard-open #view-members.active,
-body.keyboard-open #view-feedback.active,
-body.keyboard-open #view-upload.active,
-body.keyboard-open #view-profile.active,
-body.keyboard-open #view-settings.active,
-body.keyboard-open #view-help.active {
-  height: calc(var(--vvh, 100dvh) - 88px - env(safe-area-inset-top, 0px));
-  min-height: 0;
-}
-
+/* Remove bottom-nav clearance inside active inner scrollers while keyboard is open */
 body.keyboard-open .results-container-scroll,
 body.keyboard-open #view-profile.active {
   padding-bottom: 16px;
@@ -2781,6 +2758,15 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
   text-align: left;
   padding: 14px;
   gap: 12px;
+  max-height: min(48dvh, max(140px, calc(var(--vvh, 100dvh) - 250px)));
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.approvals-filters-panel:has(.autocomplete-dropdown.show) {
+  padding-bottom: 160px;
 }
 
 .appr-filter-section {

@@ -6,18 +6,15 @@
 #view-superadmin.active {
   display: flex;
   flex-direction: column;
-  height: calc(
-    100dvh - 130px - env(safe-area-inset-top, 0px) -
-      env(safe-area-inset-bottom, 0px)
-  );
-  min-height: 360px;
+  flex: 1;
+  min-height: 0;
 }
 
 #view-superadmin #superadmin-display-area {
   flex: 1;
-  min-height: 180px;
+  min-height: 0;
   max-height: none !important;
-  margin-bottom: 5px;
+  margin-bottom: 0;
   transition: none;
   overflow-y: auto;
   overflow-x: hidden;
@@ -29,16 +26,12 @@
   padding: 2px 2px calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
-body.keyboard-open #view-superadmin.active {
-  height: calc(var(--vvh, 100dvh) - 88px - env(safe-area-inset-top, 0px));
-  min-height: 0;
-}
-
 body.keyboard-open #view-superadmin #superadmin-display-area {
   padding-bottom: 16px;
 }
 
 .sa-announcement-banner {
+  flex-shrink: 0;
   padding: 10px 14px;
   border-radius: 14px;
   margin-bottom: 12px;

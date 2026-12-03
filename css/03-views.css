@@ -8,26 +8,21 @@
 #view-approvals.active,
 #view-directory.active,
 #view-members.active,
+#view-favorites.active,
 #view-feedback.active,
 #view-settings.active,
 #view-upload.active,
 #view-help.active {
   display: flex;
   flex-direction: column;
-  height: calc(
-    100dvh - 130px - env(safe-area-inset-top, 0px) -
-      env(safe-area-inset-bottom, 0px)
-  );
-  min-height: 360px;
+  flex: 1;
+  min-height: 0;
 }
 
 #view-profile.active {
   display: block;
-  height: calc(
-    100dvh - 105px - env(safe-area-inset-top, 0px) -
-      env(safe-area-inset-bottom, 0px)
-  );
-  min-height: 360px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
@@ -40,14 +35,18 @@
 #view-approvals #approvals-display-area,
 #view-directory #directory-display-area,
 #view-members #members-display-area,
+#view-favorites #favorites-display-area,
 #view-feedback #feedback-display-area,
 #view-settings #settings-display-area,
 #view-upload #upload-display-area,
 #view-help #help-display-area {
   flex: 1;
-  min-height: 180px;
+  min-height: 0;
   max-height: none !important;
-  margin-bottom: 5px;
+  margin-bottom: 0;
+  border-bottom: none;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
   transition: none;
   overscroll-behavior-y: contain;
 }
@@ -62,7 +61,7 @@
   border-radius: 16px;
   background: var(--card-bg);
   box-shadow: var(--shadow-sm);
-  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 .results-container-scroll.expanded {
@@ -1094,12 +1093,9 @@ table.data-table tr.list-item.selected-chip td {
 }
 
 /* --- FAVORITES VIEW --- */
-#view-favorites.active {
-  display: block;
-}
-
 #view-favorites .search-hero {
   text-align: center;
+  flex-shrink: 0;
 }
 
 #view-favorites .search-hero h2 {
@@ -1203,7 +1199,15 @@ table.data-table tr.list-item.selected-chip td {
 
 #auth-view {
   position: relative;
-  justify-content: center;
+  height: 100%;
+  min-height: 0;
+  justify-content: flex-start;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 20px
+    calc(32px + env(safe-area-inset-bottom, 0px));
 }
 
 .auth-bg-glow {
@@ -1257,7 +1261,8 @@ table.data-table tr.list-item.selected-chip td {
   position: relative;
   z-index: 1;
   text-align: center;
-  margin-top: 16px;
+  margin-top: auto;
+  flex-shrink: 0;
   animation: editFieldSlideIn 0.45s var(--dm-ease-smooth) both;
 }
 
@@ -1322,6 +1327,8 @@ table.data-table tr.list-item.selected-chip td {
 #auth-view .auth-card {
   z-index: 1;
   margin-top: 24px;
+  margin-bottom: auto;
+  flex-shrink: 0;
   box-shadow: var(--dm-shadow-modal);
   animation: authCardIn 0.5s var(--dm-ease-spring) 0.08s both;
 }
