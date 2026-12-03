@@ -686,7 +686,7 @@ function renderSuperadminUsersList() {
     if (!q) return true;
     const hay = `${u.name || ""} ${u.email || ""} ${u.employee_id || ""} ${
       u.designation || ""
-    }`.toLowerCase();
+    } ${u.office_name || ""} ${u.branch_office_name || ""}`.toLowerCase();
     return hay.includes(q);
   });
 
@@ -772,10 +772,22 @@ function renderSuperadminUsersList() {
 
       const statusLabel = SA_STATUS_LABELS[status] || status;
 
+      const officeDisp =
+        typeof formatProfileOfficeDisplay === "function"
+          ? formatProfileOfficeDisplay(u)
+          : {
+              primary: u.branch_office_name || u.office_name || "",
+              secondary: "",
+            };
+
       const roleBadge = u.is_superadmin
         ? SA_SUPERADMIN_BADGE_HTML
         : u.is_admin
         ? getAdminBadgeHTML()
+        : u.is_eligible_office_admin &&
+          u.office_admin_verified &&
+          typeof getOfficeAdminBadgeHTML === "function"
+        ? getOfficeAdminBadgeHTML()
         : "";
 
       // Collapsed activity line (prefer last_seen_at, fallback to last_sign_in_at)
@@ -798,6 +810,13 @@ function renderSuperadminUsersList() {
           )}</span></span>`
         );
       }
+      if (officeDisp.primary) {
+        infoItems.push(
+          `<span class="sa-user-info-item"><span>🏢 ${escapeHTML(
+            officeDisp.primary
+          )}</span></span>`
+        );
+      }
 
       const isNoLock = u.device_id === "NO_LOCK";
       const isDeviceLocked = Boolean(u.device_id && !isNoLock);
@@ -810,6 +829,16 @@ function renderSuperadminUsersList() {
           ? `<span class="sa-meta-tag is-logged-in"><span>Logged In</span></span>`
           : `<span class="sa-meta-tag is-logged-out"><span>Logged Out</span></span>`,
       ];
+      if (
+        !u.is_superadmin &&
+        !u.is_admin &&
+        u.is_eligible_office_admin &&
+        !u.office_admin_verified
+      ) {
+        statePills.push(
+          `<span class="sa-meta-tag is-unverified"><span>⏳ Office Admin Paused</span></span>`
+        );
+      }
       if (!u.email_confirmed_at) {
         statePills.push(
           `<span class="sa-meta-tag is-unverified">${SA_ICON_MAIL}<span>Unverified</span></span>`
@@ -859,6 +888,13 @@ function renderSuperadminUsersList() {
         if (isBlocked) {
           manageBtns.push(
             `<button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="saApproveAndVerify('${uid}', false)">✅ Re-Approve</button>`
+          );
+        }
+        if (!u.is_admin && u.is_eligible_office_admin) {
+          manageBtns.push(
+            u.office_admin_verified
+              ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saSetOfficeAdminVerified('${uid}', false, '${uname}')">⏸️ Pause Office Admin</button>`
+              : `<button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="saSetOfficeAdminVerified('${uid}', true, '${uname}')">🛡️ Verify Office Admin</button>`
           );
         }
         manageBtns.push(
@@ -921,6 +957,16 @@ function renderSuperadminUsersList() {
                 <span class="sa-drawer-detail-label">Designation</span>
                 <span class="sa-drawer-detail-val">${escapeHTML(
                   u.designation || "Employee"
+                )}</span>
+              </div>
+              <div class="sa-drawer-detail-row">
+                <span class="sa-drawer-detail-label">Office</span>
+                <span class="sa-drawer-detail-val">${escapeHTML(
+                  officeDisp.primary
+                    ? officeDisp.secondary
+                      ? `${officeDisp.primary} (${officeDisp.secondary})`
+                      : officeDisp.primary
+                    : "Not Assigned"
                 )}</span>
               </div>
               <div class="sa-drawer-detail-row">
@@ -1056,6 +1102,55 @@ async function saApproveAndVerify(userId, makeAdmin = false) {
   } catch (err) {
     showToast("❌ " + err.message, "error");
   }
+}
+
+async function saSetOfficeAdminVerified(userId, verified, name) {
+  const title = verified ? "Verify Office Admin?" : "Pause Office Admin?";
+  const msg = verified
+    ? `Activate Office Admin privileges for ${name} for their assigned delivery office?`
+    : `Pause Office Admin privileges for ${name}? They will remain listed in their office's staff details.`;
+
+  showCustomConfirm(
+    title,
+    msg,
+    verified ? "Verify Office Admin" : "Pause Office Admin",
+    async () => {
+      if (
+        !(await ensureOnline(
+          "Connect to internet to update Office Admin status."
+        ))
+      ) {
+        return;
+      }
+      try {
+        await ensureSupabaseReady();
+        const { error } = await supabaseClient.rpc(
+          "superadmin_set_office_admin_verified",
+          {
+            p_target_user_id: userId,
+            p_verified: Boolean(verified),
+          }
+        );
+        if (error) throw error;
+
+        localStorage.removeItem("dakmitra_members_cache");
+        if (typeof membersDirectoryLoaded !== "undefined") {
+          membersDirectoryLoaded = false;
+        }
+        showToast(
+          verified
+            ? `🛡️ Office Admin verified for ${name}!`
+            : `⏸️ Office Admin paused for ${name}.`,
+          "success"
+        );
+        await loadSuperadminUsers(true);
+        refreshSuperadminAlertsBadge();
+      } catch (err) {
+        showToast("❌ " + err.message, "error");
+      }
+    },
+    { tone: verified ? "verify" : "priority" }
+  );
 }
 
 async function saToggleAdmin(userId, makeAdmin, name) {
@@ -1881,6 +1976,7 @@ const SA_ALERT_EVENT_META = {
   SESSION_LOCKED: { label: "⚠️ Session Locked Out", critical: true },
   ACCOUNT_BLOCKED: { label: "🚫 Blocked Account", critical: true },
   PROFILE_ERROR: { label: "⚠️ Profile Error", critical: true },
+  OFFICE_ADMIN_REVIEW: { label: "🛡️ Office Admin Review", critical: false },
   LOGIN_FAILED: { label: "❌ Login Failed", critical: false },
   PASSKEY_FAILED: { label: "🔑 Passkey Failed", critical: false },
   SIGNUP_FAILED: { label: "📝 Sign-Up Error", critical: false },
@@ -2082,6 +2178,9 @@ function renderSuperadminAlertsList() {
 
       let actionsHtml = "";
       if (a.user_id && !a.is_target_superadmin) {
+        if (a.event_type === "OFFICE_ADMIN_REVIEW" && !a.is_resolved) {
+          actionsHtml += `<button class="dm-btn dm-btn-primary dm-btn-sm" onclick="saAlertVerifyOfficeAdmin('${aid}', '${uid}', '${uname}')">🛡️ Verify Office Admin</button>`;
+        }
         if (a.has_device_lock) {
           actionsHtml += `<button class="dm-btn dm-btn-primary dm-btn-sm" onclick="saAlertResetDevice('${aid}', '${uid}', '${uname}')">📱 Reset Device</button>`;
         }
@@ -2233,4 +2332,41 @@ async function saAlertApproveUser(alertId, userId) {
   } catch (err) {
     showToast("❌ " + err.message, "error");
   }
+}
+
+function saAlertVerifyOfficeAdmin(alertId, userId, name) {
+  showCustomConfirm(
+    "Verify Office Admin?",
+    `Activate Office Admin privileges for ${name} for their assigned delivery office and resolve this alert?`,
+    "Verify & Resolve",
+    async () => {
+      if (
+        !(await ensureOnline("Connect to internet to verify Office Admin."))
+      ) {
+        return;
+      }
+      try {
+        await ensureSupabaseReady();
+        const { error } = await supabaseClient.rpc(
+          "superadmin_set_office_admin_verified",
+          {
+            p_target_user_id: userId,
+            p_verified: true,
+          }
+        );
+        if (error) throw error;
+
+        localStorage.removeItem("dakmitra_members_cache");
+        if (typeof membersDirectoryLoaded !== "undefined") {
+          membersDirectoryLoaded = false;
+        }
+        showToast(`🛡️ Office Admin verified for ${name}!`, "success");
+        await loadSuperadminAlerts(true);
+        refreshSuperadminPendingBadge();
+      } catch (err) {
+        showToast("❌ " + err.message, "error");
+      }
+    },
+    { tone: "verify" }
+  );
 }

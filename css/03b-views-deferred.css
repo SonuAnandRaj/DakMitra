@@ -1277,7 +1277,21 @@ body.keyboard-open .quick-delete-selected-chips.is-expanded {
   box-shadow: var(--shadow-md);
   text-align: left;
   position: relative;
-  overflow: hidden;
+  overflow: visible;
+}
+
+.dm-office-picker-field {
+  position: relative;
+  z-index: 1;
+}
+
+.dm-office-picker-field:focus-within,
+.dm-office-picker-field:has(.autocomplete-dropdown.show) {
+  z-index: 50;
+}
+
+#view-profile.active:has(.autocomplete-dropdown.show) {
+  padding-bottom: 240px;
 }
 
 .profile-edit-header {

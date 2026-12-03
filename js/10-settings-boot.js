@@ -844,13 +844,19 @@ function bootAppInstantly() {
     isCurrentUserSuperadmin = Boolean(profileData?.is_superadmin);
     isCurrentUserAdmin =
       isCurrentUserSuperadmin || Boolean(profileData?.is_admin);
+    currentUserOfficeId = profileData?.office_id
+      ? Number(profileData.office_id)
+      : null;
+    currentUserOfficeAdminId = profileData?.office_admin_office_id
+      ? Number(profileData.office_admin_office_id)
+      : null;
     applyAdminUI();
-
-    renderUserProfileUI(profileData, userEmail);
 
     if (typeof loadOfficeStaffFromCache === "function") {
       loadOfficeStaffFromCache();
     }
+
+    renderUserProfileUI(profileData, userEmail);
 
     const cachedDataString = localStorage.getItem("dakmitra_offline_db");
     if (cachedDataString) {
@@ -967,6 +973,12 @@ async function checkUserSession() {
       isCurrentUserSuperadmin = Boolean(cachedProf.is_superadmin);
       isCurrentUserAdmin =
         isCurrentUserSuperadmin || Boolean(cachedProf.is_admin);
+      currentUserOfficeId = cachedProf.office_id
+        ? Number(cachedProf.office_id)
+        : null;
+      currentUserOfficeAdminId = cachedProf.office_admin_office_id
+        ? Number(cachedProf.office_admin_office_id)
+        : null;
       if (!alreadyBootedSameUser) {
         applyAdminUI();
         renderUserProfileUI(cachedProf, userEmail);
@@ -983,6 +995,9 @@ async function checkUserSession() {
                 return {
                   isSuper: Boolean(bootState.is_superadmin),
                   isAdmin: Boolean(bootState.is_admin),
+                  officeAdminId: bootState.office_admin_office_id
+                    ? Number(bootState.office_admin_office_id)
+                    : null,
                   prof: bootState.profile || null,
                   appSettings: bootState.app_settings || null,
                 };
@@ -999,16 +1014,27 @@ async function checkUserSession() {
                   supabaseClient
                     .from("profiles")
                     .select(
-                      "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
+                      "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
                     )
                     .eq("id", session.user.id)
                     .single()
                 ).catch(() => ({ data: null })),
               ]);
+              const pData = profRes?.data || null;
+              const eligible =
+                pData &&
+                !pData.branch_office_id &&
+                Boolean(pData.office_id) &&
+                Boolean(pData.office_admin_verified) &&
+                ((pData.designation === "Post Master (PM)" &&
+                  pData.office_type === "HO") ||
+                  (pData.designation === "Sub Post Master (SPM)" &&
+                    pData.office_type === "SO"));
               return {
                 isSuper: Boolean(isSuper),
                 isAdmin: Boolean(isAdmin),
-                prof: profRes?.data || null,
+                officeAdminId: eligible ? Number(pData.office_id) : null,
+                prof: pData,
                 appSettings: null,
               };
             })
@@ -1016,9 +1042,11 @@ async function checkUserSession() {
 
       resolveBootPromise.then(async (res) => {
         if (!res) return;
-        const { isSuper, isAdmin, prof, appSettings } = res;
+        const { isSuper, isAdmin, officeAdminId, prof, appSettings } = res;
         isCurrentUserSuperadmin = Boolean(isSuper);
         isCurrentUserAdmin = isCurrentUserSuperadmin || Boolean(isAdmin);
+        currentUserOfficeId = prof?.office_id ? Number(prof.office_id) : null;
+        currentUserOfficeAdminId = officeAdminId || null;
         if (appSettings) {
           applyRawAppSettingsMap(appSettings, false);
         }
@@ -1068,6 +1096,7 @@ async function checkUserSession() {
           email: userEmail,
           is_admin: isCurrentUserAdmin,
           is_superadmin: isCurrentUserSuperadmin,
+          office_admin_office_id: currentUserOfficeAdminId,
         };
         localStorage.setItem("dakmitra_cached_profile", JSON.stringify(merged));
         if (prof) renderUserProfileUI(merged, userEmail);
@@ -1094,6 +1123,9 @@ async function checkUserSession() {
         window.requestIdleCallback || ((cb) => setTimeout(cb, 450));
       deferBgServices(() => {
         initRealtimeSync();
+        if (typeof ensureMembersDirectoryWarmed === "function") {
+          ensureMembersDirectoryWarmed(false);
+        }
         if (typeof refreshFeedbackOpenCount === "function") {
           refreshFeedbackOpenCount();
         }
@@ -1112,6 +1144,8 @@ async function checkUserSession() {
     }
   } else {
     currentUserId = null;
+    currentUserOfficeId = null;
+    currentUserOfficeAdminId = null;
     isCurrentUserAdmin = false;
     isCurrentUserSuperadmin = false;
     authView.classList.remove("hidden");

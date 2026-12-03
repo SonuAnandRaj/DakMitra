@@ -96,21 +96,185 @@ function parseMtsList(record) {
   return normalizeStaffList(rawMtsList, "mts_name", "mts_contact");
 }
 
+const STAFF_DESIGNATION_ORDER = {
+  "Post Master (PM)": 1,
+  "Sub Post Master (SPM)": 2,
+  "Branch Post Master (BPM)": 2,
+  "Postal Assistant (PA)": 3,
+  "Sorting Assistant (SA)": 3,
+  "Assistant Branch Post Master (ABPM)": 3,
+  "Post Man": 4,
+  "Multi Tasking Staff (MTS)": 5,
+};
+
+function normalizeStaffPhoneDigits(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function getCachedMembersListForStaff() {
+  if (
+    typeof membersDirectoryData !== "undefined" &&
+    Array.isArray(membersDirectoryData) &&
+    membersDirectoryData.length > 0
+  ) {
+    return membersDirectoryData;
+  }
+  try {
+    const cached = JSON.parse(localStorage.getItem("dakmitra_members_cache"));
+    if (Array.isArray(cached) && cached.length > 0) {
+      if (typeof membersDirectoryData !== "undefined") {
+        membersDirectoryData = cached;
+      }
+      return cached;
+    }
+  } catch (_) {}
+  return [];
+}
+
+function getRegisteredStaffForOffice(officeId, branchOfficeId = null) {
+  const members = getCachedMembersListForStaff();
+  if (!members.length) return [];
+
+  const hasBranch =
+    branchOfficeId !== null &&
+    branchOfficeId !== undefined &&
+    branchOfficeId !== "";
+  const targetBranchId = hasBranch ? Number(branchOfficeId) : null;
+  const targetOfficeId =
+    officeId !== null && officeId !== undefined && officeId !== ""
+      ? Number(officeId)
+      : null;
+
+  const matched = members.filter((m) => {
+    if (targetBranchId) {
+      return Number(m.branch_office_id) === targetBranchId;
+    }
+    return (
+      targetOfficeId !== null &&
+      Number(m.office_id) === targetOfficeId &&
+      !m.branch_office_id
+    );
+  });
+
+  return matched.sort((a, b) => {
+    const ra = STAFF_DESIGNATION_ORDER[a.designation] || 9;
+    const rb = STAFF_DESIGNATION_ORDER[b.designation] || 9;
+    if (ra !== rb) return ra - rb;
+    return String(a.name || "").localeCompare(String(b.name || ""));
+  });
+}
+
+function isManualStaffDuplicateOfRegistered(name, contact, registeredList) {
+  if (!Array.isArray(registeredList) || registeredList.length === 0) {
+    return false;
+  }
+  const cleanPhone = normalizeStaffPhoneDigits(contact);
+  const cleanName = String(name || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+  return registeredList.some((m) => {
+    const mPhone = normalizeStaffPhoneDigits(m.mobile);
+    if (cleanPhone && mPhone) {
+      return cleanPhone === mPhone;
+    }
+    const mName = String(m.name || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+    return Boolean(cleanName && mName && cleanName === mName);
+  });
+}
+
+let _membersWarmPromise = null;
+async function ensureMembersDirectoryWarmed(force = false) {
+  const existing = getCachedMembersListForStaff();
+  const hasOfficeCols =
+    existing.length > 0 &&
+    Object.prototype.hasOwnProperty.call(existing[0], "office_id");
+  if (
+    !force &&
+    hasOfficeCols &&
+    typeof membersDirectoryLoaded !== "undefined" &&
+    membersDirectoryLoaded
+  ) {
+    return existing;
+  }
+  if (!navigator.onLine) return existing;
+
+  if (!_membersWarmPromise || force) {
+    _membersWarmPromise = (async () => {
+      try {
+        await ensureSupabaseReady();
+        if (!supabaseClient) return existing;
+        const { data, error } = await supabaseClient.rpc(
+          "get_members_directory"
+        );
+        if (error || !Array.isArray(data)) return existing;
+        if (typeof membersDirectoryData !== "undefined") {
+          membersDirectoryData = data;
+          membersDirectoryLoaded = true;
+        }
+        try {
+          localStorage.setItem("dakmitra_members_cache", JSON.stringify(data));
+        } catch (_) {}
+        return data;
+      } catch (_) {
+        return existing;
+      } finally {
+        _membersWarmPromise = null;
+      }
+    })();
+  }
+  return _membersWarmPromise;
+}
+
 function getOfficeStaffCount(officeName) {
   const rec = getDeliveryOfficeByName(officeName);
   if (!rec) return 0;
 
+  const registered = getRegisteredStaffForOffice(rec.id, null);
   const officeType =
     rec.office_type || (detectOfficeType(officeName) === "HO" ? "HO" : "SO");
 
-  let count = 0;
+  let count = registered.length;
   if (officeType === "HO") {
-    if (hasValidValue(rec.pm_name) || hasValidValue(rec.pm_contact)) count++;
-  } else {
-    if (hasValidValue(rec.spm_name) || hasValidValue(rec.spm_contact)) count++;
+    if (
+      (hasValidValue(rec.pm_name) || hasValidValue(rec.pm_contact)) &&
+      !isManualStaffDuplicateOfRegistered(
+        rec.pm_name,
+        rec.pm_contact,
+        registered
+      )
+    ) {
+      count++;
+    }
+  } else if (officeType === "SO") {
+    if (
+      (hasValidValue(rec.spm_name) || hasValidValue(rec.spm_contact)) &&
+      !isManualStaffDuplicateOfRegistered(
+        rec.spm_name,
+        rec.spm_contact,
+        registered
+      )
+    ) {
+      count++;
+    }
   }
-  count += parsePaList(rec).length;
-  count += parseMtsList(rec).length;
+  parsePaList(rec).forEach((pa) => {
+    if (!isManualStaffDuplicateOfRegistered(pa.name, pa.contact, registered)) {
+      count++;
+    }
+  });
+  parseMtsList(rec).forEach((mts) => {
+    if (
+      !isManualStaffDuplicateOfRegistered(mts.name, mts.contact, registered)
+    ) {
+      count++;
+    }
+  });
   return count;
 }
 
@@ -313,7 +477,7 @@ const SYNC_META_CACHE_KEY = "dakmitra_sync_meta";
 const POST_OFFICE_SELECT_COLUMNS =
   "id, Address, office_id, priority, inserted_at, address_updated_at";
 const DELIVERY_OFFICES_SELECT_COLUMNS =
-  "id, office_name, office_key, office_type, pin, pm_name, pm_contact, spm_name, spm_contact, pa_list, mts_list";
+  "id, office_name, office_key, office_type, pin, is_home_hub, pm_name, pm_contact, spm_name, spm_contact, pa_list, mts_list";
 const BRANCH_OFFICE_STAFF_SELECT_COLUMNS =
   "post_office_id, office_type, bpm_name, bpm_contact, abpm_name, abpm_contact, spm_name, spm_contact, pm_name, pm_contact, pa_list, mts_list";
 const DUPLICATE_RESOLUTIONS_SELECT_COLUMNS =
@@ -802,7 +966,11 @@ async function fetchFromServerBackground(force = false) {
         hasNormalizedPoCache;
       const hasLocalOfficesCache =
         localStorage.getItem(DELIVERY_OFFICES_CACHE_KEY) !== null &&
-        cachedDeliveryOffices.length > 0;
+        cachedDeliveryOffices.length > 0 &&
+        cachedDeliveryOffices.every(
+          (row) =>
+            row && Object.prototype.hasOwnProperty.call(row, "is_home_hub")
+        );
       const hasLocalBranchStaffCache =
         localStorage.getItem(BRANCH_OFFICE_STAFF_CACHE_KEY) !== null;
       const hasLocalDupResCache =
@@ -1001,6 +1169,35 @@ function buildPinSuffixIndex() {
       entry.pinLower = pinStr.toLowerCase();
     }
     if (fastKey) fastOfficeLookup.set(fastKey, entry);
+  }
+
+  // Include Home Hubs (e.g. Mirzapur ICH with 0 addresses) so staff can search & open their Staff card
+  if (Array.isArray(cachedDeliveryOffices)) {
+    for (let i = 0; i < cachedDeliveryOffices.length; i++) {
+      const d = cachedDeliveryOffices[i];
+      if (!d || !d.office_name) continue;
+      const key = d.office_key || normalizeOfficeKey(d.office_name);
+      if (officesMap.has(key)) continue;
+      if (
+        !d.is_home_hub &&
+        d.office_type !== "ICH" &&
+        d.office_type !== "NSH"
+      ) {
+        continue;
+      }
+      const pinStr = d.pin ? String(d.pin).trim() : "";
+      officesMap.set(key, {
+        office: d.office_name,
+        officeLower: d.office_name.toLowerCase(),
+        officeCore: stripPostalSuffixes(d.office_name),
+        officePhonetic: postalPhoneticKey(d.office_name),
+        officeSkeleton: postalPhoneticSkeleton(d.office_name),
+        pin: pinStr,
+        pinLower: pinStr.toLowerCase(),
+        count: 0,
+        isHomeHub: Boolean(d.is_home_hub),
+      });
+    }
   }
 
   cachedDeliveryOfficesSummary = Array.from(officesMap.values());
@@ -1876,6 +2073,63 @@ function initRealtimeSync() {
             );
             return;
           }
+
+          // Live-sync own office & Office Admin verification changes
+          try {
+            const p = payload.new;
+            const prevCached =
+              JSON.parse(localStorage.getItem("dakmitra_cached_profile")) || {};
+            const officeChanged =
+              p.office_id !== prevCached.office_id ||
+              p.office_type !== prevCached.office_type ||
+              p.branch_office_id !== prevCached.branch_office_id ||
+              p.designation !== prevCached.designation ||
+              Boolean(p.office_admin_verified) !==
+                Boolean(prevCached.office_admin_verified);
+
+            if (officeChanged) {
+              const isEligible =
+                !p.branch_office_id &&
+                Boolean(p.office_id) &&
+                ((p.designation === "Post Master (PM)" &&
+                  p.office_type === "HO") ||
+                  (p.designation === "Sub Post Master (SPM)" &&
+                    p.office_type === "SO"));
+              const nextAdminOffId =
+                isEligible && p.office_admin_verified
+                  ? Number(p.office_id)
+                  : null;
+              currentUserOfficeId = p.office_id ? Number(p.office_id) : null;
+              currentUserOfficeAdminId = nextAdminOffId;
+              const mergedProf = {
+                ...prevCached,
+                designation: p.designation,
+                office_type: p.office_type || null,
+                office_id: p.office_id || null,
+                office_name:
+                  (p.office_id &&
+                    getDeliveryOfficeById(p.office_id)?.office_name) ||
+                  null,
+                branch_office_id: p.branch_office_id || null,
+                branch_office_name: null,
+                office_admin_verified: Boolean(p.office_admin_verified),
+                office_admin_office_id: nextAdminOffId,
+              };
+              localStorage.setItem(
+                "dakmitra_cached_profile",
+                JSON.stringify(mergedProf)
+              );
+              if (typeof renderUserProfileUI === "function") {
+                renderUserProfileUI(mergedProf, mergedProf.email || "");
+              }
+              if (typeof applyAdminUI === "function") applyAdminUI();
+            }
+          } catch (_) {}
+        }
+
+        // Refresh cached staff directory when any user's profile info changes
+        if (typeof membersDirectoryLoaded !== "undefined") {
+          membersDirectoryLoaded = false;
         }
         if (
           isCurrentUserSuperadmin &&
@@ -2043,12 +2297,16 @@ async function hydrateOnlineState(attempt = 1) {
 
     let isSuper = isCurrentUserSuperadmin;
     let isAdm = isCurrentUserAdmin;
+    let officeAdminId = currentUserOfficeAdminId;
     let profileData = null;
 
     const bootState = await fetchBootState();
     if (bootState) {
       isSuper = Boolean(bootState.is_superadmin);
       isAdm = Boolean(bootState.is_admin);
+      officeAdminId = bootState.office_admin_office_id
+        ? Number(bootState.office_admin_office_id)
+        : null;
       profileData = bootState.profile || null;
       if (
         bootState.app_settings &&
@@ -2065,7 +2323,7 @@ async function hydrateOnlineState(attempt = 1) {
         client
           .from("profiles")
           .select(
-            "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
+            "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
           )
           .eq("id", session.user.id)
           .maybeSingle(),
@@ -2073,10 +2331,25 @@ async function hydrateOnlineState(attempt = 1) {
       isSuper = Boolean(superRes);
       isAdm = Boolean(admRes);
       profileData = profRes?.data || null;
+      if (profileData) {
+        const eligible =
+          !profileData.branch_office_id &&
+          Boolean(profileData.office_id) &&
+          Boolean(profileData.office_admin_verified) &&
+          ((profileData.designation === "Post Master (PM)" &&
+            profileData.office_type === "HO") ||
+            (profileData.designation === "Sub Post Master (SPM)" &&
+              profileData.office_type === "SO"));
+        officeAdminId = eligible ? Number(profileData.office_id) : null;
+      }
     }
 
     isCurrentUserSuperadmin = Boolean(isSuper);
     isCurrentUserAdmin = isCurrentUserSuperadmin || Boolean(isAdm);
+    currentUserOfficeId = profileData?.office_id
+      ? Number(profileData.office_id)
+      : null;
+    currentUserOfficeAdminId = officeAdminId;
     if (profileData) {
       const blocked =
         typeof getAccountBlockReason === "function"
@@ -2119,6 +2392,7 @@ async function hydrateOnlineState(attempt = 1) {
         email: session.user.email,
         is_admin: isCurrentUserAdmin,
         is_superadmin: isCurrentUserSuperadmin,
+        office_admin_office_id: currentUserOfficeAdminId,
       };
       localStorage.setItem("dakmitra_cached_profile", JSON.stringify(merged));
       renderUserProfileUI(merged, session.user.email);

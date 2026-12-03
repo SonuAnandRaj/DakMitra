@@ -1580,12 +1580,15 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
         typeof getDeliveryOfficeByName === "function"
           ? getDeliveryOfficeByName(item.office)
           : null;
+      const isHomeHub = Boolean(item.isHomeHub || officeRec?.is_home_hub);
       const officeType =
         officeRec?.office_type ||
         (detectOfficeType(item.office) === "HO"
           ? "HO"
           : /\bNSH\b/i.test(String(item.office || "").replace(/\./g, ""))
           ? "NSH"
+          : /\bICH\b/i.test(String(item.office || "").replace(/\./g, ""))
+          ? "ICH"
           : "SO");
       const staffCount =
         typeof getOfficeStaffCount === "function"
@@ -1604,6 +1607,23 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
             )
           : escapeHTML(item.office);
 
+      const metaSubHtml = isHomeHub
+        ? `<span>Sorting Hub</span>`
+        : `<span>${item.count} ${
+            item.count === 1 ? "Address" : "Addresses"
+          }</span>`;
+
+      const dirBtnHtml = isHomeHub
+        ? ""
+        : `<button
+              type="button"
+              class="search-office-btn"
+              onclick="goToDirectoryOffice('${escapeForOnclick(item.office)}')"
+              title="Open ${escapeHTML(item.office)} in Directory"
+            >
+              📂 Directory
+            </button>`;
+
       return `
         <div class="search-office-card${silent ? " no-anim" : ""}">
           <div class="search-office-card-main">
@@ -1615,9 +1635,7 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
             <div class="search-office-card-meta">
               <span>📍 ${escapeHTML(item.pin || "N/A")}</span>
               <span class="meta-dot">•</span>
-              <span>${item.count} ${
-        item.count === 1 ? "Address" : "Addresses"
-      }</span>
+              ${metaSubHtml}
             </div>
           </div>
           <div class="search-office-card-actions">
@@ -1633,14 +1651,7 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
             >
               ${staffLabel}
             </button>
-            <button
-              type="button"
-              class="search-office-btn"
-              onclick="goToDirectoryOffice('${escapeForOnclick(item.office)}')"
-              title="Open ${escapeHTML(item.office)} in Directory"
-            >
-              📂 Directory
-            </button>
+            ${dirBtnHtml}
           </div>
         </div>`;
     })

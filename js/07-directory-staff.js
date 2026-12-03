@@ -1496,6 +1496,8 @@ function showParentOfficeDetailsModal(officeName, pinNumber = "") {
       ? "HO"
       : /\bNSH\b/i.test(cleanOffice.replace(/\./g, ""))
       ? "NSH"
+      : /\bICH\b/i.test(cleanOffice.replace(/\./g, ""))
+      ? "ICH"
       : "SO");
 
   let resolvedPin = existing?.pin
@@ -1539,6 +1541,7 @@ function showParentOfficeDetailsModal(officeName, pinNumber = "") {
     SO: "Sub Office (SO)",
     HO: "Head Office (HO)",
     NSH: "National Sorting Hub (NSH)",
+    ICH: "Intra Circle Hub (ICH)",
   };
 
   document.getElementById("office-modal-badge").textContent =
@@ -1546,10 +1549,79 @@ function showParentOfficeDetailsModal(officeName, pinNumber = "") {
   document.getElementById("office-modal-title").textContent = cleanOffice;
   document.getElementById("office-modal-subtitle").textContent = `📍 PIN: ${
     resolvedPin || "N/A"
-  } • Delivery Office Staff`;
+  } • ${existing?.is_home_hub ? "Sorting Hub Staff" : "Delivery Office Staff"}`;
 
   renderOfficeStaffViewMode();
   document.getElementById("office-details-modal-overlay").classList.add("show");
+  refreshStaffModalRegisteredMembers();
+}
+
+function refreshStaffModalRegisteredMembers() {
+  if (typeof ensureMembersDirectoryWarmed !== "function") return;
+  const openKey = activeOfficeKey;
+  const openRecId = activeOfficeRecord?.id;
+  ensureMembersDirectoryWarmed(false).then(() => {
+    const isOpen = document
+      .getElementById("office-details-modal-overlay")
+      ?.classList.contains("show");
+    const isViewMode = !document
+      .getElementById("office-modal-view-actions")
+      ?.classList.contains("hidden");
+    if (
+      isOpen &&
+      isViewMode &&
+      activeOfficeKey === openKey &&
+      activeOfficeRecord?.id === openRecId
+    ) {
+      renderOfficeStaffViewMode();
+    }
+  });
+}
+
+function buildRegisteredStaffCardHTML(member) {
+  const name = member.name || "DakMitra User";
+  const desig = member.designation || "Employee";
+  const hasPhone = hasValidValue(member.mobile);
+  const cleanPhone = hasPhone
+    ? String(member.mobile).replace(/[^\d+]/g, "")
+    : "";
+  const badgeHtml = member.is_admin
+    ? getAdminBadgeHTML("margin-left: 6px;")
+    : member.is_office_admin && typeof getOfficeAdminBadgeHTML === "function"
+    ? getOfficeAdminBadgeHTML("margin-left: 6px;")
+    : "";
+
+  const contactLine = hasPhone
+    ? `<div style="font-size: 13px; color: var(--text-light); margin-top: 2px;">📞 ${escapeHTML(
+        member.mobile
+      )}</div>`
+    : member.show_mobile === false
+    ? `<div style="font-size: 11.5px; color: var(--text-light); margin-top: 2px;">🔒 Mobile hidden</div>`
+    : "";
+
+  return `
+      <div
+        class="staff-detail-card"
+        style="cursor: pointer;"
+        onclick="openUserProfileModal('${escapeForOnclick(
+          member.id
+        )}', '${escapeForOnclick(name)}')"
+        title="Tap to view ${escapeHTML(name)}'s profile"
+      >
+        <div style="min-width: 0; flex: 1;">
+          <span class="staff-role-label">${escapeHTML(desig)}${badgeHtml}</span>
+          <div class="staff-person-name">${escapeHTML(name)}</div>
+          ${contactLine}
+        </div>
+        ${
+          cleanPhone
+            ? `<a href="tel:${escapeHTML(
+                cleanPhone
+              )}" class="staff-call-btn" onclick="event.stopPropagation()">📞 Call</a>`
+            : ""
+        }
+      </div>
+    `;
 }
 
 function buildStaffCardHTML(roleLabel, personName, contactNumber) {
@@ -1656,6 +1728,7 @@ function showOfficeDetailsModal(addressName, parentOfficeName) {
 
   renderOfficeStaffViewMode();
   document.getElementById("office-details-modal-overlay").classList.add("show");
+  refreshStaffModalRegisteredMembers();
 }
 
 function renderOfficeStaffViewMode() {
@@ -1668,57 +1741,101 @@ function renderOfficeStaffViewMode() {
     .classList.remove("hidden");
   document.getElementById("office-modal-edit-actions").classList.add("hidden");
 
-  let cardsHtml = "";
+  const regOfficeId =
+    activeOfficeMode === "parent"
+      ? record.id ?? activeParentOfficeMeta?.id
+      : record.office_id;
+  const regBranchId = activeOfficeMode === "child" ? record.id : null;
+  const registeredStaff =
+    typeof getRegisteredStaffForOffice === "function"
+      ? getRegisteredStaffForOffice(regOfficeId, regBranchId)
+      : [];
+
+  const isDupOfRegistered = (n, c) =>
+    typeof isManualStaffDuplicateOfRegistered === "function"
+      ? isManualStaffDuplicateOfRegistered(n, c, registeredStaff)
+      : false;
+
+  const registeredHtml = registeredStaff
+    .map((m) => buildRegisteredStaffCardHTML(m))
+    .join("");
+
+  let manualHtml = "";
 
   if (officeType === "BO") {
-    cardsHtml += buildStaffCardHTML(
-      "Branch Post Master (BPM)",
-      record.bpm_name,
-      record.bpm_contact
-    );
-    cardsHtml += buildStaffCardHTML(
-      "Assistant Branch Post Master (ABPM)",
-      record.abpm_name,
-      record.abpm_contact
-    );
+    if (!isDupOfRegistered(record.bpm_name, record.bpm_contact)) {
+      manualHtml += buildStaffCardHTML(
+        "Branch Post Master (BPM)",
+        record.bpm_name,
+        record.bpm_contact
+      );
+    }
+    if (!isDupOfRegistered(record.abpm_name, record.abpm_contact)) {
+      manualHtml += buildStaffCardHTML(
+        "Assistant Branch Post Master (ABPM)",
+        record.abpm_name,
+        record.abpm_contact
+      );
+    }
   } else if (
     officeType === "SO" ||
     officeType === "HO" ||
-    officeType === "NSH"
+    officeType === "NSH" ||
+    officeType === "ICH"
   ) {
-    if (officeType === "SO" || officeType === "NSH") {
-      cardsHtml += buildStaffCardHTML(
-        officeType === "NSH"
-          ? "Hub Manager / In-Charge"
-          : "Sub Post Master (SPM)",
-        record.spm_name,
-        record.spm_contact
-      );
-    } else {
-      cardsHtml += buildStaffCardHTML(
-        "Post Master (PM)",
-        record.pm_name,
-        record.pm_contact
-      );
+    const isSortingHub = officeType === "NSH" || officeType === "ICH";
+
+    if (officeType === "SO") {
+      if (!isDupOfRegistered(record.spm_name, record.spm_contact)) {
+        manualHtml += buildStaffCardHTML(
+          "Sub Post Master (SPM)",
+          record.spm_name,
+          record.spm_contact
+        );
+      }
+    } else if (officeType === "HO") {
+      if (!isDupOfRegistered(record.pm_name, record.pm_contact)) {
+        manualHtml += buildStaffCardHTML(
+          "Post Master (PM)",
+          record.pm_name,
+          record.pm_contact
+        );
+      }
     }
 
-    const paEntries = parsePaList(record);
+    const paEntries = parsePaList(record).filter(
+      (pa) => !isDupOfRegistered(pa.name, pa.contact)
+    );
     paEntries.forEach((pa, idx) => {
+      const baseRole = isSortingHub
+        ? "Sorting Assistant (SA"
+        : "Postal Assistant (PA";
       const label =
-        paEntries.length > 1
-          ? `Postal Assistant (PA #${idx + 1})`
-          : "Postal Assistant (PA)";
-      cardsHtml += buildStaffCardHTML(label, pa.name, pa.contact);
+        paEntries.length > 1 ? `${baseRole} #${idx + 1})` : `${baseRole})`;
+      manualHtml += buildStaffCardHTML(label, pa.name, pa.contact);
     });
 
-    const mtsEntries = parseMtsList(record);
+    const mtsEntries = parseMtsList(record).filter(
+      (mts) => !isDupOfRegistered(mts.name, mts.contact)
+    );
     mtsEntries.forEach((mts, idx) => {
       const label =
         mtsEntries.length > 1
           ? `Multi Tasking Staff (MTS #${idx + 1})`
           : "Multi Tasking Staff (MTS)";
-      cardsHtml += buildStaffCardHTML(label, mts.name, mts.contact);
+      manualHtml += buildStaffCardHTML(label, mts.name, mts.contact);
     });
+  }
+
+  let cardsHtml = "";
+  if (registeredHtml && manualHtml) {
+    cardsHtml = `
+      <span class="appr-filter-label">DakMitra Staff (${registeredStaff.length})</span>
+      ${registeredHtml}
+      <span class="appr-filter-label" style="margin-top: 6px;">Other / Manual Staff</span>
+      ${manualHtml}`;
+  } else {
+    cardsHtml = registeredHtml || manualHtml;
   }
 
   const editBtn = document.getElementById("office-modal-edit-btn");
@@ -1735,7 +1852,7 @@ function renderOfficeStaffViewMode() {
         </div>
       `;
   } else {
-    editBtn.innerHTML = "✎ Edit";
+    editBtn.innerHTML = manualHtml.trim() ? "✎ Edit" : "➕ Add";
     bodyEl.innerHTML = cardsHtml;
   }
 }
@@ -1789,35 +1906,36 @@ function openOfficeStaffEditor() {
   } else if (
     officeType === "SO" ||
     officeType === "HO" ||
-    officeType === "NSH"
+    officeType === "NSH" ||
+    officeType === "ICH"
   ) {
+    const isSortingHub = officeType === "NSH" || officeType === "ICH";
+    const assistantShort = isSortingHub ? "SA" : "PA";
+    const assistantHeading = isSortingHub
+      ? "Sorting Assistants (SA)"
+      : "Postal Assistants (PA)";
     const existingPAs = parsePaList(record);
     const existingMTS = parseMtsList(record);
-    const spmLabel =
-      officeType === "NSH"
-        ? "Hub Manager / In-Charge"
-        : "Sub Post Master (SPM)";
-    const spmPlaceholder =
-      officeType === "NSH" ? "In-Charge Full Name" : "SPM Full Name";
 
     const headRoleHtml =
-      officeType === "SO" || officeType === "NSH"
+      officeType === "SO"
         ? `
         <div class="staff-edit-group">
           <div class="staff-edit-header">
-            <span class="staff-role-label" style="margin:0;">${spmLabel}</span>
+            <span class="staff-role-label" style="margin:0;">Sub Post Master (SPM)</span>
             <button type="button" class="staff-remove-btn" onclick="clearStaffFieldGroup('crud-spm-name', 'crud-spm-contact')">Clear</button>
           </div>
           <div class="staff-edit-inputs">
-            <input type="text" id="crud-spm-name" placeholder="${spmPlaceholder}" value="${escapeHTML(
-            record.spm_name || ""
-          )}" />
+            <input type="text" id="crud-spm-name" placeholder="SPM Full Name" value="${escapeHTML(
+              record.spm_name || ""
+            )}" />
             <input type="tel" inputmode="numeric" id="crud-spm-contact" placeholder="Contact Number" maxlength="15" value="${escapeHTML(
               record.spm_contact || ""
             )}" />
           </div>
         </div>`
-        : `
+        : officeType === "HO"
+        ? `
         <div class="staff-edit-group">
           <div class="staff-edit-header">
             <span class="staff-role-label" style="margin:0;">Post Master (PM)</span>
@@ -1831,14 +1949,15 @@ function openOfficeStaffEditor() {
               record.pm_contact || ""
             )}" />
           </div>
-        </div>`;
+        </div>`
+        : "";
 
     formHtml = `
         ${headRoleHtml}
   
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
-          <span class="staff-role-label" style="margin: 0;">Postal Assistants (PA)</span>
-          <button type="button" class="staff-icon-btn" onclick="addPaInputRow()">➕ Add PA</button>
+          <span class="staff-role-label" style="margin: 0;">${assistantHeading}</span>
+          <button type="button" class="staff-icon-btn" onclick="addPaInputRow('', '', '${assistantShort}')">➕ Add ${assistantShort}</button>
         </div>
         <div id="crud-pa-list-container" style="display: flex; flex-direction: column; gap: 10px;"></div>
   
@@ -1852,9 +1971,11 @@ function openOfficeStaffEditor() {
     bodyEl.innerHTML = formHtml;
 
     if (existingPAs.length === 0) {
-      addPaInputRow("", "");
+      addPaInputRow("", "", assistantShort);
     } else {
-      existingPAs.forEach((pa) => addPaInputRow(pa.name, pa.contact));
+      existingPAs.forEach((pa) =>
+        addPaInputRow(pa.name, pa.contact, assistantShort)
+      );
     }
 
     if (existingMTS.length === 0) {
@@ -1872,21 +1993,25 @@ function clearStaffFieldGroup(nameInputId, contactInputId) {
   if (c) c.value = "";
 }
 
-function addPaInputRow(name = "", contact = "") {
+function addPaInputRow(name = "", contact = "", roleShort = "PA") {
   const container = document.getElementById("crud-pa-list-container");
   if (!container) return;
+
+  const isSA = roleShort === "SA";
+  const label = isSA ? "Sorting Assistant (SA)" : "Postal Assistant (PA)";
+  const ph = isSA ? "SA Full Name" : "PA Full Name";
 
   const row = document.createElement("div");
   row.className = "staff-edit-group pa-crud-row";
   row.innerHTML = `
       <div class="staff-edit-header">
-        <span class="staff-role-label" style="margin:0;">Postal Assistant (PA)</span>
+        <span class="staff-role-label" style="margin:0;">${label}</span>
         <button type="button" class="staff-remove-btn" onclick="this.closest('.pa-crud-row').remove()">✕ Remove</button>
       </div>
       <div class="staff-edit-inputs">
-        <input type="text" class="crud-pa-name" placeholder="PA Full Name" value="${escapeHTML(
-          name
-        )}" />
+        <input type="text" class="crud-pa-name" placeholder="${ph}" value="${escapeHTML(
+    name
+  )}" />
         <input type="tel" inputmode="numeric" class="crud-pa-contact" placeholder="Contact Number" maxlength="15" value="${escapeHTML(
           contact
         )}" />
@@ -1950,7 +2075,8 @@ async function saveOfficeStaffDetails() {
   } else if (
     activeOfficeType === "SO" ||
     activeOfficeType === "HO" ||
-    activeOfficeType === "NSH"
+    activeOfficeType === "NSH" ||
+    activeOfficeType === "ICH"
   ) {
     const paRows = document.querySelectorAll(".pa-crud-row");
     const paList = [];
@@ -1968,7 +2094,7 @@ async function saveOfficeStaffDetails() {
       if (n || c) mtsList.push({ name: n, contact: c });
     });
 
-    if (activeOfficeType === "SO" || activeOfficeType === "NSH") {
+    if (activeOfficeType === "SO") {
       const spmName = document.getElementById("crud-spm-name")?.value.trim();
       const spmContact = document
         .getElementById("crud-spm-contact")
@@ -1980,7 +2106,7 @@ async function saveOfficeStaffDetails() {
         pa_list: paList,
         mts_list: mtsList,
       };
-    } else {
+    } else if (activeOfficeType === "HO") {
       const pmName = document.getElementById("crud-pm-name")?.value.trim();
       const pmContact = document
         .getElementById("crud-pm-contact")
@@ -1989,6 +2115,11 @@ async function saveOfficeStaffDetails() {
       updatePayload = {
         pm_name: pmName || null,
         pm_contact: pmContact || null,
+        pa_list: paList,
+        mts_list: mtsList,
+      };
+    } else {
+      updatePayload = {
         pa_list: paList,
         mts_list: mtsList,
       };
@@ -2101,8 +2232,20 @@ function setQuickAddPriority(val, silent = false) {
   updateQuickAddPreview();
 }
 
+function canDirectAdminOfficeName(officeName) {
+  if (isCurrentUserAdmin || isCurrentUserSuperadmin) return true;
+  const rec =
+    typeof getDeliveryOfficeByName === "function"
+      ? getDeliveryOfficeByName(officeName)
+      : null;
+  return Boolean(
+    rec && typeof canAdminOffice === "function" && canAdminOffice(rec.id)
+  );
+}
+
 function getQuickAddBtnDefaultHTML(count = 0) {
-  const baseLabel = isCurrentUserAdmin ? "Add" : "Submit";
+  const isEffAdmin = canDirectAdminOfficeName(activeQuickAddOffice.office);
+  const baseLabel = isEffAdmin ? "Add" : "Submit";
   const label =
     count > 0
       ? `${baseLabel} ${count} ${count === 1 ? "Address" : "Addresses"}`
@@ -2332,7 +2475,7 @@ async function executeQuickAddSubmit({
       requested_by: session.user.id,
     }));
 
-    if (isCurrentUserAdmin) {
+    if (canAdminOffice(officeRec.id)) {
       const { error } = await supabaseClient.rpc("admin_direct_submit", {
         request_payloads: payloads,
       });
@@ -2405,7 +2548,8 @@ let isQuickDeleteTrayExpanded = false;
 let quickDeleteShowAll = false;
 
 function getQuickDeleteBtnDefaultHTML(count = 0) {
-  const baseLabel = isCurrentUserAdmin ? "Delete" : "Request Delete";
+  const isEffAdmin = canDirectAdminOfficeName(activeQuickDeleteOffice.office);
+  const baseLabel = isEffAdmin ? "Delete" : "Request Delete";
   const label = count > 0 ? `${baseLabel} (${count})` : `${baseLabel}`;
   return `
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -2884,11 +3028,13 @@ function confirmQuickDeleteModal() {
   const safetyNote =
     warnParts.length > 0 ? ` ⚠️ Includes ${warnParts.join(" and ")}.` : "";
 
-  const title = isCurrentUserAdmin
+  const isEffAdmin = canDirectAdminOfficeName(activeQuickDeleteOffice.office);
+
+  const title = isEffAdmin
     ? `Admin: Delete ${count} ${count === 1 ? "Address" : "Addresses"}?`
     : `Request Deletion of ${count} ${count === 1 ? "Address" : "Addresses"}?`;
 
-  const message = isCurrentUserAdmin
+  const message = isEffAdmin
     ? `This will immediately delete ${count} selected ${
         count === 1 ? "address" : "addresses"
       } from ${activeQuickDeleteOffice.office}.${safetyNote} Continue?`
@@ -2898,7 +3044,7 @@ function confirmQuickDeleteModal() {
         activeQuickDeleteOffice.office
       } to the community for approval.${safetyNote}`;
 
-  const btnText = isCurrentUserAdmin ? "Delete Instantly" : "Submit Requests";
+  const btnText = isEffAdmin ? "Delete Instantly" : "Submit Requests";
 
   showCustomConfirm(title, message, btnText, () => {
     executeQuickDeleteModal();
@@ -2941,7 +3087,7 @@ async function executeQuickDeleteModal() {
   }));
 
   try {
-    if (isCurrentUserAdmin) {
+    if (canDirectAdminOfficeName(activeQuickDeleteOffice.office)) {
       const { error } = await supabaseClient.rpc("admin_direct_submit", {
         request_payloads: payloads,
       });

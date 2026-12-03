@@ -30,7 +30,705 @@ function switchTab(mode) {
     extraFields.classList.remove("hidden");
     passkeyWrap?.classList.add("hidden");
     forgotWrap?.classList.add("hidden");
+    ensureSignupOfficesLoaded();
   }
+}
+
+// --- CASCADING DESIGNATION -> OFFICE TYPE -> OFFICE (+ BO) PICKER ---
+const DESIGNATION_OFFICE_TYPES = {
+  "Post Master (PM)": ["HO"],
+  "Sub Post Master (SPM)": ["SO"],
+  "Postal Assistant (PA)": ["SO", "HO"],
+  "Post Man": ["SO", "HO"],
+  "Sorting Assistant (SA)": ["NSH", "ICH"],
+  "Multi Tasking Staff (MTS)": ["SO", "HO", "NSH", "ICH"],
+  "Branch Post Master (BPM)": ["BO"],
+  "Assistant Branch Post Master (ABPM)": ["BO"],
+};
+
+const OFFICE_TYPE_LABELS = {
+  HO: "Head Post Office (HO)",
+  SO: "Sub Post Office (SO)",
+  BO: "Branch Post Office (BO)",
+  NSH: "National Sorting Hub (NSH)",
+  ICH: "Intra Circle Hub (ICH)",
+};
+
+let signupOfficesCache = [];
+let signupOfficesPromise = null;
+const signupBosCacheByParent = new Map();
+
+const profileOfficePickerState = {
+  signup: {
+    officeType: "",
+    officeId: null,
+    officeName: "",
+    branchOfficeId: null,
+    branchOfficeName: "",
+    isNonDeliverySo: false,
+  },
+  "edit-profile": {
+    officeType: "",
+    officeId: null,
+    officeName: "",
+    branchOfficeId: null,
+    branchOfficeName: "",
+    isNonDeliverySo: false,
+    origDesignation: "",
+    origOfficeType: "",
+    origOfficeId: null,
+    origBranchOfficeId: null,
+    origOfficeAdminVerified: false,
+  },
+};
+
+function buildOfflineOfficeCatalogFallback() {
+  const list = [];
+  if (
+    Array.isArray(cachedDeliveryOffices) &&
+    cachedDeliveryOffices.length > 0
+  ) {
+    cachedDeliveryOffices.forEach((d) => {
+      list.push({
+        id: Number(d.id),
+        office_name: d.office_name,
+        office_type: d.office_type,
+        pin: d.pin,
+        is_home_hub: Boolean(d.is_home_hub),
+        branch_office_id: null,
+        parent_office_name: null,
+        is_non_delivery: false,
+      });
+    });
+
+    if (Array.isArray(cachedPostOffices) && cachedPostOffices.length > 0) {
+      cachedPostOffices.forEach((po) => {
+        if (detectOfficeType(po.Address) !== "SO") return;
+        const parent =
+          typeof getDeliveryOfficeById === "function"
+            ? getDeliveryOfficeById(po.office_id)
+            : null;
+        if (!parent || parent.is_home_hub) return;
+        if (parent.office_type !== "SO" && parent.office_type !== "HO") return;
+        if (isSelfParentOfficeRow(po.Address, parent.office_name)) return;
+        list.push({
+          id: Number(parent.id),
+          office_name: po.Address,
+          office_type: "SO",
+          pin: parent.pin,
+          is_home_hub: false,
+          branch_office_id: Number(po.id),
+          parent_office_name: parent.office_name,
+          is_non_delivery: true,
+        });
+      });
+    }
+  }
+  return list;
+}
+
+async function ensureSignupOfficesLoaded(force = false) {
+  if (!force && signupOfficesCache.length > 0) return signupOfficesCache;
+
+  if (!navigator.onLine) {
+    return buildOfflineOfficeCatalogFallback();
+  }
+
+  if (!signupOfficesPromise || force) {
+    signupOfficesPromise = (async () => {
+      try {
+        await ensureSupabaseReady();
+        if (!supabaseClient) return buildOfflineOfficeCatalogFallback();
+        const { data, error } = await supabaseClient.rpc("get_signup_offices");
+        if (error) throw error;
+        if (Array.isArray(data) && data.length > 0) {
+          signupOfficesCache = data;
+          return signupOfficesCache;
+        }
+      } catch (err) {
+        console.warn("get_signup_offices failed:", err?.message || err);
+      } finally {
+        signupOfficesPromise = null;
+      }
+      return buildOfflineOfficeCatalogFallback();
+    })();
+  }
+  return signupOfficesPromise;
+}
+
+async function ensureSignupBosLoaded(parentOfficeId) {
+  const pid = Number(parentOfficeId);
+  if (!pid) return [];
+  if (signupBosCacheByParent.has(pid)) return signupBosCacheByParent.get(pid);
+
+  if (Array.isArray(cachedPostOffices) && cachedPostOffices.length > 0) {
+    const localBos = cachedPostOffices
+      .filter(
+        (r) =>
+          Number(r.office_id) === pid && detectOfficeType(r.Address) === "BO"
+      )
+      .map((r) => ({
+        id: Number(r.id),
+        office_name: r.Address,
+        office_id: pid,
+      }))
+      .sort((a, b) => a.office_name.localeCompare(b.office_name));
+    signupBosCacheByParent.set(pid, localBos);
+    return localBos;
+  }
+
+  if (!navigator.onLine) return [];
+  try {
+    await ensureSupabaseReady();
+    const { data, error } = await supabaseClient.rpc(
+      "get_signup_branch_offices",
+      { p_parent_office_id: pid }
+    );
+    if (error) throw error;
+    const rows = Array.isArray(data) ? data : [];
+    signupBosCacheByParent.set(pid, rows);
+    return rows;
+  } catch (err) {
+    console.warn("get_signup_branch_offices failed:", err?.message || err);
+    return [];
+  }
+}
+
+function getOfficeAdminBadgeHTML(extraStyle = "") {
+  const styleAttr = extraStyle ? ` style="${escapeHTML(extraStyle)}"` : "";
+  return `<span class="member-admin-badge"${styleAttr} title="Office Admin for their delivery office"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg><span>Office Admin</span></span>`;
+}
+
+function formatProfileOfficeDisplay(profileData) {
+  if (!profileData) return { primary: "", secondary: "" };
+  const oType = String(profileData.office_type || "").toUpperCase();
+  const officeId = profileData.office_id ? Number(profileData.office_id) : null;
+  const branchId = profileData.branch_office_id
+    ? Number(profileData.branch_office_id)
+    : null;
+
+  let parentName = String(profileData.office_name || "").trim();
+  if (!parentName && officeId && typeof getDeliveryOfficeById === "function") {
+    parentName = getDeliveryOfficeById(officeId)?.office_name || "";
+  }
+
+  let branchName = String(profileData.branch_office_name || "").trim();
+  if (!branchName && branchId && Array.isArray(cachedPostOffices)) {
+    const boRow = cachedPostOffices.find((r) => Number(r.id) === branchId);
+    if (boRow) branchName = boRow.Address || "";
+  }
+
+  if (branchId && branchName) {
+    const subPrefix = oType === "SO" ? "Non-Delivery SO" : "Branch Office";
+    return {
+      primary: branchName,
+      secondary: parentName ? `${subPrefix} • Under ${parentName}` : subPrefix,
+    };
+  }
+  if (parentName) {
+    return {
+      primary: parentName,
+      secondary: OFFICE_TYPE_LABELS[oType] || oType || "",
+    };
+  }
+  return { primary: "", secondary: "" };
+}
+
+function syncEditProfileAdminPauseNote() {
+  const noteEl = document.getElementById("edit-profile-admin-pause-note");
+  if (!noteEl) return;
+  if (isCurrentUserSuperadmin) {
+    noteEl.classList.add("hidden");
+    return;
+  }
+
+  const st = profileOfficePickerState["edit-profile"];
+  const curDesig =
+    document.getElementById("edit-profile-designation")?.value || "";
+  const curType =
+    document.getElementById("edit-profile-office-type")?.value || "";
+
+  const changed =
+    curDesig !== st.origDesignation ||
+    curType !== st.origOfficeType ||
+    (st.officeId ?? null) !== (st.origOfficeId ?? null) ||
+    (st.branchOfficeId ?? null) !== (st.origBranchOfficeId ?? null);
+
+  const isEligibleNow =
+    !st.branchOfficeId &&
+    Boolean(st.officeId) &&
+    ((curDesig === "Post Master (PM)" && curType === "HO") ||
+      (curDesig === "Sub Post Master (SPM)" && curType === "SO"));
+
+  const showPause = changed && (st.origOfficeAdminVerified || isEligibleNow);
+  noteEl.classList.toggle("hidden", !showPause);
+}
+
+function clearProfileBoField(scope, shouldFocus = true) {
+  const st = profileOfficePickerState[scope];
+  if (!st) return;
+  st.branchOfficeId = null;
+  st.branchOfficeName = "";
+  const boInput = document.getElementById(`${scope}-bo-input`);
+  if (boInput) boInput.value = "";
+  document.getElementById(`${scope}-bo-clear`)?.classList.add("hidden");
+  if (shouldFocus && boInput) {
+    boInput.focus();
+    handleProfileBoSearchInput(scope, boInput);
+  }
+  if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+}
+
+function clearProfileOfficeField(scope, shouldFocus = true) {
+  const st = profileOfficePickerState[scope];
+  if (!st) return;
+  st.officeId = null;
+  st.officeName = "";
+  st.branchOfficeId = null;
+  st.branchOfficeName = "";
+  st.isNonDeliverySo = false;
+
+  const offInput = document.getElementById(`${scope}-office-input`);
+  if (offInput) offInput.value = "";
+  document.getElementById(`${scope}-office-clear`)?.classList.add("hidden");
+  document.getElementById(`${scope}-bo-group`)?.classList.add("hidden");
+  const boInput = document.getElementById(`${scope}-bo-input`);
+  if (boInput) boInput.value = "";
+  document.getElementById(`${scope}-bo-clear`)?.classList.add("hidden");
+
+  if (shouldFocus && offInput) {
+    offInput.focus();
+    handleProfileOfficeSearchInput(scope, offInput);
+  }
+  if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+}
+
+function handleProfileOfficeDesignationChange(
+  scope,
+  preserveSelection = false
+) {
+  const st = profileOfficePickerState[scope];
+  const desigEl = document.getElementById(`${scope}-designation`);
+  const typeGroup = document.getElementById(`${scope}-office-type-group`);
+  const typeSelect = document.getElementById(`${scope}-office-type`);
+  const offGroup = document.getElementById(`${scope}-office-group`);
+  const boGroup = document.getElementById(`${scope}-bo-group`);
+  if (!st || !desigEl || !typeSelect) return;
+
+  const desig = desigEl.value || "";
+  const allowedTypes = DESIGNATION_OFFICE_TYPES[desig] || [];
+
+  if (allowedTypes.length === 0) {
+    st.officeType = "";
+    clearProfileOfficeField(scope, false);
+    typeGroup?.classList.add("hidden");
+    offGroup?.classList.add("hidden");
+    boGroup?.classList.add("hidden");
+    if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+    return;
+  }
+
+  let optionsHtml = "";
+  if (allowedTypes.length > 1) {
+    optionsHtml += `<option value="" disabled ${
+      !preserveSelection || !allowedTypes.includes(st.officeType)
+        ? "selected"
+        : ""
+    }>Select office type</option>`;
+  }
+  allowedTypes.forEach((t) => {
+    optionsHtml += `<option value="${t}">${escapeHTML(
+      OFFICE_TYPE_LABELS[t] || t
+    )}</option>`;
+  });
+  typeSelect.innerHTML = optionsHtml;
+  typeGroup?.classList.remove("hidden");
+
+  let nextType = "";
+  if (allowedTypes.length === 1) {
+    nextType = allowedTypes[0];
+  } else if (preserveSelection && allowedTypes.includes(st.officeType)) {
+    nextType = st.officeType;
+  }
+  typeSelect.value = nextType;
+
+  // Post Man cannot stay linked to a Non-Delivery SO
+  const keepOffice =
+    preserveSelection &&
+    nextType === st.officeType &&
+    !(desig === "Post Man" && st.isNonDeliverySo);
+
+  handleProfileOfficeTypeChange(scope, keepOffice);
+  ensureSignupOfficesLoaded();
+}
+
+function handleProfileOfficeTypeChange(scope, preserveSelection = false) {
+  const st = profileOfficePickerState[scope];
+  const typeSelect = document.getElementById(`${scope}-office-type`);
+  const offGroup = document.getElementById(`${scope}-office-group`);
+  const offLabel = document.getElementById(`${scope}-office-label`);
+  const offInput = document.getElementById(`${scope}-office-input`);
+  const boGroup = document.getElementById(`${scope}-bo-group`);
+  if (!st || !typeSelect) return;
+
+  const nextType = typeSelect.value || "";
+  st.officeType = nextType;
+
+  if (!preserveSelection) {
+    clearProfileOfficeField(scope, false);
+  }
+
+  if (!nextType) {
+    offGroup?.classList.add("hidden");
+    boGroup?.classList.add("hidden");
+    if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+    return;
+  }
+
+  offGroup?.classList.remove("hidden");
+  if (nextType === "BO") {
+    if (offLabel) offLabel.textContent = "Parent SO / HO";
+    if (offInput) {
+      offInput.placeholder = "Search & Select Parent SO or HO...";
+    }
+    boGroup?.classList.toggle("hidden", !st.officeId);
+  } else {
+    if (offLabel) offLabel.textContent = `Office (${nextType})`;
+    if (offInput) {
+      offInput.placeholder = `Search & Select ${nextType}...`;
+    }
+    boGroup?.classList.add("hidden");
+  }
+
+  if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+}
+
+async function handleProfileOfficeSearchInput(scope, inputEl) {
+  cancelCloseDropdowns();
+  const st = profileOfficePickerState[scope];
+  const dropdown = document.getElementById(`${scope}-office-dropdown`);
+  const clearBtn = document.getElementById(`${scope}-office-clear`);
+  if (!st || !dropdown || !inputEl) return;
+
+  const rawVal = inputEl.value || "";
+  clearBtn?.classList.toggle("hidden", rawVal.length === 0);
+
+  if (
+    st.officeId &&
+    rawVal.trim().toLowerCase() !== st.officeName.trim().toLowerCase()
+  ) {
+    st.officeId = null;
+    st.officeName = "";
+    st.branchOfficeId = null;
+    st.branchOfficeName = "";
+    st.isNonDeliverySo = false;
+    document.getElementById(`${scope}-bo-group`)?.classList.add("hidden");
+    const boInput = document.getElementById(`${scope}-bo-input`);
+    if (boInput) boInput.value = "";
+    document.getElementById(`${scope}-bo-clear`)?.classList.add("hidden");
+    if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+  }
+
+  const catalog = await ensureSignupOfficesLoaded();
+  const desig = document.getElementById(`${scope}-designation`)?.value || "";
+  const oType = st.officeType;
+
+  let pool = catalog.filter((o) => {
+    if (oType === "BO") {
+      return (
+        !o.is_home_hub &&
+        !o.is_non_delivery &&
+        (o.office_type === "SO" || o.office_type === "HO")
+      );
+    }
+    if (oType === "SO") {
+      if (o.office_type !== "SO") return false;
+      if (desig === "Post Man" && o.is_non_delivery) return false;
+      return true;
+    }
+    return o.office_type === oType;
+  });
+
+  const q = rawVal.trim().toLowerCase();
+  if (q) {
+    pool = pool.filter((o) => {
+      const hay = `${o.office_name || ""} ${o.pin || ""} ${
+        o.parent_office_name || ""
+      }`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  if (pool.length === 0) {
+    dropdown.innerHTML = `<div class="autocomplete-item" style="cursor:default; color:var(--text-light); font-size:13px;">No matching ${escapeHTML(
+      oType || "office"
+    )} found</div>`;
+    dropdown.classList.add("show");
+    return;
+  }
+
+  dropdown.innerHTML = pool
+    .slice(0, 15)
+    .map((o) => {
+      const boArg = o.branch_office_id ? String(o.branch_office_id) : "";
+      const tagText = o.is_non_delivery
+        ? `ND • ${o.parent_office_name || o.pin || ""}`
+        : o.pin
+        ? String(o.pin)
+        : o.office_type;
+
+      return `<div class="autocomplete-item" onpointerdown="event.preventDefault(); cancelCloseDropdowns();" onclick="pickProfileOfficeOption('${escapeForOnclick(
+        scope
+      )}', '${escapeForOnclick(o.id)}', '${escapeForOnclick(
+        boArg
+      )}', '${escapeForOnclick(o.office_name)}', ${
+        o.is_non_delivery ? "true" : "false"
+      })">
+        <div class="ac-item-main">
+          <span class="ac-item-icon">🏢</span>
+          <span class="ac-item-name">${escapeHTML(o.office_name)}</span>
+        </div>
+        <span class="ac-item-pin">${escapeHTML(tagText)}</span>
+      </div>`;
+    })
+    .join("");
+  dropdown.classList.add("show");
+}
+
+function pickProfileOfficeOption(
+  scope,
+  officeId,
+  branchOfficeId,
+  officeName,
+  isNonDelivery
+) {
+  const st = profileOfficePickerState[scope];
+  if (!st) return;
+
+  st.officeId = Number(officeId);
+  st.officeName = String(officeName || "");
+  st.isNonDeliverySo = Boolean(isNonDelivery);
+
+  const offInput = document.getElementById(`${scope}-office-input`);
+  if (offInput) offInput.value = st.officeName;
+  document.getElementById(`${scope}-office-clear`)?.classList.remove("hidden");
+  closeAllDropdowns();
+
+  if (st.officeType === "BO") {
+    st.branchOfficeId = null;
+    st.branchOfficeName = "";
+    const boInput = document.getElementById(`${scope}-bo-input`);
+    if (boInput) boInput.value = "";
+    document.getElementById(`${scope}-bo-clear`)?.classList.add("hidden");
+    document.getElementById(`${scope}-bo-group`)?.classList.remove("hidden");
+    ensureSignupBosLoaded(st.officeId).then(() => {
+      if (boInput) {
+        boInput.focus();
+        handleProfileBoSearchInput(scope, boInput);
+      }
+    });
+  } else {
+    st.branchOfficeId = branchOfficeId ? Number(branchOfficeId) : null;
+    st.branchOfficeName = branchOfficeId ? st.officeName : "";
+    document.getElementById(`${scope}-bo-group`)?.classList.add("hidden");
+  }
+
+  if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+}
+
+async function handleProfileBoSearchInput(scope, inputEl) {
+  cancelCloseDropdowns();
+  const st = profileOfficePickerState[scope];
+  const dropdown = document.getElementById(`${scope}-bo-dropdown`);
+  const clearBtn = document.getElementById(`${scope}-bo-clear`);
+  if (!st || !dropdown || !inputEl || !st.officeId) return;
+
+  const rawVal = inputEl.value || "";
+  clearBtn?.classList.toggle("hidden", rawVal.length === 0);
+
+  if (
+    st.branchOfficeId &&
+    rawVal.trim().toLowerCase() !== st.branchOfficeName.trim().toLowerCase()
+  ) {
+    st.branchOfficeId = null;
+    st.branchOfficeName = "";
+    if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+  }
+
+  let bos = await ensureSignupBosLoaded(st.officeId);
+  const q = rawVal.trim().toLowerCase();
+  if (q) {
+    bos = bos.filter((b) =>
+      String(b.office_name || "")
+        .toLowerCase()
+        .includes(q)
+    );
+  }
+
+  if (bos.length === 0) {
+    dropdown.innerHTML = `<div class="autocomplete-item" style="cursor:default; color:var(--text-light); font-size:13px;">No Branch Offices found under ${escapeHTML(
+      st.officeName || "this office"
+    )}</div>`;
+    dropdown.classList.add("show");
+    return;
+  }
+
+  dropdown.innerHTML = bos
+    .slice(0, 15)
+    .map(
+      (
+        b
+      ) => `<div class="autocomplete-item" onpointerdown="event.preventDefault(); cancelCloseDropdowns();" onclick="pickProfileBoOption('${escapeForOnclick(
+        scope
+      )}', '${escapeForOnclick(b.id)}', '${escapeForOnclick(b.office_name)}')">
+        <div class="ac-item-main">
+          <span class="ac-item-icon">📮</span>
+          <span class="ac-item-name">${escapeHTML(b.office_name)}</span>
+        </div>
+        <span class="ac-item-pin">BO</span>
+      </div>`
+    )
+    .join("");
+  dropdown.classList.add("show");
+}
+
+function pickProfileBoOption(scope, boId, boName) {
+  const st = profileOfficePickerState[scope];
+  if (!st) return;
+
+  st.branchOfficeId = Number(boId);
+  st.branchOfficeName = String(boName || "");
+  const boInput = document.getElementById(`${scope}-bo-input`);
+  if (boInput) boInput.value = st.branchOfficeName;
+  document.getElementById(`${scope}-bo-clear`)?.classList.remove("hidden");
+  closeAllDropdowns();
+  if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+}
+
+function hydrateEditProfileOfficePicker(profileData) {
+  const st = profileOfficePickerState["edit-profile"];
+  if (!st) return;
+
+  const desig = profileData?.designation || "";
+  const oType = String(profileData?.office_type || "").toUpperCase();
+  const officeId = profileData?.office_id
+    ? Number(profileData.office_id)
+    : null;
+  const branchId = profileData?.branch_office_id
+    ? Number(profileData.branch_office_id)
+    : null;
+  const fmt = formatProfileOfficeDisplay(profileData);
+
+  let parentName = String(profileData?.office_name || "").trim();
+  if (!parentName && officeId && typeof getDeliveryOfficeById === "function") {
+    parentName = getDeliveryOfficeById(officeId)?.office_name || "";
+  }
+
+  st.origDesignation = desig;
+  st.origOfficeType = oType;
+  st.origOfficeId = officeId;
+  st.origBranchOfficeId = branchId;
+  st.origOfficeAdminVerified = Boolean(profileData?.office_admin_verified);
+
+  st.officeType = oType;
+  st.officeId = officeId;
+  st.branchOfficeId = branchId;
+  st.isNonDeliverySo = Boolean(oType === "SO" && branchId);
+
+  if (oType === "BO") {
+    st.officeName = parentName;
+    st.branchOfficeName = fmt.primary || "";
+  } else if (oType === "SO" && branchId) {
+    st.officeName = fmt.primary || "";
+    st.branchOfficeName = fmt.primary || "";
+  } else {
+    st.officeName = parentName;
+    st.branchOfficeName = "";
+  }
+
+  handleProfileOfficeDesignationChange("edit-profile", true);
+
+  const offInput = document.getElementById("edit-profile-office-input");
+  const offClear = document.getElementById("edit-profile-office-clear");
+  if (offInput) offInput.value = st.officeName || "";
+  offClear?.classList.toggle("hidden", !st.officeName);
+
+  const boGroup = document.getElementById("edit-profile-bo-group");
+  const boInput = document.getElementById("edit-profile-bo-input");
+  const boClear = document.getElementById("edit-profile-bo-clear");
+  if (oType === "BO" && officeId) {
+    boGroup?.classList.remove("hidden");
+    if (boInput) boInput.value = st.branchOfficeName || "";
+    boClear?.classList.toggle("hidden", !st.branchOfficeName);
+  } else {
+    boGroup?.classList.add("hidden");
+    if (boInput) boInput.value = "";
+    boClear?.classList.add("hidden");
+  }
+
+  syncEditProfileAdminPauseNote();
+}
+
+function validateProfileOfficeSelection(scope, requireSelection = true) {
+  const st = profileOfficePickerState[scope];
+  const desig = document.getElementById(`${scope}-designation`)?.value || "";
+  const oType = document.getElementById(`${scope}-office-type`)?.value || "";
+  const offTyped = (
+    document.getElementById(`${scope}-office-input`)?.value || ""
+  ).trim();
+
+  if (!requireSelection && !st.officeId && !offTyped && !st.origOfficeId) {
+    return {
+      ok: true,
+      office_type: null,
+      office_id: null,
+      branch_office_id: null,
+      office_name: null,
+      branch_office_name: null,
+    };
+  }
+
+  if (!desig) {
+    return { ok: false, error: "Please select your designation." };
+  }
+  if (!oType) {
+    return { ok: false, error: "Please select your Office Type." };
+  }
+  if (!st.officeId) {
+    return {
+      ok: false,
+      error:
+        oType === "BO"
+          ? "Please select your Parent SO / HO from the list."
+          : `Please select your ${oType} from the list.`,
+    };
+  }
+  if (oType === "BO" && !st.branchOfficeId) {
+    return {
+      ok: false,
+      error: "Please select your Branch Office (BO) from the list.",
+    };
+  }
+  if (desig === "Post Man" && st.isNonDeliverySo) {
+    return {
+      ok: false,
+      error: "Post Man can only be linked to a Delivery SO or HO.",
+    };
+  }
+
+  return {
+    ok: true,
+    office_type: oType,
+    office_id: st.officeId,
+    branch_office_id: st.branchOfficeId || null,
+    office_name:
+      oType === "BO" || !st.isNonDeliverySo
+        ? st.officeName
+        : (typeof getDeliveryOfficeById === "function"
+            ? getDeliveryOfficeById(st.officeId)?.office_name
+            : null) || st.officeName,
+    branch_office_name: st.branchOfficeId ? st.branchOfficeName : null,
+  };
 }
 
 function switchToSignUpFromAlert() {
@@ -827,12 +1525,26 @@ async function handleAuth() {
       return showAlert("Please enter a valid 10-digit mobile number.");
     }
 
+    const officeCheck = validateProfileOfficeSelection("signup", true);
+    if (!officeCheck.ok) {
+      splashScreen.classList.add("hidden-splash");
+      return showAlert(officeCheck.error);
+    }
+
     const { data: signUpData, error: authError } =
       await supabaseClient.auth.signUp({
         email,
         password,
         options: {
-          data: { name, employee_id: employeeId, mobile, designation },
+          data: {
+            name,
+            employee_id: employeeId,
+            mobile,
+            designation,
+            office_type: officeCheck.office_type,
+            office_id: officeCheck.office_id,
+            branch_office_id: officeCheck.branch_office_id,
+          },
           emailRedirectTo: window.location.origin + window.location.pathname,
         },
       });
@@ -867,7 +1579,7 @@ async function handleAuth() {
       const { data: newProfile, error: newProfileErr } = await supabaseClient
         .from("profiles")
         .select(
-          "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
+          "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
         )
         .eq("id", signUpUser.id)
         .maybeSingle();
@@ -1002,7 +1714,7 @@ async function handleAuth() {
     const { data: profileData, error: profileError } = await supabaseClient
       .from("profiles")
       .select(
-        "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
+        "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
       )
       .eq("id", authData.user.id)
       .single();
@@ -1165,6 +1877,10 @@ function clearSessionCachesAndState() {
   isCurrentUserAdmin = false;
   isCurrentUserSuperadmin = false;
   currentUserId = null;
+  currentUserOfficeId = null;
+  currentUserOfficeAdminId = null;
+  signupOfficesCache = [];
+  signupBosCacheByParent.clear();
 
   localStorage.removeItem("dakmitra_cached_profile");
   localStorage.removeItem("dakmitra_members_cache");
@@ -1359,7 +2075,7 @@ async function signInWithDevice() {
     const { data: profileData, error: profileError } = await supabaseClient
       .from("profiles")
       .select(
-        "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note"
+        "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
       )
       .eq("id", user.id)
       .single();
@@ -1488,14 +2204,47 @@ function renderUserProfileUI(profileData, userEmail) {
   document.getElementById("profile-page-mobile").textContent = mobile;
   document.getElementById("profile-page-email").textContent = userEmail;
 
+  const officeDisplay = formatProfileOfficeDisplay(profileData);
+  const officePageEl = document.getElementById("profile-page-office");
+  const officeSubEl = document.getElementById("profile-page-office-sub");
+  if (officePageEl) {
+    officePageEl.textContent = officeDisplay.primary || "Not Assigned";
+  }
+  if (officeSubEl) {
+    const subParts = [];
+    if (officeDisplay.secondary) subParts.push(officeDisplay.secondary);
+    const isEligibleAdminRole =
+      !profileData?.branch_office_id &&
+      Boolean(profileData?.office_id) &&
+      ((designation === "Post Master (PM)" &&
+        profileData?.office_type === "HO") ||
+        (designation === "Sub Post Master (SPM)" &&
+          profileData?.office_type === "SO"));
+    if (isEligibleAdminRole && !isCurrentUserAdmin) {
+      subParts.push(
+        profileData?.office_admin_verified
+          ? "🛡️ Office Admin Active"
+          : "⏳ Office Admin Pending Verification"
+      );
+    }
+    officeSubEl.textContent = subParts.join(" • ");
+    officeSubEl.classList.toggle("hidden", subParts.length === 0);
+  }
+
   const nameInput = document.getElementById("edit-profile-name");
   const mobileInput = document.getElementById("edit-profile-mobile");
   const desigSelect = document.getElementById("edit-profile-designation");
   if (nameInput) nameInput.value = name;
   if (mobileInput) mobileInput.value = profileData?.mobile || "";
-  if (desigSelect && profileData?.designation) {
-    desigSelect.value = profileData.designation;
+  if (desigSelect) {
+    const rawDesig = profileData?.designation || "";
+    const hasOption = Array.from(desigSelect.options).some(
+      (opt) => opt.value === rawDesig && rawDesig !== ""
+    );
+    desigSelect.value = hasOption ? rawDesig : "";
   }
+  hydrateEditProfileOfficePicker(profileData);
+
   const showMobileToggle = document.getElementById("edit-profile-show-mobile");
   if (showMobileToggle) {
     showMobileToggle.checked = profileData?.show_mobile !== false;
@@ -1528,8 +2277,16 @@ async function saveProfileDetails() {
   ).value;
 
   if (!newName) return showToast("⚠️ Name cannot be empty.");
+  if (!newDesignation) {
+    return showToast("⚠️ Please select your designation.", "warning");
+  }
   if (newMobile && !/^\d{10}$/.test(newMobile)) {
     return showToast("⚠️ Please enter a valid 10-digit mobile number.");
+  }
+
+  const officeCheck = validateProfileOfficeSelection("edit-profile", false);
+  if (!officeCheck.ok) {
+    return showToast("⚠️ " + officeCheck.error, "warning");
   }
 
   const btn = document.getElementById("save-profile-btn");
@@ -1559,15 +2316,21 @@ async function saveProfileDetails() {
     document.getElementById("edit-profile-show-mobile")?.checked !== false;
 
   if (session) {
-    const { error } = await supabaseClient
+    const prevWasOfficeAdmin = Boolean(currentUserOfficeAdminId);
+    const { data: updatedProf, error } = await supabaseClient
       .from("profiles")
       .update({
         name: newName,
         mobile: newMobile || null,
         designation: newDesignation,
         show_mobile: showMobile,
+        office_type: officeCheck.office_type,
+        office_id: officeCheck.office_id,
+        branch_office_id: officeCheck.branch_office_id,
       })
-      .eq("id", session.user.id);
+      .eq("id", session.user.id)
+      .select("office_type, office_id, branch_office_id, office_admin_verified")
+      .single();
 
     if (error) {
       btn.classList.remove("is-loading");
@@ -1576,6 +2339,23 @@ async function saveProfileDetails() {
       alert("Error updating profile: " + error.message);
       return;
     }
+
+    const isEligibleNow =
+      !updatedProf?.branch_office_id &&
+      Boolean(updatedProf?.office_id) &&
+      ((newDesignation === "Post Master (PM)" &&
+        updatedProf?.office_type === "HO") ||
+        (newDesignation === "Sub Post Master (SPM)" &&
+          updatedProf?.office_type === "SO"));
+    const nextOfficeAdminId =
+      isEligibleNow && updatedProf?.office_admin_verified
+        ? Number(updatedProf.office_id)
+        : null;
+
+    currentUserOfficeId = updatedProf?.office_id
+      ? Number(updatedProf.office_id)
+      : null;
+    currentUserOfficeAdminId = nextOfficeAdminId;
 
     let cachedProfile = {};
     try {
@@ -1586,24 +2366,54 @@ async function saveProfileDetails() {
     cachedProfile.mobile = newMobile || null;
     cachedProfile.designation = newDesignation;
     cachedProfile.show_mobile = showMobile;
+    cachedProfile.office_type = updatedProf?.office_type || null;
+    cachedProfile.office_id = updatedProf?.office_id || null;
+    cachedProfile.office_name = officeCheck.office_name || null;
+    cachedProfile.branch_office_id = updatedProf?.branch_office_id || null;
+    cachedProfile.branch_office_name = officeCheck.branch_office_name || null;
+    cachedProfile.office_admin_verified = Boolean(
+      updatedProf?.office_admin_verified
+    );
+    cachedProfile.office_admin_office_id = nextOfficeAdminId;
+
     userProfileCache.delete(String(session.user.id));
     membersDirectoryLoaded = false;
+    localStorage.removeItem("dakmitra_members_cache");
     localStorage.setItem(
       "dakmitra_cached_profile",
       JSON.stringify(cachedProfile)
     );
+    if (typeof ensureMembersDirectoryWarmed === "function") {
+      ensureMembersDirectoryWarmed(true).then(() => {
+        if (typeof refreshSearchInPlace === "function")
+          refreshSearchInPlace(true);
+        if (typeof refreshDirectoryInPlace === "function")
+          refreshDirectoryInPlace();
+      });
+    }
 
     renderUserProfileUI(cachedProfile, session.user.email);
+    if (typeof applyAdminUI === "function") applyAdminUI();
 
     btn.classList.remove("is-loading");
     btn.classList.add("is-success");
     btnContent.innerHTML = `
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-          <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
-        </svg>
-        <span>Changes Saved!</span>
-      `;
-    showToast("✨ Profile updated successfully!");
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
+          </svg>
+          <span>Changes Saved!</span>
+        `;
+
+    const wasPaused =
+      !isCurrentUserSuperadmin &&
+      ((prevWasOfficeAdmin && !nextOfficeAdminId) ||
+        (isEligibleNow && !updatedProf?.office_admin_verified));
+    showToast(
+      wasPaused
+        ? "⏳ Profile saved! Office Admin rights are paused pending verification."
+        : "✨ Profile updated successfully!",
+      wasPaused ? "warning" : "success"
+    );
 
     setTimeout(() => {
       btn.classList.remove("is-success");
@@ -2370,9 +3180,11 @@ function renderUserProfileLink(userId, displayName, extraClass = "") {
 const MEMBER_ROLE_CHIPS = [
   { key: "all", label: "All" },
   { key: "admin", label: "🛡️ Admins" },
-  { key: "Sorting Assistant (SA)", label: "SA" },
+  { key: "Post Master (PM)", label: "PM" },
+  { key: "Sub Post Master (SPM)", label: "SPM" },
   { key: "Postal Assistant (PA)", label: "PA" },
   { key: "Post Man", label: "Post Man" },
+  { key: "Sorting Assistant (SA)", label: "SA" },
   { key: "Multi Tasking Staff (MTS)", label: "MTS" },
   { key: "Branch Post Master (BPM)", label: "BPM" },
   { key: "Assistant Branch Post Master (ABPM)", label: "ABPM" },
@@ -2468,7 +3280,7 @@ function renderMembersListUI() {
     ? membersDirectoryData.filter((m) => {
         const hay = `${m.name || ""} ${m.employee_id || ""} ${
           m.designation || ""
-        }`.toLowerCase();
+        } ${m.office_name || ""} ${m.branch_office_name || ""}`.toLowerCase();
         return hay.includes(q);
       })
     : membersDirectoryData;
@@ -2527,6 +3339,12 @@ function renderMembersListUI() {
       const isSelf = currentUserId && String(m.id) === String(currentUserId);
       const desig = m.designation || "Employee";
       const empId = m.employee_id || "No ID";
+      const officeDisp = formatProfileOfficeDisplay(m);
+      const roleBadgeHtml = m.is_admin
+        ? getAdminBadgeHTML()
+        : m.is_office_admin
+        ? getOfficeAdminBadgeHTML()
+        : "";
 
       return `
         <button
@@ -2540,13 +3358,20 @@ function renderMembersListUI() {
           <div class="member-info">
             <div class="member-name-row">
               <span class="member-name">${escapeHTML(name)}</span>
-              ${m.is_admin ? getAdminBadgeHTML() : ""}
+              ${roleBadgeHtml}
               ${isSelf ? `<span class="member-you-badge">You</span>` : ""}
             </div>
             <div class="member-meta">
               <span>${escapeHTML(desig)}</span>
               <span>•</span>
               <span>🆔 ${escapeHTML(empId)}</span>
+              ${
+                officeDisp.primary
+                  ? `<span>•</span><span>🏢 ${escapeHTML(
+                      officeDisp.primary
+                    )}</span>`
+                  : ""
+              }
             </div>
           </div>
           <svg class="member-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -2676,32 +3501,53 @@ function renderUserProfileModalContent(profile, isOfflineBasic = false) {
     </div>
 
     <div style="padding: 0 20px;">
-      <div style="display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
-        <h3 style="font-size: 20px; font-weight: 800; color: var(--text); margin: 0;">
-          ${escapeHTML(name)}
-        </h3>
-        ${profile.is_admin ? getAdminBadgeHTML() : ""}
-        ${isSelf ? `<span class="member-you-badge">You</span>` : ""}
-      </div>
+    <div style="display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
+    <h3 style="font-size: 20px; font-weight: 800; color: var(--text); margin: 0;">
+      ${escapeHTML(name)}
+    </h3>
+    ${
+      profile.is_admin
+        ? getAdminBadgeHTML()
+        : profile.is_office_admin
+        ? getOfficeAdminBadgeHTML()
+        : ""
+    }
+    ${isSelf ? `<span class="member-you-badge">You</span>` : ""}
+  </div>
 
-      <div class="sidebar-designation" style="margin: 0 auto 4px; font-size: 12px; padding: 5px 12px;">
-        ${escapeHTML(designation)}
-      </div>
-    </div>
+  <div class="sidebar-designation" style="margin: 0 auto 4px; font-size: 12px; padding: 5px 12px;">
+    ${escapeHTML(designation)}
+  </div>
+</div>
 
-    ${statsHtml}
+${statsHtml}
 
-    <div class="profile-info-grid" style="padding: 14px 20px 18px;">
-      <div class="profile-detail-box">
-        <span>Employee ID</span>
-        <strong>${escapeHTML(empId)}</strong>
-      </div>
-      <div class="profile-detail-box">
-        <span>Mobile Number</span>
-        ${mobileValueHtml}
-      </div>
-      ${memberSinceHtml}
-    </div>
+<div class="profile-info-grid" style="padding: 14px 20px 18px;">
+  <div class="profile-detail-box">
+    <span>Employee ID</span>
+    <strong>${escapeHTML(empId)}</strong>
+  </div>
+  <div class="profile-detail-box">
+    <span>Mobile Number</span>
+    ${mobileValueHtml}
+  </div>
+  ${(() => {
+    const offDisp = formatProfileOfficeDisplay(profile);
+    if (!offDisp.primary) return "";
+    return `<div class="profile-detail-box" style="grid-column: 1 / -1">
+      <span>Office</span>
+      <strong>🏢 ${escapeHTML(offDisp.primary)}</strong>
+      ${
+        offDisp.secondary
+          ? `<div style="font-size: 11.5px; color: var(--text-light); margin-top: 3px; font-weight: 600;">${escapeHTML(
+              offDisp.secondary
+            )}</div>`
+          : ""
+      }
+    </div>`;
+  })()}
+  ${memberSinceHtml}
+</div>
   `;
 
   if (actionsEl) {

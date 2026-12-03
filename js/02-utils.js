@@ -2208,11 +2208,24 @@ function confirmBulkSameOfficeUpload({
       <div class="confirm-chips-wrap">${previewChipsHtml}${extraChipsHtml}</div>
     </div>
 
-    ${buildUploadDestinationHTML(false)}
+    ${buildUploadDestinationHTML(
+      Boolean(
+        isCurrentUserAdmin ||
+          (typeof getDeliveryOfficeByName === "function" &&
+            typeof canAdminOffice === "function" &&
+            canAdminOffice(getDeliveryOfficeByName(office)?.id))
+      )
+    )}
   `;
 
   let skipDuplicates = defaultSkipDups;
-  const actionVerb = isCurrentUserAdmin ? "Add" : "Submit";
+  const isEffBulkAdmin = Boolean(
+    isCurrentUserAdmin ||
+      (typeof getDeliveryOfficeByName === "function" &&
+        typeof canAdminOffice === "function" &&
+        canAdminOffice(getDeliveryOfficeByName(office)?.id))
+  );
+  const actionVerb = isEffBulkAdmin ? "Add" : "Submit";
   const formatSubmitLabel = (count) =>
     count <= 0
       ? "0 New Addresses"

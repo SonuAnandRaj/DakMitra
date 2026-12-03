@@ -11,8 +11,29 @@ function closeEditRecordModal() {
   activeInlineEditRecord = null;
 }
 
+function canDirectEditRecord(oldOfficeName, newOfficeName = oldOfficeName) {
+  if (isCurrentUserAdmin || isCurrentUserSuperadmin) return true;
+  if (typeof canAdminOffice !== "function") return false;
+  const oldRec =
+    typeof getDeliveryOfficeByName === "function"
+      ? getDeliveryOfficeByName(oldOfficeName)
+      : null;
+  const newRec =
+    typeof getDeliveryOfficeByName === "function"
+      ? getDeliveryOfficeByName(newOfficeName)
+      : null;
+  return Boolean(
+    oldRec && newRec && canAdminOffice(oldRec.id) && canAdminOffice(newRec.id)
+  );
+}
+
 function getInlineSaveBtnDefaultHTML() {
-  const label = isCurrentUserAdmin ? "Save Changes" : "Submit Edit";
+  const oldOff = activeInlineEditRecord?.oldOffice || "";
+  const curOff =
+    document.getElementById("inline-edit-office")?.value.trim() || oldOff;
+  const label = canDirectEditRecord(oldOff, curOff)
+    ? "Save Changes"
+    : "Submit Edit";
   return `
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
@@ -100,9 +121,9 @@ function saveInlineEditRecord() {
     typeof getDeliveryOfficeByName === "function"
       ? getDeliveryOfficeByName(newOfficeInput)
       : null;
-  if (!officeRec) {
+  if (!officeRec || officeRec.is_home_hub) {
     return showToast(
-      `⚠️ Unknown Delivery Office "${newOfficeInput}". Please select an existing office.`,
+      `⚠️ Unknown Delivery Office "${newOfficeInput}". Please select a delivery office from the list.`,
       "warning"
     );
   }
@@ -161,13 +182,20 @@ function saveInlineEditRecord() {
     ${buildSameOfficeVariantWarningHTML(analysis)}
     ${buildCrossOfficeWarningHTML(analysis)}
     ${verifyNoteHtml}
-    ${buildUploadDestinationHTML(false)}
+    ${buildUploadDestinationHTML(
+      canDirectEditRecord(recordSnapshot.oldOffice, newOffice)
+    )}
   `;
 
+  const isEffEditAdmin = canDirectEditRecord(
+    recordSnapshot.oldOffice,
+    newOffice
+  );
+
   showCustomConfirm(
-    isCurrentUserAdmin ? "Confirm Record Edit" : "Submit Record Edit?",
+    isEffEditAdmin ? "Confirm Record Edit" : "Submit Record Edit?",
     "Review the changes below before saving.",
-    isCurrentUserAdmin ? "Save Changes" : "Submit Edit",
+    isEffEditAdmin ? "Save Changes" : "Submit Edit",
     () => {
       executeInlineEditSave({ recordSnapshot, newAddress, officeRec });
     },
@@ -224,7 +252,7 @@ async function executeInlineEditSave({
   };
 
   try {
-    if (isCurrentUserAdmin) {
+    if (canDirectEditRecord(recordSnapshot.oldOffice, newOffice)) {
       const { error } = await supabaseClient.rpc("admin_direct_submit", {
         request_payloads: [reqData],
       });
@@ -289,12 +317,22 @@ function highlightUpdatedRecord(id) {
 
 // --- DELETE SINGLE RECORD ---
 function deleteRecord(id) {
+  const liveRec = (cachedPostOffices || []).find(
+    (r) => String(r.id) === String(id)
+  );
+  const isEffDelAdmin = Boolean(
+    isCurrentUserAdmin ||
+      (liveRec &&
+        typeof canAdminOffice === "function" &&
+        canAdminOffice(liveRec.office_id))
+  );
+
   let title = "Request Deletion?";
   let message =
     "This will submit a deletion request to the community for approval. Continue?";
   let btnText = "Request Delete";
 
-  if (isCurrentUserAdmin) {
+  if (isEffDelAdmin) {
     title = "Admin: Force Delete?";
     message =
       "As an Admin, this deletion will be applied immediately without requiring community votes. Continue?";
@@ -319,7 +357,7 @@ function deleteRecord(id) {
       requested_by: session.user.id,
     };
 
-    if (isCurrentUserAdmin) {
+    if (isEffDelAdmin) {
       try {
         const { error } = await supabaseClient.rpc("admin_direct_submit", {
           request_payloads: [reqData],
@@ -493,6 +531,13 @@ async function viewHistory(postOfficeId) {
           approverHtml = `
             <div style="font-size: 12px; color: var(--success-text); margin-top: 4px;">
               ✅ <b>Admin Approved</b> (Approved by: ${approverLink} - ${escapeHTML(
+            approverId
+          )})
+            </div>`;
+        } else if (appProfile.is_office_admin) {
+          approverHtml = `
+            <div style="font-size: 12px; color: var(--success-text); margin-top: 4px;">
+              🛡️ <b>Office Admin Approved</b> (Approved by: ${approverLink} - ${escapeHTML(
             approverId
           )})
             </div>`;
@@ -1398,13 +1443,31 @@ function updateManualSubmitCount() {
     "#manual-entries-container .manual-entry-row"
   );
   let readyCount = 0;
+  let allAdminRows = true;
   rows.forEach((row) => {
     const a = row.querySelector(".manual-address")?.value.trim();
     const o = row.querySelector(".manual-office")?.value.trim();
-    if (a && o) readyCount++;
+    if (a && o) {
+      readyCount++;
+      if (!isCurrentUserAdmin) {
+        const rec =
+          typeof getDeliveryOfficeByName === "function"
+            ? getDeliveryOfficeByName(o)
+            : null;
+        if (
+          !rec ||
+          rec.is_home_hub ||
+          typeof canAdminOffice !== "function" ||
+          !canAdminOffice(rec.id)
+        ) {
+          allAdminRows = false;
+        }
+      }
+    }
   });
 
-  const actionVerb = isCurrentUserAdmin ? "Add" : "Submit";
+  const isEffAdmin = isCurrentUserAdmin || (readyCount > 0 && allAdminRows);
+  const actionVerb = isEffAdmin ? "Add" : "Submit";
   const label =
     readyCount > 0
       ? `${actionVerb} ${readyCount} ${readyCount === 1 ? "Record" : "Records"}`
@@ -1461,7 +1524,7 @@ async function submitMultipleRecords() {
       typeof getDeliveryOfficeByName === "function"
         ? getDeliveryOfficeByName(office)
         : null;
-    if (!officeRec) {
+    if (!officeRec || officeRec.is_home_hub) {
       if (!unknownOffices.includes(office)) unknownOffices.push(office);
       return;
     }
@@ -1657,11 +1720,24 @@ async function submitMultipleRecords() {
       <div class="confirm-chips-wrap">${previewChipsHtml}</div>
     </div>
 
-    ${buildUploadDestinationHTML(false)}
+    ${buildUploadDestinationHTML(
+      analysis.items.length > 0 &&
+        analysis.items.every(
+          (it) =>
+            typeof canAdminOffice === "function" &&
+            canAdminOffice(it.officeRec.id)
+        )
+    )}
   `;
 
   let skipDuplicates = defaultSkipDups;
-  const actionVerb = isCurrentUserAdmin ? "Add" : "Submit";
+  const isEffManualAdmin =
+    analysis.items.length > 0 &&
+    analysis.items.every(
+      (it) =>
+        typeof canAdminOffice === "function" && canAdminOffice(it.officeRec.id)
+    );
+  const actionVerb = isEffManualAdmin ? "Add" : "Submit";
   const formatLabel = (count) =>
     count <= 0
       ? "0 New Records"
@@ -1722,8 +1798,15 @@ async function executeMultipleRecordsSubmit(finalItems) {
   delete btn.dataset.originalHtml;
   setButtonState(btn, "loading", "Submitting...");
 
+  const isEffManualAdmin =
+    finalItems.length > 0 &&
+    finalItems.every(
+      (it) =>
+        typeof canAdminOffice === "function" && canAdminOffice(it.officeRec.id)
+    );
+
   try {
-    if (isCurrentUserAdmin) {
+    if (isEffManualAdmin) {
       const { error } = await supabaseClient.rpc("admin_direct_submit", {
         request_payloads: payloads,
       });
@@ -1892,10 +1975,24 @@ function syncUploadAdminUI() {
   if (excelTabBtn) excelTabBtn.classList.toggle("hidden", !canExcel);
   if (tabsWrap) tabsWrap.classList.toggle("has-excel-tab", canExcel);
 
+  const officeAdminRec =
+    !canExcel &&
+    currentUserOfficeAdminId &&
+    typeof getDeliveryOfficeById === "function"
+      ? getDeliveryOfficeById(currentUserOfficeAdminId)
+      : null;
+
   if (roleBanner) {
-    roleBanner.classList.toggle("is-admin", canExcel);
+    roleBanner.classList.toggle(
+      "is-admin",
+      canExcel || Boolean(officeAdminRec)
+    );
     roleBanner.innerHTML = canExcel
       ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg><span style="flex: 1; min-width: 0;"><strong>Admin Mode:</strong> Records publish directly.</span><button type="button" class="dm-btn dm-btn-secondary dm-btn-sm upload-past-batches-btn" onclick="openPastBatchesModal()">🗂️ Past Batches</button>`
+      : officeAdminRec
+      ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg><span><strong>Office Admin (${escapeHTML(
+          officeAdminRec.office_name
+        )}):</strong> Records for your office publish directly; other offices go to Approvals.</span>`
       : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg><span>Submissions go to <strong>Approvals</strong> for colleague review before publishing.</span>`;
   }
 
@@ -1983,7 +2080,19 @@ function updateBulkAddressPreview() {
     !submitBtn.classList.contains("is-loading") &&
     !submitBtn.classList.contains("is-success")
   ) {
-    const actionVerb = isCurrentUserAdmin ? "Add" : "Submit";
+    const bulkOffVal =
+      document.getElementById("bulk-office-input")?.value.trim() || "";
+    const bulkOffRec =
+      bulkOffVal && typeof getDeliveryOfficeByName === "function"
+        ? getDeliveryOfficeByName(bulkOffVal)
+        : null;
+    const isEffBulkAdmin = Boolean(
+      isCurrentUserAdmin ||
+        (bulkOffRec &&
+          typeof canAdminOffice === "function" &&
+          canAdminOffice(bulkOffRec.id))
+    );
+    const actionVerb = isEffBulkAdmin ? "Add" : "Submit";
     const iconSvg =
       bulkAddPriority === 1 ? UPLOAD_ICON_BOLT_SVG : UPLOAD_ICON_UP_SVG;
     const label =
@@ -2035,9 +2144,9 @@ async function submitBulkSameOffice() {
     typeof getDeliveryOfficeByName === "function"
       ? getDeliveryOfficeByName(officeInput)
       : null;
-  if (!officeRec) {
+  if (!officeRec || officeRec.is_home_hub) {
     return showToast(
-      `⚠️ Unknown Delivery Office "${officeInput}". Please select an existing office.`,
+      `⚠️ Unknown Delivery Office "${officeInput}". Please select a delivery office from the list.`,
       "warning"
     );
   }
@@ -2141,7 +2250,7 @@ async function executeBulkSameOfficeSubmit({
       requested_by: session.user.id,
     }));
 
-    if (isCurrentUserAdmin) {
+    if (canAdminOffice(officeRec.id)) {
       const { error } = await supabaseClient.rpc("admin_direct_submit", {
         request_payloads: payloads,
       });
@@ -2204,7 +2313,11 @@ function getOfficePinMap() {
     cachedDeliveryOffices.length > 0
   ) {
     cachedDeliveryOffices.forEach((row) => {
-      if (row.office_name && !officeMap.has(row.office_name)) {
+      if (
+        row.office_name &&
+        !row.is_home_hub &&
+        !officeMap.has(row.office_name)
+      ) {
         officeMap.set(row.office_name, row.pin ? String(row.pin) : "");
       }
     });
@@ -2278,6 +2391,7 @@ function pickOfficeOption(itemEl, office, pin, mode) {
     if (input) input.value = office;
     if (pinInput && pin) pinInput.value = pin;
     if (clearBtn) clearBtn.classList.remove("hidden");
+    refreshInlineEditSaveBtnLabel();
   } else if (mode === "manual") {
     const wrapper = itemEl.closest(".autocomplete-wrapper");
     const row = wrapper?.closest(".manual-entry-row");
@@ -2311,6 +2425,21 @@ function pickOfficeOption(itemEl, office, pin, mode) {
   closeAllDropdowns();
 }
 
+function refreshInlineEditSaveBtnLabel() {
+  const saveBtn = document.getElementById("inline-edit-save-btn");
+  const saveBtnContent = document.getElementById(
+    "inline-edit-save-btn-content"
+  );
+  if (
+    saveBtn &&
+    saveBtnContent &&
+    !saveBtn.classList.contains("is-loading") &&
+    !saveBtn.classList.contains("is-success")
+  ) {
+    saveBtnContent.innerHTML = getInlineSaveBtnDefaultHTML();
+  }
+}
+
 function handleInlineEditOfficeInput(inputElement) {
   renderOfficeAutocomplete({
     inputEl: inputElement,
@@ -2319,6 +2448,7 @@ function handleInlineEditOfficeInput(inputElement) {
     pinInputEl: document.getElementById("inline-edit-pin"),
     mode: "inline",
   });
+  refreshInlineEditSaveBtnLabel();
 }
 
 function clearInlineEditOffice() {
@@ -2549,9 +2679,10 @@ async function uploadExcel() {
         );
       };
 
-      // Build fast 6-digit PIN -> Delivery Office lookup map
+      // Build fast 6-digit PIN -> Delivery Office lookup map (excludes Home Hubs)
       const deliveryByPinMap = new Map();
       cachedDeliveryOffices.forEach((d) => {
+        if (d?.is_home_hub) return;
         const pinStr = String(d?.pin ?? "").trim();
         if (/^\d{6}$/.test(pinStr)) {
           deliveryByPinMap.set(pinStr, d);
@@ -2636,7 +2767,7 @@ async function uploadExcel() {
             typeof getDeliveryOfficeByName === "function"
               ? getDeliveryOfficeByName(office)
               : null;
-          if (!officeRec) {
+          if (!officeRec || officeRec.is_home_hub) {
             unknownOffices.add(office);
             continue;
           }
@@ -3228,9 +3359,13 @@ async function downloadSampleExcel() {
 
   const offices =
     Array.isArray(cachedDeliveryOffices) && cachedDeliveryOffices.length > 0
-      ? [...cachedDeliveryOffices].sort((a, b) =>
-          String(a.office_name || "").localeCompare(String(b.office_name || ""))
-        )
+      ? cachedDeliveryOffices
+          .filter((d) => !d.is_home_hub)
+          .sort((a, b) =>
+            String(a.office_name || "").localeCompare(
+              String(b.office_name || "")
+            )
+          )
       : [
           { office_name: "Chopan SO", office_type: "SO", pin: 231205 },
           { office_name: "Bijaipur SO", office_type: "SO", pin: 231303 },

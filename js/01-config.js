@@ -345,6 +345,22 @@ let currentMode = "signin";
 let isCurrentUserAdmin = false;
 let isCurrentUserSuperadmin = false;
 let currentUserId = null;
+let currentUserOfficeId = null;
+let currentUserOfficeAdminId = null;
+
+function canAdminOffice(officeId) {
+  if (isCurrentUserSuperadmin || isCurrentUserAdmin) return true;
+  if (
+    currentUserOfficeAdminId === null ||
+    currentUserOfficeAdminId === undefined ||
+    officeId === null ||
+    officeId === undefined ||
+    officeId === ""
+  ) {
+    return false;
+  }
+  return Number(currentUserOfficeAdminId) === Number(officeId);
+}
 
 let cachedPostOffices = [];
 let currentFilteredData = [];

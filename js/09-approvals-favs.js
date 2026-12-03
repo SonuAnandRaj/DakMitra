@@ -352,6 +352,19 @@ function syncApprovalsFilterUI() {
     .getElementById("appr-chip-my-resolved")
     ?.classList.toggle("active", approvalsFilters.resolvedOnlyMine);
 
+  const myOfficeChip = document.getElementById("appr-chip-my-office");
+  if (myOfficeChip) {
+    const myOffName = getMyApprovalsOfficeName();
+    myOfficeChip.classList.toggle("hidden", !myOffName);
+    if (myOffName) {
+      myOfficeChip.classList.toggle(
+        "active",
+        approvalsFilters.office.trim().toLowerCase() === myOffName.toLowerCase()
+      );
+      myOfficeChip.title = `Filter approvals for ${myOffName}`;
+    }
+  }
+
   // Sync User role row
   const roleRow = document.getElementById("appr-user-role-row");
   if (roleRow) {
@@ -581,6 +594,27 @@ function handleApprovalsSearchInput(inputEl) {
   approvalsSearchDebounce = setTimeout(() => {
     applyApprovalsFilters(true);
   }, 280);
+}
+
+function getMyApprovalsOfficeName() {
+  const targetId = currentUserOfficeAdminId || currentUserOfficeId;
+  if (!targetId || typeof getDeliveryOfficeById !== "function") return "";
+  const rec = getDeliveryOfficeById(targetId);
+  if (!rec || rec.is_home_hub) return "";
+  return rec.office_name || "";
+}
+
+function toggleApprovalsMyOfficeChip() {
+  const myOffName = getMyApprovalsOfficeName();
+  if (!myOffName) return;
+  if (navigator.vibrate) navigator.vibrate(18);
+  if (
+    approvalsFilters.office.trim().toLowerCase() === myOffName.toLowerCase()
+  ) {
+    clearApprovalsOfficeFilter();
+  } else {
+    selectApprovalsOffice(myOffName);
+  }
 }
 
 function toggleApprovalsActionChip(action) {
@@ -1496,7 +1530,7 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
             : ""
         }
         ${
-          isCurrentUserAdmin && !isOwnRequest
+          (isCurrentUserAdmin || req.can_office_admin) && !isOwnRequest
             ? `<button onclick="rejectRequest('${safeReqIdJs}')" class="dm-btn dm-btn-danger-soft dm-btn-sm">👎 Reject</button>`
             : ""
         }
@@ -1899,6 +1933,7 @@ async function loadApprovalsBatch(forceStart = false) {
                 po_is_deleted: r.po_is_deleted,
                 requester_name: r.requester_name,
                 vote_count: r.vote_count,
+                can_office_admin: Boolean(r.can_office_admin),
               })),
             })
           );
@@ -1959,7 +1994,8 @@ function approveRequest(reqId) {
   const threshold = getCommunityVoteThreshold();
   const currentVotes = Number(req?.vote_count || 0);
   const nextVotes = currentVotes + 1;
-  const isFinalCommunityVote = !isCurrentUserAdmin && nextVotes >= threshold;
+  const isEffApprAdmin = Boolean(isCurrentUserAdmin || req?.can_office_admin);
+  const isFinalCommunityVote = !isEffApprAdmin && nextVotes >= threshold;
 
   let detailsHtml = "";
   if (req) {
@@ -2039,7 +2075,7 @@ function approveRequest(reqId) {
       </div>`;
   }
 
-  const effectHtml = isCurrentUserAdmin
+  const effectHtml = isEffApprAdmin
     ? `<div class="confirm-callout ${isDelete ? "is-warning" : "is-success"}">
          🛡️ <strong>Admin Approval:</strong> This ${
            isDelete ? "deletion" : "change"
@@ -2055,7 +2091,7 @@ function approveRequest(reqId) {
          🗳️ <strong>Community Vote:</strong> Your vote brings this request to <b>${nextVotes} / ${threshold}</b>.
        </div>`;
 
-  const title = isCurrentUserAdmin
+  const title = isEffApprAdmin
     ? isDelete
       ? "Admin: Approve Deletion?"
       : "Admin: Approve & Apply?"
@@ -2063,7 +2099,7 @@ function approveRequest(reqId) {
     ? "Vote to Approve Deletion?"
     : "Confirm Approval Vote?";
 
-  const btnText = isCurrentUserAdmin
+  const btnText = isEffApprAdmin
     ? isDelete
       ? "Approve Delete"
       : "Approve & Apply"
