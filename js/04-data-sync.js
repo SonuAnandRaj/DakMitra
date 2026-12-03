@@ -988,6 +988,7 @@ function buildPinSuffixIndex() {
         officeLower: rawOffice.toLowerCase(),
         officeCore: stripPostalSuffixes(rawOffice),
         officePhonetic: postalPhoneticKey(rawOffice),
+        officeSkeleton: postalPhoneticSkeleton(rawOffice),
         pin: pinStr,
         pinLower: pinStr.toLowerCase(),
         count: 0,
@@ -1170,11 +1171,13 @@ function createSearchMeta(row) {
     addrCore,
     addrWords,
     addrPhonetic: postalPhoneticKey(addrRaw),
+    addrSkeleton: postalPhoneticSkeleton(addrRaw),
     addrWordPhonetics,
     officeLower: offRaw.toLowerCase(),
     officeCore,
     officeWords,
     officePhonetic: postalPhoneticKey(offRaw),
+    officeSkeleton: postalPhoneticSkeleton(offRaw),
     officeWordPhonetics,
   };
 }

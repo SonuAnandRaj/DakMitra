@@ -463,7 +463,9 @@ function evaluateFieldMatch(
   qCore,
   qWords,
   qPhon,
-  qWordPhons
+  qWordPhons,
+  skeleton = "",
+  qSkel = ""
 ) {
   // Handle literal suffix-only queries like "bo", "so", "ho"
   if (!qCore) {
@@ -671,6 +673,17 @@ function evaluateFieldMatch(
     }
   }
 
+  // Exact Tier-2 consonant-skeleton fallback (below exact/prefix, above fuzzy/mid-word)
+  if (qSkel.length >= 3 && skeleton && skeleton === qSkel) {
+    return {
+      pool: 3,
+      tightness: 2,
+      coverage: 1,
+      midPos: 0,
+      startsSameChar,
+    };
+  }
+
   // POOL 4: Standard Middle-of-Word Substring or Fuse.js Fuzzy Typo Fallback
   const midIdx = core.indexOf(qCore);
   const rawIdx = midIdx >= 0 ? midIdx : rawLower.indexOf(qLower);
@@ -736,6 +749,7 @@ function runFastTextSearch(
   const qCore = stripPostalSuffixes(cleanQuery);
   const qWords = qCore ? qCore.split(" ") : [];
   const qPhon = postalPhoneticKey(cleanQuery);
+  const qSkel = postalPhoneticSkeleton(cleanQuery);
   const qWordPhons = qWords.map((w) => postalPhoneticKey(w));
   const hasMultiWord = qWords.length > 1;
 
@@ -764,7 +778,9 @@ function runFastTextSearch(
               qCore,
               qWords,
               qPhon,
-              qWordPhons
+              qWordPhons,
+              meta.addrSkeleton || "",
+              qSkel
             )
           : evaluateFieldMatch(
               meta.officeLower,
@@ -776,7 +792,9 @@ function runFastTextSearch(
               qCore,
               qWords,
               qPhon,
-              qWordPhons
+              qWordPhons,
+              meta.officeSkeleton || "",
+              qSkel
             );
 
       const isBetter =
@@ -835,6 +853,8 @@ function runFastTextSearch(
       const core = key === "Address" ? meta.addrCore : meta.officeCore;
       const fieldPhon =
         key === "Address" ? meta.addrPhonetic : meta.officePhonetic;
+      const fieldSkel =
+        (key === "Address" ? meta.addrSkeleton : meta.officeSkeleton) || "";
       const fieldWordPhons =
         key === "Address" ? meta.addrWordPhonetics : meta.officeWordPhonetics;
 
@@ -886,6 +906,14 @@ function runFastTextSearch(
           hit = true;
           hitScore = 0.12;
         }
+      } else if (
+        qSkel.length >= 3 &&
+        fieldSkel &&
+        (fieldSkel === qSkel ||
+          (qSkel.length >= 4 && fieldSkel.startsWith(qSkel)))
+      ) {
+        hit = true;
+        hitScore = fieldSkel === qSkel ? 0.16 : 0.24;
       }
 
       if (hit) {
@@ -1213,10 +1241,8 @@ function triggerSearch(hidePanels = false, options = {}) {
         ? `Pin code ${hindiPinWords}`
         : "Pin not available";
 
-      speechText = `${topMatch.Address}. Office ${topMatch.Office}. ${pinText}.`;
-      speechText = speechText.replace(
-        /\b(BO|HO|SO|PO|GPO|RMS|TPS)\b/g,
-        (match) => match.split("").join(" ")
+      speechText = formatTextForPostalTTS(
+        `${topMatch.Address}. Office ${topMatch.Office}. ${pinText}.`
       );
     } else {
       const matchedOffices = findMatchingDeliveryOfficesForSearch();
@@ -1229,10 +1255,7 @@ function triggerSearch(hidePanels = false, options = {}) {
         const pinText = hindiPinWords
           ? `Pin code ${hindiPinWords}`
           : "Pin not available";
-        speechText = `${topOff.office}. ${pinText}.`.replace(
-          /\b(BO|HO|SO|PO|GPO|RMS|TPS)\b/g,
-          (match) => match.split("").join(" ")
-        );
+        speechText = formatTextForPostalTTS(`${topOff.office}. ${pinText}.`);
       }
     }
     const utterance = new SpeechSynthesisUtterance(speechText);
@@ -1471,6 +1494,7 @@ function findMatchingDeliveryOfficesForSearch() {
   const qLower = cleanQuery.toLowerCase();
   const qCore = stripPostalSuffixes(cleanQuery);
   const qPhon = postalPhoneticKey(cleanQuery);
+  const qSkel = postalPhoneticSkeleton(cleanQuery);
   const isNumeric = /^\d+$/.test(cleanQuery);
   const smartOfficeLower = smartOffice.toLowerCase();
   const isUniquePinFilter =
@@ -1528,6 +1552,7 @@ function findMatchingDeliveryOfficesForSearch() {
       else if (offLower.startsWith(qLower)) rank = 2;
       else if (qCore.length >= 3 && offCore.includes(qCore)) rank = 3;
       else if (qPhon.length >= 3 && offPhon.startsWith(qPhon)) rank = 4;
+      else if (qSkel.length >= 3 && item.officeSkeleton === qSkel) rank = 5;
     }
 
     if (rank < 99) {

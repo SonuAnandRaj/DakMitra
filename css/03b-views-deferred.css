@@ -4505,10 +4505,17 @@ body.keyboard-open #view-help #help-display-area {
   overflow: hidden;
 }
 
+.modal-card.past-batches-modal-card > .dm-header,
+.modal-card.batch-summary-modal-card > .dm-header,
+.modal-card.batch-ref-modal-card > .dm-header,
+.modal-card.dup-modal-card > .dm-header {
+  flex-shrink: 0;
+}
+
 body.keyboard-open #past-batches-modal-overlay .past-batches-modal-card,
 body.keyboard-open #batch-summary-modal-overlay .batch-summary-modal-card,
 body.keyboard-open #batch-ref-modal-overlay .batch-ref-modal-card {
-  max-height: calc(var(--vvh, 100dvh) - 24px);
+  max-height: calc(var(--vvh, 100dvh) - 24px - env(safe-area-inset-top, 0px));
 }
 
 /* Batch Upload Summary Modal Internals */
@@ -6012,7 +6019,9 @@ body.keyboard-open #duplicates-modal-overlay .dup-groups-list {
   margin-bottom: 10px;
 }
 
+.search-input-wrapper.dup-search-wrap,
 .dup-search-wrap {
+  flex: 0 0 auto;
   width: 100%;
   min-width: 0;
   padding: 2px 8px;

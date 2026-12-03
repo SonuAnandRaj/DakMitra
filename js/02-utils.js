@@ -463,9 +463,10 @@ function postalPhoneticKey(addr) {
   let s = input.replace(/\./g, "").toLowerCase();
   s = s.replace(/\b(bo|so|ho|po|village|vill|gram)\b/gi, "");
 
-  // 2. Normalize common suffix spellings (Kalan/Kalna -> Kala, Gawn/Gawan/Ganw -> Gaon)
+  // 2. Normalize common suffix spellings
   s = s.replace(/\b(kalan|kalna)\b/gi, "kala");
-  s = s.replace(/(gawn|gawan|ganw|gaon)\b/gi, "gaon");
+  s = s.replace(/(gawan|ganwa|gawa|gawn|ganw|gaon)\b/gi, "gaon");
+  s = s.replace(/gunj\b/gi, "ganj");
 
   // 3. Remove all spaces, hyphens, and non-alphanumeric characters
   s = s.replace(/[^a-z0-9]/g, "");
@@ -479,6 +480,11 @@ function postalPhoneticKey(addr) {
     .replace(/th/g, "t")
     .replace(/dh/g, "d")
     .replace(/sh/g, "s")
+    .replace(/ph/g, "f")
+    .replace(/z/g, "j")
+    .replace(/ck/g, "k")
+    .replace(/q/g, "k")
+    .replace(/rh/g, "r")
     .replace(/w/g, "v")
     .replace(/d/g, "r");
 
@@ -491,7 +497,8 @@ function postalPhoneticKey(addr) {
     .replace(/ue/g, "i")
     .replace(/ui/g, "i")
     .replace(/ai/g, "e")
-    .replace(/au/g, "o");
+    .replace(/au/g, "o")
+    .replace(/ou/g, "o");
 
   // 6. Normalize trailing nasal 'n' or silent 'h' after 'a'
   s = s.replace(/a[nh]$/, "a");
@@ -507,6 +514,33 @@ function postalPhoneticKey(addr) {
   if (_phoneticKeyCache.size > 5000) _phoneticKeyCache.clear();
   _phoneticKeyCache.set(input, s);
   return s;
+}
+
+// Vowel-stripped consonant skeleton for Tier-2 spelling fallback in Search & Upload warnings
+// (Never used to hard-block DB inserts; requires >=5-char phonetic key & >=3-char result)
+const _phoneticSkeletonCache = new Map();
+
+function postalPhoneticSkeleton(addr) {
+  if (addr === null || addr === undefined) return "";
+  const input = String(addr);
+  if (_phoneticSkeletonCache.has(input)) {
+    return _phoneticSkeletonCache.get(input);
+  }
+
+  const pKey = postalPhoneticKey(input);
+  let skel = pKey;
+  if (pKey.length >= 5) {
+    skel = (
+      pKey[0] +
+      pKey.slice(1, -1).replace(/[aeiou]/g, "") +
+      pKey[pKey.length - 1]
+    ).replace(/(.)\1+/g, "$1");
+  }
+  if (skel.length < 3) skel = "";
+
+  if (_phoneticSkeletonCache.size > 5000) _phoneticSkeletonCache.clear();
+  _phoneticSkeletonCache.set(input, skel);
+  return skel;
 }
 
 // --- SHARED OFFICE TYPE & EFFECTIVE PRIORITY HELPERS ---
@@ -541,6 +575,17 @@ function stripPostalSuffixes(text) {
     .replace(/\b(edbo|gpo|bo|so|ho|po|village|vill|gram)\b/gi, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+}
+
+// Case-sensitive regex so only true uppercase acronyms are spelled out by Voice TTS
+const POSTAL_TTS_ACRONYM_REGEX =
+  /\b(BO|HO|SO|PO|GPO|EDBO|RMS|ICH|NSH|RS|MDG|MSO|BPO|SBI|PNB|UCO|BOB|BOI|IOB|UBI|CBI|HDFC|ICICI|IDBI|IDFC|HSBC|LIC|UTI|ATM|UPGB|IIFL|UP|MP|DM|SDM|ADM|CDO|CMO|CMS|BDO|BEO|BSA|DFO|RTO|ARTO|DIOS|DPRO|CDPO|SP|SSP|DSP|ASP|CO|SHO|DIG|IG|ADG|DGP|PAC|CISF|CRPF|BSF|ITBP|SSB|RPF|GRP|NCC|BN|PWD|CPWD|NH|SH|NHAI|UPSRTC|IRCTC|FCI|MLA|MLC|VIP|CSC|GST|NTPC|UPPCL|UPRVUNL|UPPTCL|PGCIL|BSNL|BHEL|NCL|CIL|UTCL|HIL|ATP|TPS|CHP|GRC|DLC|JP|RPL|VPP|WIE|SRT|RPTD|ABC|BK|CGM|GM|DGM|AGM|BHU|ITI|GIC|DAV|KV|SSS|PHC|CHC|TB|IIT|NIT|IIIT|IIM|CBSE|ICSE|DRDO|ONGC|IOCL|BPCL|HPCL|GT)\b/g;
+
+function formatTextForPostalTTS(text) {
+  if (!text) return "";
+  return String(text).replace(POSTAL_TTS_ACRONYM_REGEX, (match) =>
+    match.split("").join(" ")
+  );
 }
 
 function isUnverifiedRecord(row) {
@@ -1491,6 +1536,7 @@ function renderBulkAddressPreview({
     .toLowerCase();
   const existingExact = new Map();
   const existingPhonetic = new Map();
+  const existingSkeleton = new Map();
 
   if (officeLower && Array.isArray(cachedPostOffices)) {
     cachedPostOffices.forEach((r) => {
@@ -1505,11 +1551,16 @@ function renderBulkAddressPreview({
         if (pKey && !existingPhonetic.has(pKey)) {
           existingPhonetic.set(pKey, rawAddr);
         }
+        const skel = postalPhoneticSkeleton(rawAddr);
+        if (skel && !existingSkeleton.has(skel)) {
+          existingSkeleton.set(skel, rawAddr);
+        }
       }
     });
   }
 
   let dupCount = 0;
+  let nearDupCount = 0;
   if (chipsEl) {
     chipsEl.innerHTML = addresses
       .map((addr, idx) => {
@@ -1517,16 +1568,33 @@ function renderBulkAddressPreview({
           existingExact.get(addr.toLowerCase()) ||
           existingPhonetic.get(postalPhoneticKey(addr)) ||
           null;
+        const nearMatchName = !matchedName
+          ? existingSkeleton.get(postalPhoneticSkeleton(addr)) || null
+          : null;
         const isDup = Boolean(matchedName);
+        const isNear = Boolean(nearMatchName);
         if (isDup) dupCount++;
-        const prefix = isDup ? "⚠️ " : priority === 1 ? "⚡ " : "";
+        else if (isNear) nearDupCount++;
+
+        const prefix = isDup
+          ? "⚠️ "
+          : isNear
+          ? "🔎 "
+          : priority === 1
+          ? "⚡ "
+          : "";
+        const tip = isDup
+          ? `Already in DB: ${escapeHTML(matchedName)}`
+          : isNear
+          ? `Possible spelling variant of: ${escapeHTML(nearMatchName)}`
+          : "";
         return `
-          <span class="bulk-chip ${isDup ? "is-duplicate" : ""}" title="${
-          isDup ? `Similar to existing: ${escapeHTML(matchedName)}` : ""
-        }">
-            ${prefix}${escapeHTML(addr)}
-            <button type="button" onclick="${removeFnName}(${idx})" title="Remove">✕</button>
-          </span>`;
+            <span class="bulk-chip ${
+              isDup || isNear ? "is-duplicate" : ""
+            }" title="${tip}">
+              ${prefix}${escapeHTML(addr)}
+              <button type="button" onclick="${removeFnName}(${idx})" title="Remove">✕</button>
+            </span>`;
       })
       .join("");
   }
@@ -1536,11 +1604,11 @@ function renderBulkAddressPreview({
       addresses.length === 1 ? "address" : "addresses"
     } ready${priority === 1 ? " (⚡ Priority)" : ""}${
       dupCount > 0 ? ` • ${dupCount} already in DB` : ""
-    }`;
+    }${nearDupCount > 0 ? ` • ${nearDupCount} similar spelling` : ""}`;
   }
 
   box?.classList.remove("hidden");
-  return { count: addresses.length, dupCount };
+  return { count: addresses.length, dupCount, nearDupCount };
 }
 
 // --- SHARED PRE-UPLOAD ANALYZER & RICH CONFIRMATION HELPERS ---
@@ -1559,6 +1627,7 @@ function analyzeUploadEntries(entries, options = {}) {
 
   const byOfficeExact = new Map();
   const byOfficePhonetic = new Map();
+  const byOfficeSkeleton = new Map();
   const byOfficeCount = new Map();
   const globalByExact = new Map();
   const globalByPhonetic = new Map();
@@ -1592,6 +1661,16 @@ function analyzeUploadEntries(entries, options = {}) {
       }
     }
 
+    const skel = postalPhoneticSkeleton(addrRaw);
+    if (skel) {
+      if (!byOfficeSkeleton.has(offLower)) {
+        byOfficeSkeleton.set(offLower, new Map());
+      }
+      if (!byOfficeSkeleton.get(offLower).has(skel)) {
+        byOfficeSkeleton.get(offLower).set(skel, r);
+      }
+    }
+
     if (!globalByExact.has(addrLower)) globalByExact.set(addrLower, new Map());
     if (!globalByExact.get(addrLower).has(offLower)) {
       globalByExact
@@ -1614,6 +1693,7 @@ function analyzeUploadEntries(entries, options = {}) {
   const items = [];
   const newItems = [];
   const sameOfficeDupItems = [];
+  const sameOfficeNearDupItems = [];
   const verifyItems = [];
   const upgradeItems = [];
   const pureDupItems = [];
@@ -1640,6 +1720,8 @@ function analyzeUploadEntries(entries, options = {}) {
       null;
 
     let isSameOfficeDup = false;
+    let isSameOfficeNearDup = false;
+    let sameOfficeNearMatchName = null;
     let willVerify = false;
     let willUpgrade = false;
     let willUpgradePriority = false;
@@ -1657,6 +1739,15 @@ function analyzeUploadEntries(entries, options = {}) {
       willUpgradePriority = effectivePrio > existingPrio;
       willUpgrade = willUpgradeName || willUpgradePriority;
     } else {
+      const skel = postalPhoneticSkeleton(addr);
+      const nearRow = skel
+        ? byOfficeSkeleton.get(offLower)?.get(skel) || null
+        : null;
+      if (nearRow) {
+        isSameOfficeNearDup = true;
+        sameOfficeNearMatchName = nearRow.Address;
+      }
+
       const seenOther = new Set();
       const collect = (mapObj) => {
         if (!mapObj) return;
@@ -1692,6 +1783,8 @@ function analyzeUploadEntries(entries, options = {}) {
       officeType,
       effectivePrio,
       isSameOfficeDup,
+      isSameOfficeNearDup,
+      sameOfficeNearMatchName,
       willVerify,
       willUpgrade,
       willUpgradePriority,
@@ -1708,6 +1801,7 @@ function analyzeUploadEntries(entries, options = {}) {
       else pureDupItems.push(analyzed);
     } else {
       newItems.push(analyzed);
+      if (isSameOfficeNearDup) sameOfficeNearDupItems.push(analyzed);
       if (otherOffices.length > 0) crossOfficeItems.push(analyzed);
     }
   }
@@ -1721,6 +1815,7 @@ function analyzeUploadEntries(entries, options = {}) {
     totalCount: items.length,
     newItems,
     sameOfficeDupItems,
+    sameOfficeNearDupItems,
     verifyItems,
     upgradeItems,
     pureDupItems,
@@ -1730,6 +1825,41 @@ function analyzeUploadEntries(entries, options = {}) {
     crossOfficeGroups,
     byOfficeCount,
   };
+}
+
+function buildSameOfficeVariantWarningHTML(analysis) {
+  if (!analysis || !analysis.sameOfficeNearDupItems?.length) return "";
+
+  const items = analysis.sameOfficeNearDupItems;
+  const sampleLines = items
+    .slice(0, 6)
+    .map(
+      (it) =>
+        `<b>${escapeHTML(it.address)}</b> ≈ ${escapeHTML(
+          it.sameOfficeNearMatchName
+        )}${
+          it.office
+            ? ` <span style="opacity:0.8;">(${escapeHTML(it.office)})</span>`
+            : ""
+        }`
+    )
+    .join("<br>");
+
+  const extra =
+    items.length > 6
+      ? `<br><span style="opacity:0.85;">+${items.length - 6} more spelling ${
+          items.length - 6 === 1 ? "variant" : "variants"
+        }</span>`
+      : "";
+
+  return `
+    <div class="confirm-callout is-warning">
+      <strong>🔎 Possible Spelling Variant in Same Office (${items.length} ${
+    items.length === 1 ? "match" : "matches"
+  })</strong>
+      <div style="margin-top:4px;">${sampleLines}${extra}</div>
+      <div style="margin-top:4px; font-size:11.5px; opacity:0.85;">Not auto-blocked — remove duplicate spellings before submitting, or proceed if it is a distinct village.</div>
+    </div>`;
 }
 
 function buildCrossOfficeWarningHTML(analysis) {
@@ -1979,14 +2109,21 @@ function confirmBulkSameOfficeUpload({
         .join(" ");
       const icon = it.isSameOfficeDup
         ? "⚠️ "
+        : it.isSameOfficeNearDup
+        ? "🔎 "
         : it.officeType
         ? "📮 "
         : isPriority
         ? "⚡ "
         : "";
+      const tip = it.isSameOfficeNearDup
+        ? ` title="Possible spelling variant of: ${escapeHTML(
+            it.sameOfficeNearMatchName
+          )}"`
+        : "";
       return `<span class="${cls}" data-confirm-dup="${
         it.isSameOfficeDup ? "1" : "0"
-      }">${icon}${escapeHTML(it.address)}</span>`;
+      }"${tip}>${icon}${escapeHTML(it.address)}</span>`;
     })
     .join("");
   const extraChipsHtml =
@@ -2062,6 +2199,7 @@ function confirmBulkSameOfficeUpload({
           )}</div>`
         : ""
     }
+    ${buildSameOfficeVariantWarningHTML(analysis)}
     ${buildCrossOfficeWarningHTML(analysis)}
     ${skipToggleHtml}
 

@@ -940,10 +940,7 @@ function speakLearnText(address, office = null, pin = null) {
     parts.push(`Pin code ${spokenPin}`);
   }
 
-  let text = parts.filter(Boolean).join(". ");
-  text = text.replace(/\b(BO|HO|SO|PO|GPO|RMS|EDBO)\b/g, (m) =>
-    m.split("").join(" ")
-  );
+  let text = formatTextForPostalTTS(parts.filter(Boolean).join(". "));
 
   const utter = new SpeechSynthesisUtterance(text);
   if (typeof preferredIndianVoice !== "undefined" && preferredIndianVoice) {
@@ -1794,7 +1791,7 @@ const LEARN_SO_COORDS = [
   { office: "Shaktinagar SO", pin: "231222", lat: 24.0659, lon: 82.685 },
   { office: "Beej Pur SO", pin: "231223", lat: 24.0296, lon: 82.7906 },
   { office: "Kakari Project SO", pin: "231224", lat: 24.1057, lon: 82.4657 },
-  { office: "Anpara Tps SO", pin: "231225", lat: 24.2692, lon: 82.9035 },
+  { office: "Anpara TPS SO", pin: "231225", lat: 24.2692, lon: 82.9035 },
   { office: "Wyndhamganj SO", pin: "231226", lat: 24.201, lon: 83.394 },
   { office: "Varanasi NSH", pin: "221002", lat: 25.336, lon: 82.9825 },
   { office: "Prayagraj NSH", pin: "211003", lat: 25.4449, lon: 81.8263 },

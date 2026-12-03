@@ -158,6 +158,7 @@ function saveInlineEditRecord() {
     </div>
 
     ${sameDupWarningHtml}
+    ${buildSameOfficeVariantWarningHTML(analysis)}
     ${buildCrossOfficeWarningHTML(analysis)}
     ${verifyNoteHtml}
     ${buildUploadDestinationHTML(false)}
@@ -1596,13 +1597,24 @@ async function submitMultipleRecords() {
       ]
         .filter(Boolean)
         .join(" ");
-      const icon = it.isSameOfficeDup ? "⚠️ " : it.officeType ? "📮 " : "";
+      const icon = it.isSameOfficeDup
+        ? "⚠️ "
+        : it.isSameOfficeNearDup
+        ? "🔎 "
+        : it.officeType
+        ? "📮 "
+        : "";
+      const tip = it.isSameOfficeNearDup
+        ? ` title="Possible spelling variant of: ${escapeHTML(
+            it.sameOfficeNearMatchName
+          )}"`
+        : "";
       const label = isSingleOffice
         ? it.address
         : `${it.address} (${it.office})`;
       return `<span class="${cls}" data-confirm-dup="${
         it.isSameOfficeDup ? "1" : "0"
-      }">${icon}${escapeHTML(label)}</span>`;
+      }"${tip}>${icon}${escapeHTML(label)}</span>`;
     })
     .join("");
 
@@ -1636,6 +1648,7 @@ async function submitMultipleRecords() {
           )}</div>`
         : ""
     }
+    ${buildSameOfficeVariantWarningHTML(analysis)}
     ${buildCrossOfficeWarningHTML(analysis)}
     ${skipToggleHtml}
 
@@ -2927,10 +2940,17 @@ async function uploadExcel() {
             .join(" ");
           const icon = it.isSameOfficeDup
             ? "⚠️ "
+            : it.isSameOfficeNearDup
+            ? "🔎 "
             : it.officeType
             ? "📮 "
             : it.priority === 1
             ? "⚡ "
+            : "";
+          const tip = it.isSameOfficeNearDup
+            ? ` title="Possible spelling variant of: ${escapeHTML(
+                it.sameOfficeNearMatchName
+              )}"`
             : "";
           const label =
             officeBreakdownList.length === 1
@@ -2938,7 +2958,7 @@ async function uploadExcel() {
               : `${it.address} (${it.office})`;
           return `<span class="${cls}" data-confirm-dup="${
             it.isSameOfficeDup ? "1" : "0"
-          }">${icon}${escapeHTML(label)}</span>`;
+          }"${tip}>${icon}${escapeHTML(label)}</span>`;
         })
         .join("");
       const extraChipsHtml =
@@ -3042,6 +3062,7 @@ async function uploadExcel() {
             : ""
         }
         ${pinOverrideWarningHtml}
+        ${buildSameOfficeVariantWarningHTML(analysis)}
         ${buildCrossOfficeWarningHTML(analysis)}
         ${skipToggleHtml}
         ${officeBreakdownHtml}
