@@ -2004,6 +2004,44 @@ body.keyboard-open #view-profile.active {
   padding-bottom: 16px;
 }
 
+/* Keep open Search / Directory / Approvals Options drawers scrollable above the keyboard */
+body.keyboard-open
+  .search-hero-collapse-wrap:not(.collapsed):has(
+    .advanced-filters-panel:not(.hidden)
+  ) {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  margin-bottom: 0;
+}
+
+body.keyboard-open
+  .search-hero-collapse-wrap:not(.collapsed):has(
+    .advanced-filters-panel:not(.hidden)
+  )
+  .search-hero-collapse-inner {
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: 12px;
+}
+
+body.keyboard-open
+  .search-hero-collapse-wrap:not(.collapsed):has(.autocomplete-dropdown.show)
+  .search-hero-collapse-inner {
+  padding-bottom: 180px;
+}
+
+body.keyboard-open .approvals-filters-panel {
+  max-height: none;
+  overflow: visible;
+}
+
+body.keyboard-open .approvals-filters-panel:has(.autocomplete-dropdown.show) {
+  padding-bottom: 14px;
+}
+
 body.keyboard-open
   #edit-record-modal-overlay.show:has(.autocomplete-dropdown.show) {
   padding-bottom: 150px;
@@ -3017,7 +3055,7 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  padding: 2px 2px calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: 2px 2px 52px;
 }
 
 body.keyboard-open .feedback-submit-panel {
@@ -3834,7 +3872,7 @@ table.data-table.dir-table tbody tr.dir-table-row.selected-chip td {
   background: transparent;
   box-shadow: none;
   border-radius: 0;
-  padding: 2px 2px calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: 2px 2px 52px;
 }
 
 /* Prevent bottom-row autocomplete dropdown from clipping inside Upload scroll container */

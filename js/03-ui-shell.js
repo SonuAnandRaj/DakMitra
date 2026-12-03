@@ -1142,7 +1142,7 @@ function renderDirectoryLink(
     const insideModal = el.closest(".modal-overlay.show");
     const scrollParent =
       el.closest(
-        ".approvals-filters-panel, .feedback-submit-panel, .staff-detail-list, .results-container-scroll, #auth-view, #view-upload, #view-profile, #view-settings, #view-learn"
+        ".search-hero-collapse-inner, .batch-ref-modal-scroll, .feedback-submit-panel, .staff-detail-list, .results-container-scroll, #auth-view, #view-upload, #view-profile, #view-settings, #view-learn"
       ) ||
       insideModal ||
       null;
@@ -1629,7 +1629,7 @@ function createCollapsibleHero(
       wrapEl.classList.remove("collapsed");
     }
 
-    transitionTimer = setTimeout(finishTransition, useFastAnim ? 290 : 400);
+    transitionTimer = setTimeout(finishTransition, useFastAnim ? 520 : 620);
   }
 
   if (wrapEl) {

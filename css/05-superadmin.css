@@ -23,7 +23,7 @@
   background: transparent;
   box-shadow: none;
   border-radius: 0;
-  padding: 2px 2px calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: 2px 2px 52px;
 }
 
 body.keyboard-open #view-superadmin #superadmin-display-area {
