@@ -888,6 +888,15 @@ function bootAppInstantly() {
             : cachedPostOffices.map((item) => ({ item, matches: [] }));
         renderResults(false, false, true);
 
+        if (typeof updateSearchUniversalFilterUI === "function") {
+          requestAnimationFrame(() => {
+            setTimeout(() => {
+              if (searchUnfilteredResults.length === 0) {
+                updateSearchUniversalFilterUI(cachedPostOffices);
+              }
+            }, 50);
+          });
+        }
         if (typeof buildPinSuffixIndex === "function") {
           setTimeout(() => buildPinSuffixIndex(), 120);
         }

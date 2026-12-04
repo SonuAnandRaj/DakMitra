@@ -2493,6 +2493,95 @@
             </div>
           </div>
 
+          <!-- PINNED UNIVERSAL SEARCH FILTER BAR (Order A) -->
+          <div id="search-universal-filters" class="dir-filter-bar">
+            <div
+              class="dir-filter-chips"
+              role="group"
+              aria-label="Filter search results"
+            >
+              <button
+                type="button"
+                id="search-chip-all"
+                class="dir-filter-chip active"
+                onclick="toggleSearchFilterChip('all')"
+              >
+                <span>All</span>
+                <span class="dir-chip-count" id="search-count-all">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="search-chip-verified"
+                class="dir-filter-chip is-verified"
+                onclick="toggleSearchFilterChip('verified')"
+                title="Show all verified addresses (Offices, Priority & Regular)"
+              >
+                <span>✓ Verified</span>
+                <span class="dir-chip-count" id="search-count-verified">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="search-chip-ref"
+                class="dir-filter-chip is-ref"
+                onclick="toggleSearchFilterChip('ref')"
+                title="Show addresses with an attached reference file (combines with other chips)"
+              >
+                <span>📎 Ref</span>
+                <span class="dir-chip-count" id="search-count-ref">0</span>
+              </button>
+
+              <span class="appr-chip-divider" aria-hidden="true"></span>
+
+              <button
+                type="button"
+                id="search-chip-office"
+                class="dir-filter-chip is-office"
+                onclick="toggleSearchFilterChip('office')"
+                title="Show Office addresses (BO / SO / HO)"
+              >
+                <span>📮 Offices</span>
+                <span class="dir-chip-count" id="search-count-office">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="search-chip-priority"
+                class="dir-filter-chip is-priority"
+                onclick="toggleSearchFilterChip('priority')"
+                title="Show Priority addresses"
+              >
+                <span>⚡ Priority</span>
+                <span class="dir-chip-count" id="search-count-priority">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="search-chip-regular"
+                class="dir-filter-chip is-regular"
+                onclick="toggleSearchFilterChip('regular')"
+                title="Show verified regular villages"
+              >
+                <span>Regular</span>
+                <span class="dir-chip-count" id="search-count-regular">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="search-chip-unverified"
+                class="dir-filter-chip is-unverified"
+                onclick="toggleSearchFilterChip('unverified')"
+                title="Show unverified bulk-uploaded addresses"
+              >
+                <span>⚠️ Unverified</span>
+                <span class="dir-chip-count" id="search-count-unverified"
+                  >0</span
+                >
+              </button>
+            </div>
+          </div>
+
           <div class="results-toolbar">
             <div class="toolbar-group" style="align-items: center">
               <div class="view-mode-switch" id="view-mode-switch">
@@ -2524,6 +2613,16 @@
                 style="color: #f59e0b; font-size: 14px; font-weight: 700"
               >
                 ⭐
+              </button>
+
+              <button
+                type="button"
+                id="search-filter-reset-btn"
+                class="dir-filter-reset-btn hidden"
+                onclick="resetSearchUniversalFilters()"
+                title="Reset Search filter chips"
+              >
+                Reset
               </button>
             </div>
             <div class="toolbar-group" id="export-toolbar-group">
@@ -2823,6 +2922,30 @@
 
               <button
                 type="button"
+                id="dir-chip-verified"
+                class="dir-filter-chip is-verified"
+                onclick="toggleDirectoryFilterChip('verified')"
+                title="Show all verified addresses (Offices, Priority & Regular)"
+              >
+                <span>✓ Verified</span>
+                <span class="dir-chip-count" id="dir-count-verified">0</span>
+              </button>
+
+              <button
+                type="button"
+                id="dir-chip-ref"
+                class="dir-filter-chip is-ref"
+                onclick="toggleDirectoryFilterChip('ref')"
+                title="Show addresses with an attached reference file (combines with other chips)"
+              >
+                <span>📎 Ref</span>
+                <span class="dir-chip-count" id="dir-count-ref">0</span>
+              </button>
+
+              <span class="appr-chip-divider" aria-hidden="true"></span>
+
+              <button
+                type="button"
                 id="dir-chip-office"
                 class="dir-filter-chip is-office"
                 onclick="toggleDirectoryFilterChip('office')"
@@ -2848,11 +2971,12 @@
                 id="dir-chip-regular"
                 class="dir-filter-chip is-regular"
                 onclick="toggleDirectoryFilterChip('regular')"
-                title="Show regular villages (non-office, non-priority)"
+                title="Show verified regular villages"
               >
                 <span>Regular</span>
                 <span class="dir-chip-count" id="dir-count-regular">0</span>
               </button>
+
               <button
                 type="button"
                 id="dir-chip-unverified"

@@ -695,8 +695,107 @@ function getDirectoryItemFlags(item) {
   const prio = isObj ? Number(item.priority) : 0;
   const isPriority = prio >= 1;
   const isUnverified = !isOffice && prio === -1;
+  const isVerified = !isUnverified;
   const isRegular = !isOffice && !isPriority && !isUnverified;
-  return { officeType, isOffice, isPriority, isUnverified, isRegular };
+  return {
+    officeType,
+    isOffice,
+    isPriority,
+    isUnverified,
+    isVerified,
+    isRegular,
+  };
+}
+
+const UNIVERSAL_FILTER_SUBTYPES = [
+  "office",
+  "priority",
+  "regular",
+  "unverified",
+];
+
+function toggleUniversalRecordFilter(type, filterSet, refOnly = false) {
+  let nextRefOnly = Boolean(refOnly);
+
+  if (type === "all") {
+    filterSet.clear();
+    nextRefOnly = false;
+  } else if (type === "ref") {
+    nextRefOnly = !nextRefOnly;
+  } else if (type === "verified") {
+    if (filterSet.has("verified")) {
+      filterSet.delete("verified");
+    } else {
+      filterSet.clear();
+      filterSet.add("verified");
+    }
+  } else if (UNIVERSAL_FILTER_SUBTYPES.includes(type)) {
+    filterSet.delete("verified");
+    if (filterSet.has(type)) {
+      filterSet.delete(type);
+    } else {
+      filterSet.add(type);
+    }
+    if (UNIVERSAL_FILTER_SUBTYPES.every((sub) => filterSet.has(sub))) {
+      filterSet.clear();
+    }
+  }
+
+  return nextRefOnly;
+}
+
+function matchesUniversalRecordFilter(item, filterSet, refOnly = false) {
+  if (refOnly) {
+    if (typeof hasPostOfficeRef !== "function" || !hasPostOfficeRef(item?.id)) {
+      return false;
+    }
+  }
+  if (!filterSet || filterSet.size === 0) return true;
+  const { isOffice, isPriority, isUnverified, isVerified, isRegular } =
+    getDirectoryItemFlags(item);
+  if (filterSet.has("verified") && isVerified) return true;
+  if (filterSet.has("office") && isOffice) return true;
+  if (filterSet.has("priority") && isPriority) return true;
+  if (filterSet.has("regular") && isRegular) return true;
+  if (filterSet.has("unverified") && isUnverified) return true;
+  return false;
+}
+
+function computeUniversalFilterCounts(items, refOnly = false) {
+  const list = Array.isArray(items) ? items : [];
+  let verifiedCount = 0;
+  let officeCount = 0;
+  let priorityCount = 0;
+  let regularCount = 0;
+  let unverifiedCount = 0;
+  let refCount = 0;
+
+  const checkRef = typeof hasPostOfficeRef === "function";
+
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    const hasRef = checkRef && hasPostOfficeRef(item?.id);
+    if (hasRef) refCount++;
+    if (refOnly && !hasRef) continue;
+
+    const { isOffice, isPriority, isRegular, isUnverified, isVerified } =
+      getDirectoryItemFlags(item);
+    if (isVerified) verifiedCount++;
+    if (isOffice) officeCount++;
+    if (isPriority) priorityCount++;
+    if (isRegular) regularCount++;
+    if (isUnverified) unverifiedCount++;
+  }
+
+  return {
+    all: list.length,
+    verified: verifiedCount,
+    ref: refCount,
+    office: officeCount,
+    priority: priorityCount,
+    regular: regularCount,
+    unverified: unverifiedCount,
+  };
 }
 
 function generateUploadBatchId(uploadType = "bulk_same_office") {

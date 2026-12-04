@@ -5,7 +5,12 @@
 // --- DIRECTORY RENDERING, FULL SEARCH & UNIVERSAL FILTERING ---
 const DIRECTORY_FILTER_TYPES = ["office", "priority", "regular", "unverified"];
 let directoryActiveFilters = new Set();
+let directoryRefOnly = false;
 let directoryActiveCleanQuery = "";
+
+function hasActiveDirectoryUniversalFilter() {
+  return directoryActiveFilters.size > 0 || directoryRefOnly;
+}
 let directoryActiveSmartOfficeFilter = null;
 let directorySearchDebounceTimer = null;
 
@@ -57,7 +62,7 @@ function hasActiveDirectorySearch() {
 }
 
 function getDirectoryBatchSize() {
-  return directoryActiveFilters.size > 0 || hasActiveDirectorySearch()
+  return hasActiveDirectoryUniversalFilter() || hasActiveDirectorySearch()
     ? 10
     : DIRECTORY_PAGE_SIZE;
 }
@@ -112,7 +117,11 @@ function syncModalCategoryChipsUI(items, filterSet, prefix) {
 }
 
 function matchesDirectoryUniversalFilter(item) {
-  return matchesCategoryFilterSet(item, directoryActiveFilters);
+  return matchesUniversalRecordFilter(
+    item,
+    directoryActiveFilters,
+    directoryRefOnly
+  );
 }
 
 // --- DIRECTORY SEARCH OPTIONS, HISTORY & VOICE CONTROLS ---
@@ -331,6 +340,7 @@ function resetAllDirectorySearchAndFilters() {
   closeAllDirectoryActionTrays();
   clearTimeout(directorySearchDebounceTimer);
   directoryActiveFilters.clear();
+  directoryRefOnly = false;
   directoryActiveCleanQuery = "";
   directoryActiveSmartOfficeFilter = null;
 
@@ -441,38 +451,37 @@ function groupSearchResultsForDirectory(outcome) {
 }
 
 function updateDirectoryFilterUI(searchMatchedOffices, filteredOffices) {
-  let allCount = 0;
-  let officeCount = 0;
-  let priorityCount = 0;
-  let regularCount = 0;
-  let unverifiedCount = 0;
-
+  const flatItems = [];
   searchMatchedOffices.forEach((group) => {
     const list = Array.isArray(group.addresses) ? group.addresses : [];
     for (let i = 0; i < list.length; i++) {
-      allCount++;
-      const { isOffice, isPriority, isRegular, isUnverified } =
-        getDirectoryItemFlags(list[i]);
-      if (isOffice) officeCount++;
-      if (isPriority) priorityCount++;
-      if (isRegular) regularCount++;
-      if (isUnverified) unverifiedCount++;
+      flatItems.push(list[i]);
     }
   });
+
+  const counts = computeUniversalFilterCounts(flatItems, directoryRefOnly);
 
   const setTxt = (id, val) => {
     const el = document.getElementById(id);
     if (el) el.textContent = val;
   };
 
-  setTxt("dir-count-all", allCount);
-  setTxt("dir-count-office", officeCount);
-  setTxt("dir-count-priority", priorityCount);
-  setTxt("dir-count-regular", regularCount);
-  setTxt("dir-count-unverified", unverifiedCount);
+  setTxt("dir-count-all", counts.all);
+  setTxt("dir-count-verified", counts.verified);
+  setTxt("dir-count-ref", counts.ref);
+  setTxt("dir-count-office", counts.office);
+  setTxt("dir-count-priority", counts.priority);
+  setTxt("dir-count-regular", counts.regular);
+  setTxt("dir-count-unverified", counts.unverified);
 
-  const isAll = directoryActiveFilters.size === 0;
+  const isAll = !hasActiveDirectoryUniversalFilter();
   document.getElementById("dir-chip-all")?.classList.toggle("active", isAll);
+  document
+    .getElementById("dir-chip-verified")
+    ?.classList.toggle("active", directoryActiveFilters.has("verified"));
+  document
+    .getElementById("dir-chip-ref")
+    ?.classList.toggle("active", directoryRefOnly);
   document
     .getElementById("dir-chip-office")
     ?.classList.toggle("active", directoryActiveFilters.has("office"));
@@ -588,7 +597,7 @@ function applyDirectoryFilters(options = {}) {
 
   updateDirectoryActiveFilterIndicators();
 
-  const isUniversalFiltered = directoryActiveFilters.size > 0;
+  const isUniversalFiltered = hasActiveDirectoryUniversalFilter();
 
   if (!isUniversalFiltered) {
     directoryFilteredData = searchMatchedOffices;
@@ -641,19 +650,11 @@ function applyDirectoryFilters(options = {}) {
 function toggleDirectoryFilterChip(type) {
   closeAllDirectoryActionTrays();
 
-  if (type === "all") {
-    directoryActiveFilters.clear();
-  } else if (DIRECTORY_FILTER_TYPES.includes(type)) {
-    if (directoryActiveFilters.has(type)) {
-      directoryActiveFilters.delete(type);
-    } else {
-      directoryActiveFilters.add(type);
-    }
-
-    if (directoryActiveFilters.size === DIRECTORY_FILTER_TYPES.length) {
-      directoryActiveFilters.clear();
-    }
-  }
+  directoryRefOnly = toggleUniversalRecordFilter(
+    type,
+    directoryActiveFilters,
+    directoryRefOnly
+  );
 
   if (navigator.vibrate) navigator.vibrate(18);
   applyDirectoryFilters({ preserveScroll: false, minPages: 1 });
@@ -662,6 +663,7 @@ function toggleDirectoryFilterChip(type) {
 function resetDirectoryUniversalFilters() {
   closeAllDirectoryActionTrays();
   directoryActiveFilters.clear();
+  directoryRefOnly = false;
   if (navigator.vibrate) navigator.vibrate(18);
   applyDirectoryFilters({ preserveScroll: false, minPages: 1 });
 }
@@ -679,6 +681,7 @@ function renderDirectory() {
   }
 
   directoryActiveFilters.clear();
+  directoryRefOnly = false;
   directoryActiveCleanQuery = "";
   directoryActiveSmartOfficeFilter = null;
 
@@ -726,7 +729,7 @@ function renderDirectoryBatch() {
   const batch = directoryFilteredData.slice(startIndex, endIndex);
 
   if (batch.length === 0 && directoryCurrentPage === 0) {
-    const isUniversalFiltered = directoryActiveFilters.size > 0;
+    const isUniversalFiltered = hasActiveDirectoryUniversalFilter();
     const isSearchFiltered = hasActiveDirectorySearch();
     const emptyMsg = isUniversalFiltered
       ? "No addresses match your active filters."

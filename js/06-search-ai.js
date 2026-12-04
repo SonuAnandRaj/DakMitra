@@ -2,6 +2,92 @@
 // 06-SEARCH-AI.JS — Search, Filters, Voice/TTS, AI & Export
 // =========================================================
 
+// --- UNIVERSAL SEARCH FILTER CHIPS (Verified, Ref AND-Qualifier & Subtypes) ---
+let searchActiveFilters = new Set();
+let searchRefOnly = false;
+let searchUnfilteredResults = [];
+
+function hasActiveSearchUniversalFilter() {
+  return searchActiveFilters.size > 0 || searchRefOnly;
+}
+
+function updateSearchUniversalFilterUI(sourceResults = null) {
+  const rawSource = Array.isArray(sourceResults)
+    ? sourceResults
+    : searchUnfilteredResults.length > 0
+    ? searchUnfilteredResults
+    : cachedPostOffices || [];
+
+  const items =
+    rawSource.length > 0 && rawSource[0]?.item
+      ? rawSource.map((r) => r.item)
+      : rawSource;
+
+  const counts = computeUniversalFilterCounts(items, searchRefOnly);
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+
+  setTxt("search-count-all", counts.all);
+  setTxt("search-count-verified", counts.verified);
+  setTxt("search-count-ref", counts.ref);
+  setTxt("search-count-office", counts.office);
+  setTxt("search-count-priority", counts.priority);
+  setTxt("search-count-regular", counts.regular);
+  setTxt("search-count-unverified", counts.unverified);
+
+  const isAll = !hasActiveSearchUniversalFilter();
+  document.getElementById("search-chip-all")?.classList.toggle("active", isAll);
+  document
+    .getElementById("search-chip-verified")
+    ?.classList.toggle("active", searchActiveFilters.has("verified"));
+  document
+    .getElementById("search-chip-ref")
+    ?.classList.toggle("active", searchRefOnly);
+  document
+    .getElementById("search-chip-office")
+    ?.classList.toggle("active", searchActiveFilters.has("office"));
+  document
+    .getElementById("search-chip-priority")
+    ?.classList.toggle("active", searchActiveFilters.has("priority"));
+  document
+    .getElementById("search-chip-regular")
+    ?.classList.toggle("active", searchActiveFilters.has("regular"));
+  document
+    .getElementById("search-chip-unverified")
+    ?.classList.toggle("active", searchActiveFilters.has("unverified"));
+
+  document
+    .getElementById("search-filter-reset-btn")
+    ?.classList.toggle("hidden", isAll);
+}
+
+function toggleSearchFilterChip(type) {
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  searchRefOnly = toggleUniversalRecordFilter(
+    type,
+    searchActiveFilters,
+    searchRefOnly
+  );
+  if (navigator.vibrate) navigator.vibrate(18);
+  triggerSearch(false, { isTyping: true });
+}
+
+function resetSearchUniversalFilters(shouldRefresh = true) {
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  searchActiveFilters.clear();
+  searchRefOnly = false;
+  if (shouldRefresh) {
+    if (navigator.vibrate) navigator.vibrate(18);
+    triggerSearch(false, { isTyping: true });
+  }
+}
+
 // --- VIEW MODE & FILTER CONTROLS ---
 function setViewMode(mode, shouldRender = true) {
   viewMode = mode;
@@ -1182,7 +1268,9 @@ function triggerSearch(hidePanels = false, options = {}) {
   }
 
   if (!cachedPostOffices || cachedPostOffices.length === 0) {
+    searchUnfilteredResults = [];
     currentFilteredData = [];
+    updateSearchUniversalFilterUI([]);
     renderResults(false, silent, Boolean(options?.isTyping));
     return;
   }
@@ -1220,7 +1308,19 @@ function triggerSearch(hidePanels = false, options = {}) {
     scheduleSearchHistoryCommit(1200);
   }
 
-  currentFilteredData = outcome.results;
+  searchUnfilteredResults = outcome.results;
+  currentFilteredData = hasActiveSearchUniversalFilter()
+    ? outcome.results.filter((res) =>
+        matchesUniversalRecordFilter(
+          res.item,
+          searchActiveFilters,
+          searchRefOnly
+        )
+      )
+    : outcome.results;
+
+  updateSearchUniversalFilterUI(outcome.results);
+
   if (preserveLimit !== null) {
     window.searchDisplayLimit = Math.max(
       10,
@@ -1736,12 +1836,20 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
       return;
     }
 
-    const emptyMessageHtml = rawQuery
+    const chipFilteredEmpty =
+      hasActiveSearchUniversalFilter() && searchUnfilteredResults.length > 0;
+    const emptyMessageHtml = chipFilteredEmpty
+      ? `No results match your active filter chips (${searchUnfilteredResults.length} hidden by chips).`
+      : rawQuery
       ? `No match found in local database for "<b>${escapeHTML(rawQuery)}</b>".`
       : `No matching records found for the active filters.`;
 
+    const resetChipBtnHtml = hasActiveSearchUniversalFilter()
+      ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="resetSearchUniversalFilters()">Reset Filter Chips</button>`
+      : "";
+
     const askAiBottomHtml =
-      rawQuery.length >= 3
+      rawQuery.length >= 3 && !chipFilteredEmpty
         ? `
           <div class="ask-ai-bottom-box" id="ask-ai-footer-box">
             <div class="ask-ai-bottom-text">
@@ -1762,8 +1870,9 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
 
     displayArea.innerHTML = `
         <ul class="list-container" style="margin: 0; list-style: none;">
-          <li class="list-empty" style="margin: 4px 0;">
+          <li class="list-empty" style="margin: 4px 0; gap: 10px;">
             <span>🔍 ${emptyMessageHtml}</span>
+            ${resetChipBtnHtml}
           </li>
         </ul>
         ${askAiBottomHtml}`;

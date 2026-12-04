@@ -431,6 +431,7 @@ function removeLocalDuplicateResolution(matchKey) {
 
 const EMPTY_POST_OFFICE_REFS = Object.freeze([]);
 let preparedRefEntries = [];
+let postOfficeRefIdSet = null;
 let postOfficeRefsMapComplete = false;
 let _refIndexWarmSeq = 0;
 
@@ -438,6 +439,7 @@ function resetPostOfficeRefIndexMemory() {
   _refIndexWarmSeq++;
   cachedRefIndex = { batches: [], links: [] };
   preparedRefEntries = [];
+  postOfficeRefIdSet = null;
   postOfficeRefsByPoIdMap.clear();
   postOfficeRefsMapComplete = false;
 }
@@ -460,6 +462,7 @@ function rebuildPostOfficeRefsMap() {
   _refIndexWarmSeq++;
   postOfficeRefsByPoIdMap.clear();
   preparedRefEntries = [];
+  postOfficeRefIdSet = null;
 
   const batches = Array.isArray(cachedRefIndex?.batches)
     ? cachedRefIndex.batches
@@ -641,6 +644,33 @@ function getPostOfficeRefs(postOfficeId) {
   const result = found || EMPTY_POST_OFFICE_REFS;
   postOfficeRefsByPoIdMap.set(poIdStr, result);
   return result;
+}
+
+function ensurePostOfficeRefIdSet() {
+  if (postOfficeRefIdSet !== null) return postOfficeRefIdSet;
+  const set = new Set();
+  for (let i = 0; i < preparedRefEntries.length; i++) {
+    const ids = preparedRefEntries[i].ids;
+    for (let j = 0; j < ids.length; j++) {
+      set.add(ids[j]);
+    }
+  }
+  postOfficeRefIdSet = set;
+  return set;
+}
+
+function hasPostOfficeRef(postOfficeId) {
+  if (
+    postOfficeId === undefined ||
+    postOfficeId === null ||
+    postOfficeId === ""
+  ) {
+    return false;
+  }
+  if (preparedRefEntries.length === 0) return false;
+  const poIdNum = Number(postOfficeId);
+  if (!Number.isFinite(poIdNum)) return false;
+  return ensurePostOfficeRefIdSet().has(poIdNum);
 }
 
 function persistPostOfficeRefIndexCache() {
@@ -987,12 +1017,18 @@ async function fetchPostOfficeRefIndexBackground(triggerRefresh = true) {
       rebuildPostOfficeRefsMap();
       persistPostOfficeRefIndexCache();
       warmPostOfficeRefsMapInBackground();
-      if (
-        triggerRefresh &&
-        cachedPostOffices.length > 0 &&
-        document.getElementById("view-search")?.classList.contains("active")
-      ) {
-        refreshSearchInPlace(true);
+      if (triggerRefresh && cachedPostOffices.length > 0) {
+        if (
+          document.getElementById("view-search")?.classList.contains("active")
+        ) {
+          refreshSearchInPlace(true);
+        } else if (
+          document
+            .getElementById("view-directory")
+            ?.classList.contains("active")
+        ) {
+          refreshDirectoryInPlace();
+        }
       }
     }
     return true;
