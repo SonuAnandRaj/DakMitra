@@ -1,6 +1,6 @@
-const CACHE_NAME = "po-directory-v80";
+const CACHE_NAME = "po-directory-v82";
 const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
-const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v2";
+const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v3";
 
 const IS_LOCAL_DEV =
   self.location.hostname === "localhost" ||
@@ -171,9 +171,10 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Production (GitHub Pages) & cross-origin assets: Strict 0ms Cache-First (no redundant boot re-fetches)
+  const ignoreSearch = reqUrl.hostname !== "fonts.googleapis.com";
   const responsePromise = caches
     .open(targetCacheName)
-    .then((cache) => cache.match(cacheKey, { ignoreSearch: true }))
+    .then((cache) => cache.match(cacheKey, { ignoreSearch }))
     .then((cachedResponse) => cachedResponse || fetchAndCache());
 
   event.respondWith(responsePromise);

@@ -52,14 +52,44 @@
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
     <link rel="dns-prefetch" href="https://mbaxhhpktidwkxvnvcgx.supabase.co" />
     <script>
-      window.addEventListener("load", function () {
+      (function () {
+        var href =
+          "https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=optional";
+        var isCached = false;
+        try {
+          isCached =
+            localStorage.getItem("dm_inter_cached") === "1" &&
+            "serviceWorker" in navigator &&
+            Boolean(navigator.serviceWorker.controller);
+        } catch (_) {}
+
         var l = document.createElement("link");
         l.rel = "stylesheet";
         l.crossOrigin = "anonymous";
-        l.href =
-          "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap";
+        l.href = href;
+
+        if (!isCached) {
+          l.media = "print";
+          l.onload = function () {
+            this.onload = null;
+            this.media = "all";
+            if (document.fonts && document.fonts.load) {
+              document.fonts
+                .load("400 16px Inter")
+                .then(function (faces) {
+                  if (faces && faces.length) {
+                    try {
+                      localStorage.setItem("dm_inter_cached", "1");
+                    } catch (_) {}
+                  }
+                })
+                .catch(function () {});
+            }
+          };
+        }
+
         document.head.appendChild(l);
-      });
+      })();
     </script>
 
     <!-- Supabase SDK loads dynamically after instant local-cache paint via ensureSupabaseReady() -->
