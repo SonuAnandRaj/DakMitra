@@ -48,10 +48,12 @@ const refViewerState = {
   pdfFitScale: 1,
   pdfCurrentPage: 1,
   pdfIsScanned: false,
+  isZooming: false,
   // Excel/CSV state
   excelSheets: [], // [{ name, rows }]
   excelActiveSheet: 0,
   excelRenderLimit: 400,
+  excelZoom: 1,
   // Image state
   imgZoom: 1,
 };
@@ -250,6 +252,7 @@ function cleanupRefViewerResources() {
   refViewerState.matches = [];
   refViewerState.matchIndex = -1;
   refViewerState.pdfIsScanned = false;
+  refViewerState.isZooming = false;
   refViewerState.usedPhoneticFallback = false;
 }
 
@@ -309,7 +312,8 @@ function syncRefViewerControlsVisibility() {
   const showFind = (isPdf && !refViewerState.pdfIsScanned) || isSheet;
   const showSheets = isSheet && refViewerState.excelSheets.length > 1;
   const showPager = isPdf && refViewerState.pdfPagesMeta.length > 0;
-  const showZoom = isPdf || isImg;
+  const showZoom =
+    isPdf || isImg || (isSheet && refViewerState.excelSheets.length > 0);
 
   document
     .getElementById("refv-find-group")
@@ -484,6 +488,7 @@ async function openRefViewerModal({
   refViewerState.batchItems = [];
   refViewerState.activeChipKey = "";
   refViewerState.pdfZoom = 1;
+  refViewerState.excelZoom = 1;
   refViewerState.imgZoom = 1;
   refViewerState.pdfCurrentPage = 1;
   refViewerState.excelActiveSheet = 0;
@@ -498,6 +503,7 @@ async function openRefViewerModal({
   const findInput = document.getElementById("refv-find-input");
   const batchFilter = document.getElementById("refv-batch-filter");
   const vp = document.getElementById("refv-viewport");
+  ensureRefViewerPinchGestures(vp);
 
   if (badgeEl) badgeEl.textContent = badge;
   if (titleEl) titleEl.textContent = refViewerState.name;
@@ -1075,7 +1081,7 @@ function buildPdfPageSlots() {
           }
         }
       });
-      if (bestVisiblePage !== null) {
+      if (bestVisiblePage !== null && !refViewerState.isZooming) {
         refViewerState.pdfCurrentPage = bestVisiblePage;
         updatePdfControlsUI();
       }
@@ -1183,6 +1189,12 @@ function refViewerAdjustZoom(delta) {
       Math.min(2.6, Math.round((refViewerState.pdfZoom + delta) * 10) / 10)
     );
     applyPdfZoomToSlots();
+  } else if (refViewerState.kind === "excel" || refViewerState.kind === "csv") {
+    refViewerState.excelZoom = Math.max(
+      0.6,
+      Math.min(2.4, Math.round((refViewerState.excelZoom + delta) * 10) / 10)
+    );
+    applyExcelZoomUI(true);
   } else if (refViewerState.kind === "image") {
     refViewerState.imgZoom = Math.max(
       0.5,
@@ -1196,26 +1208,113 @@ function refViewerResetZoom() {
   if (refViewerState.kind === "pdf") {
     refViewerState.pdfZoom = 1;
     applyPdfZoomToSlots();
+  } else if (refViewerState.kind === "excel" || refViewerState.kind === "csv") {
+    refViewerState.excelZoom = 1;
+    applyExcelZoomUI(true);
   } else if (refViewerState.kind === "image") {
     refViewerState.imgZoom = 1;
     applyImageZoomUI();
   }
 }
 
+function captureRefViewportCenterRatio() {
+  const vp = document.getElementById("refv-viewport");
+  if (!vp) return null;
+  const maxW = Math.max(1, vp.scrollWidth);
+  const maxH = Math.max(1, vp.scrollHeight);
+  return {
+    x: (vp.scrollLeft + vp.clientWidth / 2) / maxW,
+    y: (vp.scrollTop + vp.clientHeight / 2) / maxH,
+  };
+}
+
+function restoreRefViewportCenterRatio(ratio) {
+  const vp = document.getElementById("refv-viewport");
+  if (!vp || !ratio) return;
+  vp.scrollLeft = Math.max(0, ratio.x * vp.scrollWidth - vp.clientWidth / 2);
+  vp.scrollTop = Math.max(0, ratio.y * vp.scrollHeight - vp.clientHeight / 2);
+}
+
+function centerElementInRefViewport(el, smooth = false) {
+  const vp = document.getElementById("refv-viewport");
+  if (!vp || !el) return;
+
+  const vpRect = vp.getBoundingClientRect();
+  const elRect = el.getBoundingClientRect();
+
+  const stickyHead =
+    refViewerState.kind === "excel" || refViewerState.kind === "csv"
+      ? vp.querySelector(".refv-excel-table thead")
+      : null;
+  const stickyH = stickyHead ? stickyHead.getBoundingClientRect().height : 0;
+
+  const elTopInVp = elRect.top - vpRect.top + vp.scrollTop;
+  const elLeftInVp = elRect.left - vpRect.left + vp.scrollLeft;
+
+  const usableHeight = Math.max(1, vp.clientHeight - stickyH);
+  const topOffset =
+    elRect.height < usableHeight ? (usableHeight - elRect.height) / 2 : 12;
+  const leftOffset =
+    elRect.width < vp.clientWidth ? (vp.clientWidth - elRect.width) / 2 : 12;
+
+  const targetTop = Math.max(0, elTopInVp - stickyH - topOffset);
+  const targetLeft = Math.max(0, elLeftInVp - leftOffset);
+
+  if (smooth && typeof vp.scrollTo === "function") {
+    vp.scrollTo({ top: targetTop, left: targetLeft, behavior: "smooth" });
+  } else {
+    vp.scrollTop = targetTop;
+    vp.scrollLeft = targetLeft;
+  }
+}
+
 function applyPdfZoomToSlots() {
+  const activeMatch =
+    refViewerState.matchIndex >= 0
+      ? refViewerState.matches[refViewerState.matchIndex]
+      : null;
+  const prevRatio = activeMatch ? null : captureRefViewportCenterRatio();
+
+  refViewerState.isZooming = true;
   const scale = getEffectivePdfScale();
+
   refViewerState.pdfSlots.forEach((slot, idx) => {
     const meta = refViewerState.pdfPagesMeta[idx];
     if (!meta) return;
-    slot.wrapEl.style.width = `${Math.round(meta.width * scale)}px`;
-    slot.wrapEl.style.height = `${Math.round(meta.height * scale)}px`;
+    const wPx = `${Math.round(meta.width * scale)}px`;
+    const hPx = `${Math.round(meta.height * scale)}px`;
+    slot.wrapEl.style.width = wPx;
+    slot.wrapEl.style.height = hPx;
+    slot.canvasEl.style.width = wPx;
+    slot.canvasEl.style.height = hPx;
     slot.renderedScale = 0;
   });
+
+  if (activeMatch) {
+    refViewerState.pdfCurrentPage = activeMatch.pageNum;
+    const activeHl = document.getElementById("refv-active-pdf-hl");
+    if (activeHl) {
+      centerElementInRefViewport(activeHl, false);
+    }
+  } else if (prevRatio) {
+    restoreRefViewportCenterRatio(prevRatio);
+  }
+
   updatePdfControlsUI();
   const cur = refViewerState.pdfCurrentPage;
   renderPdfSlotCanvas(cur);
   if (cur > 1) renderPdfSlotCanvas(cur - 1);
   if (cur < refViewerState.pdfSlots.length) renderPdfSlotCanvas(cur + 1);
+
+  requestAnimationFrame(() => {
+    if (activeMatch) {
+      const activeHl = document.getElementById("refv-active-pdf-hl");
+      if (activeHl) centerElementInRefViewport(activeHl, false);
+    }
+    requestAnimationFrame(() => {
+      refViewerState.isZooming = false;
+    });
+  });
 }
 
 function drawPdfHighlights() {
@@ -1267,10 +1366,40 @@ async function renderRefViewerSpreadsheet(blob, seq) {
   refViewerState.excelSheets = sheets;
   refViewerState.excelActiveSheet = 0;
   refViewerState.excelRenderLimit = 400;
+  refViewerState.excelZoom = 1;
 
   renderExcelSheetTabs();
   syncRefViewerControlsVisibility();
   renderActiveExcelSheet();
+  applyExcelZoomUI(false);
+}
+
+function applyExcelZoomUI(preserveFocus = true) {
+  const vp = document.getElementById("refv-viewport");
+  const table = vp?.querySelector(".refv-excel-table");
+  const activeCell = preserveFocus
+    ? document.getElementById("refv-active-excel-cell")
+    : null;
+  const prevRatio =
+    preserveFocus && !activeCell ? captureRefViewportCenterRatio() : null;
+
+  if (table) {
+    table.style.setProperty(
+      "--refv-excel-scale",
+      String(refViewerState.excelZoom)
+    );
+  }
+
+  const zoomLbl = document.getElementById("refv-zoom-label");
+  if (zoomLbl) {
+    zoomLbl.textContent = `${Math.round(refViewerState.excelZoom * 100)}%`;
+  }
+
+  if (activeCell) {
+    centerElementInRefViewport(activeCell, false);
+  } else if (prevRatio) {
+    restoreRefViewportCenterRatio(prevRatio);
+  }
 }
 
 function renderExcelSheetTabs() {
@@ -1463,7 +1592,7 @@ function renderActiveExcelSheet() {
          </div>`
       : "";
 
-  vp.innerHTML = `<table class="refv-excel-table"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table>${moreHtml}`;
+  vp.innerHTML = `<table class="refv-excel-table" style="--refv-excel-scale: ${refViewerState.excelZoom};"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table>${moreHtml}`;
 }
 
 // --- 8. IMAGE & FALLBACK VIEWERS ---
@@ -1481,9 +1610,15 @@ function renderRefViewerImage(objectUrl) {
   applyImageZoomUI();
 }
 
-function applyImageZoomUI() {
+function applyImageZoomUI(ratioOverride = null) {
   const img = document.getElementById("refv-img-el");
   const zoomLbl = document.getElementById("refv-zoom-label");
+  const prevRatio =
+    ratioOverride ||
+    (img && img.complete && img.naturalWidth > 0
+      ? captureRefViewportCenterRatio()
+      : null);
+
   if (img) {
     if (refViewerState.imgZoom === 1) {
       img.style.width = "";
@@ -1497,6 +1632,9 @@ function applyImageZoomUI() {
   }
   if (zoomLbl) {
     zoomLbl.textContent = `${Math.round(refViewerState.imgZoom * 100)}%`;
+  }
+  if (prevRatio) {
+    restoreRefViewportCenterRatio(prevRatio);
   }
 }
 
@@ -1696,11 +1834,7 @@ function scrollToActiveRefViewerMatch() {
     requestAnimationFrame(() => {
       const el = document.getElementById("refv-active-pdf-hl");
       if (el) {
-        el.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-          inline: "center",
-        });
+        centerElementInRefViewport(el, true);
       } else {
         refViewerGoToPdfPage(match.pageNum);
       }
@@ -1715,12 +1849,184 @@ function scrollToActiveRefViewerMatch() {
     requestAnimationFrame(() => {
       const cell = document.getElementById("refv-active-excel-cell");
       if (cell) {
-        cell.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-          inline: "center",
-        });
+        centerElementInRefViewport(cell, true);
       }
     });
   }
+}
+
+// --- 10. TWO-FINGER PINCH & CTRL+WHEEL ZOOM (HIGHLIGHT-LOCKED) ---
+function previewPdfZoomDuringPinch(fallbackRatio) {
+  const scale = getEffectivePdfScale();
+  refViewerState.pdfSlots.forEach((slot, idx) => {
+    const meta = refViewerState.pdfPagesMeta[idx];
+    if (!meta) return;
+    const wPx = `${Math.round(meta.width * scale)}px`;
+    const hPx = `${Math.round(meta.height * scale)}px`;
+    slot.wrapEl.style.width = wPx;
+    slot.wrapEl.style.height = hPx;
+    slot.canvasEl.style.width = wPx;
+    slot.canvasEl.style.height = hPx;
+  });
+
+  const zoomLbl = document.getElementById("refv-zoom-label");
+  if (zoomLbl) {
+    zoomLbl.textContent = `${Math.round(refViewerState.pdfZoom * 100)}%`;
+  }
+
+  const activeHl = document.getElementById("refv-active-pdf-hl");
+  if (activeHl) {
+    centerElementInRefViewport(activeHl, false);
+  } else if (fallbackRatio) {
+    restoreRefViewportCenterRatio(fallbackRatio);
+  }
+}
+
+function ensureRefViewerPinchGestures(vp) {
+  if (!vp || vp.dataset.pinchBound === "1") return;
+  vp.dataset.pinchBound = "1";
+
+  let pinchActive = false;
+  let startDist = 0;
+  let startZoom = 1;
+  let startRatio = null;
+  let pinchRafId = null;
+  let pendingZoom = null;
+  let lastWheelZoomTs = 0;
+
+  const getTouchDist = (t0, t1) =>
+    Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+
+  const canZoomKind = () => {
+    const k = refViewerState.kind;
+    if (k === "pdf") return refViewerState.pdfPagesMeta.length > 0;
+    if (k === "excel" || k === "csv")
+      return refViewerState.excelSheets.length > 0;
+    if (k === "image") return Boolean(document.getElementById("refv-img-el"));
+    return false;
+  };
+
+  vp.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length !== 2 || !canZoomKind()) return;
+      const d = getTouchDist(e.touches[0], e.touches[1]);
+      if (d < 10) return;
+
+      pinchActive = true;
+      refViewerState.isZooming = true;
+      startDist = d;
+
+      const k = refViewerState.kind;
+      if (k === "pdf") {
+        startZoom = refViewerState.pdfZoom;
+        startRatio = document.getElementById("refv-active-pdf-hl")
+          ? null
+          : captureRefViewportCenterRatio();
+      } else if (k === "excel" || k === "csv") {
+        startZoom = refViewerState.excelZoom;
+        startRatio = document.getElementById("refv-active-excel-cell")
+          ? null
+          : captureRefViewportCenterRatio();
+      } else if (k === "image") {
+        startZoom = refViewerState.imgZoom;
+        startRatio = captureRefViewportCenterRatio();
+        document.getElementById("refv-img-el")?.classList.add("is-pinching");
+      }
+    },
+    { passive: true }
+  );
+
+  vp.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!pinchActive || e.touches.length !== 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const d = getTouchDist(e.touches[0], e.touches[1]);
+      if (d < 10 || startDist < 10) return;
+
+      const k = refViewerState.kind;
+      const minZ = k === "image" ? 0.5 : 0.6;
+      const maxZ = k === "image" ? 3 : k === "pdf" ? 2.6 : 2.4;
+      const rawZoom = startZoom * (d / startDist);
+      pendingZoom = Math.max(
+        minZ,
+        Math.min(maxZ, Math.round(rawZoom * 100) / 100)
+      );
+
+      if (pinchRafId !== null) return;
+      pinchRafId = requestAnimationFrame(() => {
+        pinchRafId = null;
+        if (!pinchActive || pendingZoom === null) return;
+
+        const z = pendingZoom;
+        if (k === "pdf") {
+          refViewerState.pdfZoom = z;
+          previewPdfZoomDuringPinch(startRatio);
+        } else if (k === "excel" || k === "csv") {
+          refViewerState.excelZoom = z;
+          const table = vp.querySelector(".refv-excel-table");
+          if (table) table.style.setProperty("--refv-excel-scale", String(z));
+          const zoomLbl = document.getElementById("refv-zoom-label");
+          if (zoomLbl) zoomLbl.textContent = `${Math.round(z * 100)}%`;
+          const activeCell = document.getElementById("refv-active-excel-cell");
+          if (activeCell) centerElementInRefViewport(activeCell, false);
+          else if (startRatio) restoreRefViewportCenterRatio(startRatio);
+        } else if (k === "image") {
+          refViewerState.imgZoom = z;
+          applyImageZoomUI(startRatio);
+        }
+      });
+    },
+    { passive: false }
+  );
+
+  const finishPinch = (e) => {
+    if (!pinchActive) return;
+    if (e.touches && e.touches.length >= 2) return;
+
+    pinchActive = false;
+    if (pinchRafId !== null) {
+      cancelAnimationFrame(pinchRafId);
+      pinchRafId = null;
+    }
+    pendingZoom = null;
+
+    const k = refViewerState.kind;
+    if (k === "pdf") {
+      applyPdfZoomToSlots();
+    } else if (k === "excel" || k === "csv") {
+      const activeCell = document.getElementById("refv-active-excel-cell");
+      if (activeCell) centerElementInRefViewport(activeCell, false);
+      refViewerState.isZooming = false;
+    } else if (k === "image") {
+      document.getElementById("refv-img-el")?.classList.remove("is-pinching");
+      refViewerState.isZooming = false;
+    } else {
+      refViewerState.isZooming = false;
+    }
+    startRatio = null;
+  };
+
+  vp.addEventListener("touchend", finishPinch, { passive: true });
+  vp.addEventListener("touchcancel", finishPinch, { passive: true });
+
+  // Desktop Ctrl + Wheel / Trackpad pinch-to-zoom
+  vp.addEventListener(
+    "wheel",
+    (e) => {
+      if (!e.ctrlKey || !canZoomKind()) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const now = performance.now();
+      if (now - lastWheelZoomTs < 85) return;
+      lastWheelZoomTs = now;
+
+      refViewerAdjustZoom(e.deltaY < 0 ? 0.2 : -0.2);
+    },
+    { passive: false }
+  );
 }

@@ -7019,6 +7019,7 @@ body.keyboard-open #ref-viewer-modal-overlay .refv-modal-card {
   overflow: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
   border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--bg);
@@ -7041,20 +7042,22 @@ body.keyboard-open #ref-viewer-modal-overlay .refv-modal-card {
 
 /* Excel / CSV Sheet View */
 .refv-excel-table {
+  --refv-excel-scale: 1;
   width: max-content;
   min-width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--refv-excel-scale, 1));
   background: var(--card-bg);
 }
 
 .refv-excel-table th,
 .refv-excel-table td {
-  padding: 7px 10px;
+  padding: calc(7px * var(--refv-excel-scale, 1))
+    calc(10px * var(--refv-excel-scale, 1));
   border: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
-  max-width: 280px;
+  max-width: calc(280px * var(--refv-excel-scale, 1));
   word-break: break-word;
   color: var(--text);
 }
@@ -7065,18 +7068,18 @@ body.keyboard-open #ref-viewer-modal-overlay .refv-modal-card {
   z-index: 5;
   background: var(--input-bg);
   color: var(--text-light);
-  font-size: 11px;
+  font-size: calc(11px * var(--refv-excel-scale, 1));
   font-weight: 800;
   text-transform: uppercase;
 }
 
 .refv-excel-table .refv-rownum-col {
-  width: 40px;
-  min-width: 40px;
+  width: calc(40px * var(--refv-excel-scale, 1));
+  min-width: calc(40px * var(--refv-excel-scale, 1));
   text-align: right;
   color: var(--text-light);
   background: var(--input-bg);
-  font-size: 11px;
+  font-size: calc(11px * var(--refv-excel-scale, 1));
   font-weight: 700;
   user-select: none;
 }
@@ -7212,6 +7215,10 @@ mark.refv-mark.is-active {
   box-shadow: var(--shadow-md);
   transform-origin: top left;
   transition: width 0.15s ease;
+}
+
+.refv-img-el.is-pinching {
+  transition: none;
 }
 
 @media (max-width: 480px) {
