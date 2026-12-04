@@ -38,6 +38,41 @@ function getDeliveryOfficeByName(officeName) {
   return key ? deliveryOfficeByKeyMap.get(key) || null : null;
 }
 
+function resolveProfileOfficeNames(profileData, prevCached = null) {
+  const officeId = profileData?.office_id
+    ? Number(profileData.office_id)
+    : null;
+  const branchId = profileData?.branch_office_id
+    ? Number(profileData.branch_office_id)
+    : null;
+
+  let officeName = null;
+  if (officeId) {
+    const direct = String(profileData?.office_name || "").trim();
+    const fromMap = getDeliveryOfficeById(officeId)?.office_name || "";
+    const fromPrev =
+      prevCached && Number(prevCached.office_id) === officeId
+        ? String(prevCached.office_name || "").trim()
+        : "";
+    officeName = direct || fromMap || fromPrev || null;
+  }
+
+  let branchOfficeName = null;
+  if (branchId) {
+    const direct = String(profileData?.branch_office_name || "").trim();
+    const fromCache = Array.isArray(cachedPostOffices)
+      ? cachedPostOffices.find((r) => Number(r.id) === branchId)?.Address || ""
+      : "";
+    const fromPrev =
+      prevCached && Number(prevCached.branch_office_id) === branchId
+        ? String(prevCached.branch_office_name || "").trim()
+        : "";
+    branchOfficeName = direct || fromCache || fromPrev || null;
+  }
+
+  return { office_name: officeName, branch_office_name: branchOfficeName };
+}
+
 function hasValidValue(val) {
   return (
     val !== null &&
@@ -2470,17 +2505,15 @@ function initRealtimeSync() {
                   : null;
               currentUserOfficeId = p.office_id ? Number(p.office_id) : null;
               currentUserOfficeAdminId = nextAdminOffId;
+              const resolvedNames = resolveProfileOfficeNames(p, prevCached);
               const mergedProf = {
                 ...prevCached,
                 designation: p.designation,
                 office_type: p.office_type || null,
                 office_id: p.office_id || null,
-                office_name:
-                  (p.office_id &&
-                    getDeliveryOfficeById(p.office_id)?.office_name) ||
-                  null,
+                office_name: resolvedNames.office_name,
                 branch_office_id: p.branch_office_id || null,
-                branch_office_name: null,
+                branch_office_name: resolvedNames.branch_office_name,
                 office_admin_verified: Boolean(p.office_admin_verified),
                 office_admin_office_id: nextAdminOffId,
               };
@@ -2756,8 +2789,18 @@ async function hydrateOnlineState(attempt = 1) {
     }
 
     if (profileData) {
+      let existingProf = {};
+      try {
+        existingProf =
+          JSON.parse(localStorage.getItem("dakmitra_cached_profile")) || {};
+      } catch (_) {}
+      const resolvedNames = resolveProfileOfficeNames(
+        profileData,
+        existingProf
+      );
       const merged = {
         ...profileData,
+        ...resolvedNames,
         email: session.user.email,
         is_admin: isCurrentUserAdmin,
         is_superadmin: isCurrentUserSuperadmin,

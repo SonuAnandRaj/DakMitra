@@ -1681,6 +1681,18 @@ async function submitMultipleRecords() {
     })
     .join("");
 
+  let skipDuplicates = defaultSkipDups;
+  const isAllAdminItems = (list) =>
+    list.length > 0 &&
+    list.every(
+      (it) =>
+        typeof canAdminOffice === "function" && canAdminOffice(it.officeRec.id)
+    );
+  const getActiveManualItems = (skip) => {
+    const list = skip ? analysis.newItems : analysis.items;
+    return list.length > 0 ? list : analysis.items;
+  };
+
   const bodyHtml = `
     <div class="confirm-hero-box">
       <div class="confirm-hero-office">${heroTitle}</div>
@@ -1720,28 +1732,20 @@ async function submitMultipleRecords() {
       <div class="confirm-chips-wrap">${previewChipsHtml}</div>
     </div>
 
-    ${buildUploadDestinationHTML(
-      analysis.items.length > 0 &&
-        analysis.items.every(
-          (it) =>
-            typeof canAdminOffice === "function" &&
-            canAdminOffice(it.officeRec.id)
-        )
-    )}
+    <div id="confirm-upload-dest-wrap">
+      ${buildUploadDestinationHTML(
+        isAllAdminItems(getActiveManualItems(skipDuplicates))
+      )}
+    </div>
   `;
 
-  let skipDuplicates = defaultSkipDups;
-  const isEffManualAdmin =
-    analysis.items.length > 0 &&
-    analysis.items.every(
-      (it) =>
-        typeof canAdminOffice === "function" && canAdminOffice(it.officeRec.id)
-    );
-  const actionVerb = isEffManualAdmin ? "Add" : "Submit";
-  const formatLabel = (count) =>
-    count <= 0
-      ? "0 New Records"
-      : `${actionVerb} ${count} ${count === 1 ? "Record" : "Records"}`;
+  const formatLabel = (count) => {
+    if (count <= 0) return "0 New Records";
+    const actionVerb = isAllAdminItems(getActiveManualItems(skipDuplicates))
+      ? "Add"
+      : "Submit";
+    return `${actionVerb} ${count} ${count === 1 ? "Record" : "Records"}`;
+  };
 
   showCustomConfirm(
     "Confirm Manual Upload",
@@ -1764,6 +1768,12 @@ async function submitMultipleRecords() {
           formatLabel,
           onToggle: (skip) => {
             skipDuplicates = skip;
+            const destWrap = bodyEl?.querySelector("#confirm-upload-dest-wrap");
+            if (destWrap) {
+              destWrap.innerHTML = buildUploadDestinationHTML(
+                isAllAdminItems(getActiveManualItems(skip))
+              );
+            }
           },
         });
       },

@@ -863,15 +863,27 @@ function bootAppInstantly() {
       loadOfficeStaffFromCache();
     }
 
-    renderUserProfileUI(profileData, userEmail);
-
     const cachedDataString = localStorage.getItem("dakmitra_offline_db");
+    let hasCachedDb = false;
     if (cachedDataString) {
       try {
-        cachedPostOffices = JSON.parse(cachedDataString);
-        if (typeof hydrateAllCachedPostOffices === "function") {
-          hydrateAllCachedPostOffices();
+        const parsedDb = JSON.parse(cachedDataString);
+        if (Array.isArray(parsedDb)) {
+          cachedPostOffices = parsedDb;
+          if (typeof hydrateAllCachedPostOffices === "function") {
+            hydrateAllCachedPostOffices();
+          }
+          hasCachedDb = true;
         }
+      } catch (e) {
+        cachedPostOffices = [];
+      }
+    }
+
+    renderUserProfileUI(profileData, userEmail);
+
+    if (hasCachedDb) {
+      try {
         document.getElementById("stat-addresses").textContent =
           cachedPostOffices.length;
         const officeSet = new Set();
@@ -1109,9 +1121,15 @@ async function checkUserSession() {
             JSON.parse(localStorage.getItem("dakmitra_cached_profile")) || {};
         } catch (e) {}
 
+        const resolvedNames =
+          prof && typeof resolveProfileOfficeNames === "function"
+            ? resolveProfileOfficeNames(prof, existing)
+            : {};
+
         const merged = {
           ...existing,
           ...(prof || {}),
+          ...resolvedNames,
           email: userEmail,
           is_admin: isCurrentUserAdmin,
           is_superadmin: isCurrentUserSuperadmin,

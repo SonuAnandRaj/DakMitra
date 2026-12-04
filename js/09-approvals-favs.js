@@ -2650,6 +2650,16 @@ async function executeUndoUploadBatch(batchId, reason = "", options = {}) {
       removeLocalPostOffice(id);
     });
 
+    if (typeof pastBatchSummaryCache !== "undefined") {
+      pastBatchSummaryCache.delete(batchId);
+    }
+    if (typeof refViewerBatchAddrCache !== "undefined") {
+      refViewerBatchAddrCache.delete(batchId);
+    }
+    if (typeof fetchPostOfficeRefIndexBackground === "function") {
+      fetchPostOfficeRefIndexBackground(true);
+    }
+
     invalidateApprovalsCache();
     if (typeof onLearnDatabaseUpdated === "function") onLearnDatabaseUpdated();
 

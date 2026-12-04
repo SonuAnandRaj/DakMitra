@@ -574,9 +574,9 @@ async function saRunBulkAction(action) {
     },
     APPROVE: {
       title: "Approve Selected Users?",
-      msg: `Approve ${ids.length} selected user(s)? Already approved users will be skipped.`,
+      msg: `Approve & verify email for ${ids.length} selected user(s)? Already approved users will be skipped.`,
       btn: "Approve All",
-      done: "user(s) approved",
+      done: "user(s) approved & verified",
       tone: "verify",
     },
     HIDE_DIRECTORY: {
@@ -610,23 +610,44 @@ async function saRunBulkAction(action) {
       return false;
     }
     try {
-      const { data: affectedCount, error } = await supabaseClient.rpc(
-        "superadmin_bulk_user_action",
-        {
-          p_user_ids: ids,
-          p_action: action,
-          p_note: note,
-        }
-      );
-      if (error) throw error;
+      let count = 0;
+      let failedCount = 0;
 
-      const count = Number(affectedCount || 0);
-      showToast(
-        count > 0
-          ? `✅ ${count} ${meta.done}.`
-          : "ℹ️ No selected users needed changes.",
-        count > 0 ? "success" : "info"
-      );
+      if (action === "APPROVE") {
+        showToast("⏳ Approving & verifying selected users...", "info");
+        const res = await invokeSuperadminAuthOp({
+          action: "bulk_approve_and_verify",
+          targetUserIds: ids,
+        });
+        if (!res) return false;
+        count = Number(res.affectedCount || 0);
+        failedCount = Number(res.failedCount || 0);
+      } else {
+        const { data: affectedCount, error } = await supabaseClient.rpc(
+          "superadmin_bulk_user_action",
+          {
+            p_user_ids: ids,
+            p_action: action,
+            p_note: note,
+          }
+        );
+        if (error) throw error;
+        count = Number(affectedCount || 0);
+      }
+
+      if (failedCount > 0) {
+        showToast(
+          `⚠️ Approved ${count}, failed ${failedCount} user(s).`,
+          "warning"
+        );
+      } else {
+        showToast(
+          count > 0
+            ? `✅ ${count} ${meta.done}.`
+            : "ℹ️ No selected users needed changes.",
+          count > 0 ? "success" : "info"
+        );
+      }
       if (action === "HIDE_DIRECTORY" || action === "SHOW_DIRECTORY") {
         localStorage.removeItem("dakmitra_members_cache");
         if (typeof membersDirectoryLoaded !== "undefined") {
@@ -635,6 +656,9 @@ async function saRunBulkAction(action) {
       }
       toggleSuperadminBulkMode(false);
       await loadSuperadminUsers(true);
+      if (action === "APPROVE" || action === "RESET_DEVICE") {
+        refreshSuperadminAlertsBadge();
+      }
       return true;
     } catch (err) {
       console.error("Bulk user action error:", err);

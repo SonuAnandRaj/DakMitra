@@ -61,10 +61,114 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     const action = String(body.action || "").trim();
-    const targetUserId = String(body.targetUserId || "").trim();
 
-    if (!action || !targetUserId) {
-      return jsonRes({ error: "Missing action or targetUserId." }, 400);
+    if (!action) {
+      return jsonRes({ error: "Missing action." }, 400);
+    }
+
+    // --- BULK ACTION: APPROVE + AUTO-VERIFY EMAIL FOR MULTIPLE USERS ---
+    if (action === "bulk_approve_and_verify") {
+      const rawIds = Array.isArray(body.targetUserIds) ? body.targetUserIds : [];
+      const uniqueIds = Array.from(
+        new Set(
+          rawIds.map((id: unknown) => String(id || "").trim()).filter(Boolean),
+        ),
+      );
+      if (uniqueIds.length === 0) {
+        return jsonRes({ ok: true, affectedCount: 0, failedCount: 0 });
+      }
+
+      const { data: superRows } = await adminClient
+        .from("superadmins")
+        .select("id")
+        .in("id", uniqueIds);
+      const superSet = new Set(
+        (superRows || []).map((r: { id: string }) => r.id),
+      );
+      const candidateIds = uniqueIds.filter((id) => !superSet.has(id));
+      if (candidateIds.length === 0) {
+        return jsonRes({ ok: true, affectedCount: 0, failedCount: 0 });
+      }
+
+      const { data: pendingProfiles, error: listErr } = await adminClient
+        .from("profiles")
+        .select("id, approval_status")
+        .in("id", candidateIds)
+        .neq("approval_status", "APPROVED");
+      if (listErr) return jsonRes({ error: listErr.message }, 400);
+
+      const toApprove = (pendingProfiles || []).map((p: { id: string }) => p.id);
+      if (toApprove.length === 0) {
+        return jsonRes({ ok: true, affectedCount: 0, failedCount: 0 });
+      }
+
+      const nowIso = new Date().toISOString();
+      const approvedIds: string[] = [];
+      const failedIds: string[] = [];
+
+      for (const uid of toApprove) {
+        const { error: verifyErr } = await adminClient.auth.admin.updateUserById(
+          uid,
+          { email_confirm: true },
+        );
+        if (verifyErr) {
+          failedIds.push(uid);
+          continue;
+        }
+        const { error: profErr } = await adminClient
+          .from("profiles")
+          .update({
+            approval_status: "APPROVED",
+            approved_by: actor.id,
+            approved_at: nowIso,
+            status_note: null,
+          })
+          .eq("id", uid);
+        if (profErr) {
+          failedIds.push(uid);
+          continue;
+        }
+        approvedIds.push(uid);
+      }
+
+      if (approvedIds.length > 0) {
+        await adminClient
+          .from("auth_alerts")
+          .update({
+            is_resolved: true,
+            resolved_by: actor.id,
+            resolved_at: nowIso,
+          })
+          .in("user_id", approvedIds)
+          .eq("event_type", "ACCOUNT_BLOCKED")
+          .eq("is_resolved", false);
+
+        await adminClient.from("superadmin_audit_logs").insert({
+          actor_id: actor.id,
+          action: "BULK_APPROVE_AND_VERIFY",
+          target_table: "profiles",
+          target_id: `${approvedIds.length} users`,
+          old_data: null,
+          new_data: {
+            action: "APPROVE",
+            affected_count: approvedIds.length,
+            affected_user_ids: approvedIds,
+            email_confirmed: true,
+            failed_count: failedIds.length,
+          },
+        });
+      }
+
+      return jsonRes({
+        ok: true,
+        affectedCount: approvedIds.length,
+        failedCount: failedIds.length,
+      });
+    }
+
+    const targetUserId = String(body.targetUserId || "").trim();
+    if (!targetUserId) {
+      return jsonRes({ error: "Missing targetUserId." }, 400);
     }
 
     // Check if target is a Superadmin
@@ -122,6 +226,17 @@ Deno.serve(async (req) => {
           .from("admins")
           .upsert({ id: targetUserId, email: targetProfile.email }, { onConflict: "id" });
       }
+
+      await adminClient
+        .from("auth_alerts")
+        .update({
+          is_resolved: true,
+          resolved_by: actor.id,
+          resolved_at: new Date().toISOString(),
+        })
+        .eq("user_id", targetUserId)
+        .eq("event_type", "ACCOUNT_BLOCKED")
+        .eq("is_resolved", false);
 
       await logAudit(
         "APPROVE_AND_VERIFY_USER",

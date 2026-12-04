@@ -1,6 +1,6 @@
 # DakMitra — Unified Design System, Theme & Animation Guide (v1.1.0)
 
-> **Current Status:** Reflects the live, deduplicated 5-layer DakMitra stylesheet architecture (`css/01-base-layout.css` through `css/05-superadmin.css`) and `js/02-utils.js`. Pair this file with `architecture.md` for full system context.
+> **Current Status:** Reflects the live, deduplicated 6-file DakMitra stylesheet architecture (`css/01-base-layout.css` through `css/05-superadmin.css`, with `03b`, `04`, and `05` loaded non-blocking via `media="print"`) and `js/02-utils.js`. Pair this file with `architecture.md` for full system context.
 
 ---
 
@@ -26,47 +26,49 @@
 
 ## 2. CSS Modular Ownership
 
-| File                     | Responsibility                                                                                                                                                                                                                                         |
-| :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `css/01-base-layout.css` | `:root` & `[data-theme="dark"]` tokens, native PWA reset, `.status-bar-cover`, `.app-bar`, `.sidebar`, `.bottom-nav`, `.container`, `.view-section`, `.search-hero-collapse-wrap`, `.dm-scroll-locked`, base `body.keyboard-open`, `prefers-reduced-motion` |
-| `css/02-components.css`  | `.dm-surface`, `.dm-header`, `.dm-icon-badge`, `.dm-close-btn`, `.dm-btn*`, `.dm-clear-wrap`, `.tabs`, `.input-group`, `.alert`, `.autocomplete-dropdown`, `.badge`, `.results-toolbar`, semantic `.toast`, `.modal-overlay` / `.modal-card`, rich confirm summaries, skeletons, `.splash-screen` |
-| `css/03-views.css`       | Search view, AI cards, Delivery Office cards, Directory (Cards/Table, chips, floating bar, Quick-Add/Delete/Priority/Verify, Staff CRUD), Cross-Office Duplicates Audit, Reference File Viewer, Past Batches, Employees & User Profile modal, Approvals, Upload/Bulk/Excel, Help, Direct Support, Changelog, Feedback Hub, Profile, Auth, Cropper & Lightbox |
-| `css/04-learn.css`       | Learn & Quiz shell (`#view-learn`), 3-way segmented tabs, mastery ring, 3D flip flashcards & swipe physics, rating/nav bars, 3-mode Quiz HUD/cards/PIN sniper/summary, office mastery bars, weak spots, division leaderboard, Directory practice button |
-| `css/05-superadmin.css`  | Superadmin shell (`#view-superadmin`), `.sa-tabs-chips` scrollable tab bar, global `.sa-announcement-banner`, `.sa-card`, `.sa-user-card`, `.sa-bulk-action-bar`, `.sa-bell-btn`, `.sa-alert-card`, and `.sa-db-table` explorer                          |
+| File                         | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `css/01-base-layout.css`     | `:root` & `[data-theme="dark"]` tokens, native PWA reset, `.status-bar-cover`, `.app-bar`, `.sidebar`, `.bottom-nav`, `.container`, `.view-section`, `.search-hero-collapse-wrap`, `.dm-scroll-locked`, base `body.keyboard-open`, `prefers-reduced-motion`                                                                                                                                                                           |
+| `css/02-components.css`      | `.dm-surface`, `.dm-header`, `.dm-icon-badge`, `.dm-close-btn`, `.dm-btn*`, `.dm-clear-wrap`, `.tabs`, `.input-group`, `.alert`, `.autocomplete-dropdown`, `.badge`, `.results-toolbar`, semantic `.toast`, `.modal-overlay` / `.modal-card`, rich confirm summaries, skeletons, `.splash-screen`                                                                                                                                     |
+| `css/03-views.css`           | First-paint view styles: Search view (List/Table, Priority/Verify/Ref action buttons, verified seals, `.has-ref` hints), universal filter bar (`.dir-filter-bar` / `.dir-filter-chip`), Favorites, AI sparkle button, and Auth view                                                                                                                                                                                                   |
+| `css/03b-views-deferred.css` | Non-blocking deferred view & modal styles: AI estimation cards, Delivery Office cards, Directory (Cards/Table, floating bar, Quick-Add/Delete/Priority/Verify, Staff CRUD), Cross-Office Duplicates Audit, Reference File Viewer (PDF/Excel/Image highlights), Past Batches & Batch Summary, Employees & User Profile modal, Approvals, Upload/Bulk/Excel, Help, Direct Support, Changelog, Feedback Hub, Profile, Cropper & Lightbox |
+| `css/04-learn.css`           | Non-blocking Learn & Quiz shell (`#view-learn`), 3-way segmented tabs, mastery ring, 3D flip flashcards & swipe physics, rating/nav bars, 3-mode Quiz HUD/cards/PIN sniper/summary, office mastery bars, weak spots, division leaderboard, Directory practice button                                                                                                                                                                  |
+| `css/05-superadmin.css`      | Superadmin shell (`#view-superadmin`), `.sa-tabs-chips` scrollable tab bar, global `.sa-announcement-banner`, `.sa-card`, `.sa-user-card`, `.sa-bulk-action-bar`, `.sa-bell-btn`, `.sa-alert-card`, and `.sa-db-table` explorer                                                                                                                                                                                                       |
 
 ---
 
 ## 3. Z-Index Layering Map (Sacred — Do Not Break)
 
-| Layer                                                                              | Selector                                                           | `z-index` |
-| :--------------------------------------------------------------------------------- | :----------------------------------------------------------------- | :-------: |
-| Sticky table headers & pinned quick-filter bars                                    | `table.data-table th`, `.appr-quick-bar`                           |   `10`    |
-| Collapsible hero wrapper                                                           | `.search-hero-collapse-wrap`                                       |   `20`    |
-| Active autocomplete field                                                          | `.manual-entry-row:focus-within`, `.edit-modal-field:focus-within` |   `50`    |
-| Top App Bar & Android Notch Cover                                                  | `.app-bar` (`100`), `.status-bar-cover` (`101`)                    | `100-101` |
-| Superadmin Floating Bulk Bar                                                       | `.sa-bulk-action-bar`                                              |   `140`   |
-| Floating Bottom Nav                                                                | `.bottom-nav`                                                      |   `900`   |
-| Floating Action Popover                                                            | `.directory-floating-bar`                                          |   `950`   |
-| Sidebar Backdrop & Drawer / Autocomplete Dropdown                                  | `.sidebar-overlay` (`999`), `.sidebar`, `.autocomplete-dropdown`   | `999-1000`|
-| Cross-Office Duplicates Modal                                                      | `#duplicates-modal-overlay`                                        |  `2900`   |
-| Past Upload Batches Modal                                                          | `#past-batches-modal-overlay`                                      |  `2950`   |
-| Standard Modals (History, Staff, Edit, Quick-Add/Delete/Priority/Verify, Admin)    | `.modal-overlay`                                                   |  `3000`   |
-| Shared Reference Library & Batch Editor Modal                                      | `#batch-ref-modal-overlay`                                         |  `3150`   |
-| Public User Profile Modal (stacks above Record History)                            | `#user-profile-modal-overlay`                                      |  `3200`   |
-| In-App Reference File Viewer (PDF / Excel / CSV / Image)                           | `#ref-viewer-modal-overlay`                                        |  `3300`   |
-| Full-Screen Photo & Screenshot Lightbox                                            | `#avatar-lightbox-overlay`                                         |  `3400`   |
-| Full-Screen Photo Cropper Studio                                                   | `#crop-modal-overlay`                                              |  `3500`   |
-| Confirm & System Alert Modals                                                      | `#confirm-modal-overlay`, `#alert-modal-overlay`                   |  `4000`   |
-| Maintenance Mode Lock                                                              | `#maintenance-overlay`                                             |  `4500`   |
-| Semantic Toast Notification                                                        | `.toast`                                                           |  `5000`   |
-| Native-Style Splash Screen                                                         | `.splash-screen`                                                   |  `9999`   |
+| Layer                                                                           | Selector                                                           | `z-index`  |
+| :------------------------------------------------------------------------------ | :----------------------------------------------------------------- | :--------: |
+| Sticky table headers & pinned quick-filter bars                                 | `table.data-table th`, `.appr-quick-bar`                           |    `10`    |
+| Collapsible hero wrapper                                                        | `.search-hero-collapse-wrap`                                       |    `20`    |
+| Active autocomplete field                                                       | `.manual-entry-row:focus-within`, `.edit-modal-field:focus-within` |    `50`    |
+| Top App Bar & Android Notch Cover                                               | `.app-bar` (`100`), `.status-bar-cover` (`101`)                    | `100-101`  |
+| Superadmin Floating Bulk Bar                                                    | `.sa-bulk-action-bar`                                              |   `140`    |
+| Floating Bottom Nav                                                             | `.bottom-nav`                                                      |   `900`    |
+| Floating Action Popover                                                         | `.directory-floating-bar`                                          |   `950`    |
+| Sidebar Backdrop & Drawer / Autocomplete Dropdown                               | `.sidebar-overlay` (`999`), `.sidebar`, `.autocomplete-dropdown`   | `999-1000` |
+| Cross-Office Duplicates Modal                                                   | `#duplicates-modal-overlay`                                        |   `2900`   |
+| Past Upload Batches Modal                                                       | `#past-batches-modal-overlay`                                      |   `2950`   |
+| Batch Upload Summary Modal                                                      | `#batch-summary-modal-overlay`                                     |   `2980`   |
+| Standard Modals (History, Staff, Edit, Quick-Add/Delete/Priority/Verify, Admin) | `.modal-overlay`                                                   |   `3000`   |
+| Shared Reference Library & Batch Editor Modal                                   | `#batch-ref-modal-overlay`                                         |   `3150`   |
+| Public User Profile Modal (stacks above Record History)                         | `#user-profile-modal-overlay`                                      |   `3200`   |
+| In-App Reference File Viewer (PDF / Excel / CSV / Image)                        | `#ref-viewer-modal-overlay`                                        |   `3300`   |
+| Full-Screen Photo & Screenshot Lightbox                                         | `#avatar-lightbox-overlay`                                         |   `3400`   |
+| Full-Screen Photo Cropper Studio                                                | `#crop-modal-overlay`                                              |   `3500`   |
+| Confirm & System Alert Modals                                                   | `#confirm-modal-overlay`, `#alert-modal-overlay`                   |   `4000`   |
+| Maintenance Mode Lock                                                           | `#maintenance-overlay`                                             |   `4500`   |
+| Semantic Toast Notification                                                     | `.toast`                                                           |   `5000`   |
+| Native-Style Splash Screen                                                      | `.splash-screen`                                                   |   `9999`   |
 
 ---
 
 ## 4. Rules for AI Assistants Editing UI/Styles
 
 1. **Use Existing Tokens & Primitives First:** Prefer `--dm-*` tokens, `.dm-surface`, `.dm-header`, `.dm-icon-badge`, `.dm-close-btn`, `.dm-btn*`, `.dm-toggle-row`, and `.dir-filter-bar` / `.dir-filter-chip`.
-2. **Never Duplicate Base Rules Across Layers:** Keep reset/tokens/shell in `01`, shared components/modals/forms/toasts in `02`, view styles in `03`, Learn & Quiz in `04`, and Superadmin in `05`.
+2. **Never Duplicate Base Rules Across Layers:** Keep reset/tokens/shell in `01`, shared components/modals/forms/toasts in `02`, first-paint Search/Auth/universal-filter styles in `03`, deferred view & modal styles in `03b`, Learn & Quiz in `04`, and Superadmin in `05`.
 3. **Never Pair `justify-content: center` with `overflow-x: auto`:** Use the `.sa-tabs-chips` auto-margin pattern so mobile chips never clip off the left edge.
 4. **Never Break Autocomplete Stacking:** Any card or modal hosting `.autocomplete-dropdown` must keep `overflow: visible` and elevate focused field wrappers (`z-index: 50`).
 5. **Let `initGlobalInputClearButtons()` Handle Plain Inputs:** Do not add static `.clear-btn` markup to plain search/filter inputs unless the clear action has custom side effects (like voice/AI search or linked-PIN office autocompletes).
