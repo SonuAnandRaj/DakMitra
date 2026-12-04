@@ -89,12 +89,16 @@ function clearAppCache() {
       cachedDeliveryOffices = [];
       cachedBranchOfficeStaff = [];
       cachedDuplicateResolutions = [];
-      cachedRefIndex = { batches: [], links: [] };
       deliveryOfficeByIdMap.clear();
       deliveryOfficeByKeyMap.clear();
       branchOfficeStaffByPoIdMap.clear();
       duplicateResolutionByKeyMap.clear();
-      postOfficeRefsByPoIdMap.clear();
+      if (typeof resetPostOfficeRefIndexMemory === "function") {
+        resetPostOfficeRefIndexMemory();
+      } else {
+        cachedRefIndex = { batches: [], links: [] };
+        postOfficeRefsByPoIdMap.clear();
+      }
       localStorage.removeItem("dakmitra_members_cache");
       localStorage.removeItem("dakmitra_feedback_cache");
       localStorage.removeItem("dakmitra_learning_leaderboard_cache");
@@ -898,6 +902,9 @@ function bootAppInstantly() {
             }
             if (typeof warmSearchIndexInBackground === "function") {
               warmSearchIndexInBackground();
+            }
+            if (typeof warmPostOfficeRefsMapInBackground === "function") {
+              warmPostOfficeRefsMapInBackground();
             }
           });
         }, 2500);

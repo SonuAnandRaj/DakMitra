@@ -1963,12 +1963,16 @@ async function forceLogoutBlockedUser(reasonMsg, alertMeta = null) {
   cachedDeliveryOffices = [];
   cachedBranchOfficeStaff = [];
   cachedDuplicateResolutions = [];
-  cachedRefIndex = { batches: [], links: [] };
   deliveryOfficeByIdMap.clear();
   deliveryOfficeByKeyMap.clear();
   branchOfficeStaffByPoIdMap.clear();
   duplicateResolutionByKeyMap.clear();
-  postOfficeRefsByPoIdMap.clear();
+  if (typeof resetPostOfficeRefIndexMemory === "function") {
+    resetPostOfficeRefIndexMemory();
+  } else {
+    cachedRefIndex = { batches: [], links: [] };
+    postOfficeRefsByPoIdMap.clear();
+  }
 
   document.getElementById("dashboard-view")?.classList.add("hidden");
   document.getElementById("auth-view")?.classList.remove("hidden");

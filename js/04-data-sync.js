@@ -429,15 +429,48 @@ function removeLocalDuplicateResolution(matchKey) {
   persistDuplicateResolutionsCache();
 }
 
-function rebuildPostOfficeRefsMap() {
+const EMPTY_POST_OFFICE_REFS = Object.freeze([]);
+let preparedRefEntries = [];
+let postOfficeRefsMapComplete = false;
+let _refIndexWarmSeq = 0;
+
+function resetPostOfficeRefIndexMemory() {
+  _refIndexWarmSeq++;
+  cachedRefIndex = { batches: [], links: [] };
+  preparedRefEntries = [];
   postOfficeRefsByPoIdMap.clear();
+  postOfficeRefsMapComplete = false;
+}
+
+function binarySearchSortedNumArray(arr, targetNum) {
+  let lo = 0;
+  let hi = arr.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const val = arr[mid];
+    if (val === targetNum) return true;
+    if (val < targetNum) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return false;
+}
+
+// Fast Frame-0 setup: pre-sorts only the ~20-60 batch headers (Excel first -> newest first)
+function rebuildPostOfficeRefsMap() {
+  _refIndexWarmSeq++;
+  postOfficeRefsByPoIdMap.clear();
+  preparedRefEntries = [];
+
   const batches = Array.isArray(cachedRefIndex?.batches)
     ? cachedRefIndex.batches
     : [];
   const links = Array.isArray(cachedRefIndex?.links)
     ? cachedRefIndex.links
     : [];
-  if (batches.length === 0 || links.length === 0) return;
+  if (batches.length === 0 || links.length === 0) {
+    postOfficeRefsMapComplete = true;
+    return;
+  }
 
   const batchById = new Map();
   for (let i = 0; i < batches.length; i++) {
@@ -460,53 +493,103 @@ function rebuildPostOfficeRefsMap() {
       icon: typeMeta.icon,
       badge: typeMeta.badge,
       isExcel: typeMeta.kind === "excel",
+      uploadedAddress: "",
     });
   }
 
   for (let i = 0; i < links.length; i++) {
     const link = links[i];
     const batch = batchById.get(String(link?.b || ""));
-    if (!batch || !Array.isArray(link.ids)) continue;
-    const alts = link.alts && typeof link.alts === "object" ? link.alts : null;
-
-    for (let j = 0; j < link.ids.length; j++) {
-      const poIdStr = String(link.ids[j]);
-      let arr = postOfficeRefsByPoIdMap.get(poIdStr);
-      if (!arr) {
-        arr = [];
-        postOfficeRefsByPoIdMap.set(poIdStr, arr);
-      }
-      arr.push({
-        ...batch,
-        uploadedAddress: alts && alts[poIdStr] ? String(alts[poIdStr]) : "",
-      });
-    }
+    if (!batch || !Array.isArray(link.ids) || link.ids.length === 0) continue;
+    preparedRefEntries.push({
+      batch,
+      ids: link.ids,
+      alts: link.alts && typeof link.alts === "object" ? link.alts : null,
+    });
   }
 
-  // Sort every address's files: Excel first -> most recent first, deduplicated by path
-  postOfficeRefsByPoIdMap.forEach((list, poIdStr) => {
-    list.sort(
-      (a, b) =>
-        Number(b.isExcel) - Number(a.isExcel) ||
-        (b.createdTs || 0) - (a.createdTs || 0) ||
-        String(b.batchId).localeCompare(String(a.batchId))
-    );
-    const seenPaths = new Map();
-    const deduped = [];
-    for (let i = 0; i < list.length; i++) {
-      const item = list[i];
-      const existing = seenPaths.get(item.path);
-      if (existing) {
-        if (!existing.uploadedAddress && item.uploadedAddress) {
-          existing.uploadedAddress = item.uploadedAddress;
+  // Sort once at batch level: Excel first -> most recent first
+  preparedRefEntries.sort(
+    (a, b) =>
+      Number(b.batch.isExcel) - Number(a.batch.isExcel) ||
+      (b.batch.createdTs || 0) - (a.batch.createdTs || 0) ||
+      String(b.batch.batchId).localeCompare(String(a.batch.batchId))
+  );
+
+  postOfficeRefsMapComplete = preparedRefEntries.length === 0;
+}
+
+// Non-blocking idle warmer: builds full O(1) map in 5ms slices after boot paint
+function warmPostOfficeRefsMapInBackground() {
+  if (postOfficeRefsMapComplete || preparedRefEntries.length === 0) return;
+
+  const seq = ++_refIndexWarmSeq;
+  const entries = preparedRefEntries;
+  const nextMap = new Map();
+  let entryIdx = 0;
+  let idIdx = 0;
+
+  const schedule = window.requestIdleCallback
+    ? (fn) => window.requestIdleCallback(fn)
+    : (fn) => setTimeout(() => fn({ timeRemaining: () => 6 }), 40);
+
+  function step(deadline) {
+    if (seq !== _refIndexWarmSeq || entries !== preparedRefEntries) return;
+    const startMs = performance.now();
+    let processed = 0;
+
+    while (entryIdx < entries.length) {
+      const entry = entries[entryIdx];
+      const ids = entry.ids;
+      const alts = entry.alts;
+      const batch = entry.batch;
+
+      while (idIdx < ids.length) {
+        const poIdStr = String(ids[idIdx++]);
+        const altAddr = alts && alts[poIdStr] ? String(alts[poIdStr]) : "";
+        const arr = nextMap.get(poIdStr);
+        if (!arr) {
+          nextMap.set(poIdStr, [
+            altAddr ? { ...batch, uploadedAddress: altAddr } : batch,
+          ]);
+        } else {
+          let dupIdx = -1;
+          for (let k = 0; k < arr.length; k++) {
+            if (arr[k].path === batch.path) {
+              dupIdx = k;
+              break;
+            }
+          }
+          if (dupIdx === -1) {
+            arr.push(altAddr ? { ...batch, uploadedAddress: altAddr } : batch);
+          } else if (altAddr && !arr[dupIdx].uploadedAddress) {
+            arr[dupIdx] = { ...arr[dupIdx], uploadedAddress: altAddr };
+          }
         }
-        continue;
+
+        processed++;
+        if (
+          processed >= 250 ||
+          (deadline &&
+            typeof deadline.timeRemaining === "function" &&
+            deadline.timeRemaining() <= 6) ||
+          performance.now() - startMs >= 5
+        ) {
+          schedule(step);
+          return;
+        }
       }
-      seenPaths.set(item.path, item);
-      deduped.push(item);
+
+      entryIdx++;
+      idIdx = 0;
     }
-    postOfficeRefsByPoIdMap.set(poIdStr, deduped);
-  });
+
+    if (seq !== _refIndexWarmSeq || entries !== preparedRefEntries) return;
+    postOfficeRefsByPoIdMap = nextMap;
+    postOfficeRefsMapComplete = true;
+  }
+
+  schedule(step);
 }
 
 function getPostOfficeRefs(postOfficeId) {
@@ -514,9 +597,50 @@ function getPostOfficeRefs(postOfficeId) {
     postOfficeId === undefined ||
     postOfficeId === null ||
     postOfficeId === ""
-  )
-    return [];
-  return postOfficeRefsByPoIdMap.get(String(postOfficeId)) || [];
+  ) {
+    return EMPTY_POST_OFFICE_REFS;
+  }
+
+  const poIdStr = String(postOfficeId);
+  const cached = postOfficeRefsByPoIdMap.get(poIdStr);
+  if (cached !== undefined) return cached;
+  if (postOfficeRefsMapComplete || preparedRefEntries.length === 0) {
+    return EMPTY_POST_OFFICE_REFS;
+  }
+
+  const poIdNum = Number(postOfficeId);
+  if (!Number.isFinite(poIdNum)) return EMPTY_POST_OFFICE_REFS;
+
+  let found = null;
+  for (let i = 0; i < preparedRefEntries.length; i++) {
+    const entry = preparedRefEntries[i];
+    if (!binarySearchSortedNumArray(entry.ids, poIdNum)) continue;
+
+    const batch = entry.batch;
+    const altAddr =
+      entry.alts && entry.alts[poIdStr] ? String(entry.alts[poIdStr]) : "";
+
+    if (!found) {
+      found = [altAddr ? { ...batch, uploadedAddress: altAddr } : batch];
+    } else {
+      let dupIdx = -1;
+      for (let k = 0; k < found.length; k++) {
+        if (found[k].path === batch.path) {
+          dupIdx = k;
+          break;
+        }
+      }
+      if (dupIdx === -1) {
+        found.push(altAddr ? { ...batch, uploadedAddress: altAddr } : batch);
+      } else if (altAddr && !found[dupIdx].uploadedAddress) {
+        found[dupIdx] = { ...found[dupIdx], uploadedAddress: altAddr };
+      }
+    }
+  }
+
+  const result = found || EMPTY_POST_OFFICE_REFS;
+  postOfficeRefsByPoIdMap.set(poIdStr, result);
+  return result;
 }
 
 function persistPostOfficeRefIndexCache() {
@@ -857,11 +981,12 @@ async function fetchPostOfficeRefIndexBackground(triggerRefresh = true) {
 
     if (
       newJson !== oldJson ||
-      (normalized.batches.length > 0 && postOfficeRefsByPoIdMap.size === 0)
+      (normalized.batches.length > 0 && preparedRefEntries.length === 0)
     ) {
       cachedRefIndex = normalized;
       rebuildPostOfficeRefsMap();
       persistPostOfficeRefIndexCache();
+      warmPostOfficeRefsMapInBackground();
       if (
         triggerRefresh &&
         cachedPostOffices.length > 0 &&
