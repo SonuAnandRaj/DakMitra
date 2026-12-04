@@ -1412,6 +1412,52 @@ function renderDirectoryLink(
   syncScrollLock();
 })();
 
+// --- GLOBAL ZOOM LOCK (Allow Pinch-Zoom ONLY Inside Document / Photo Viewers) ---
+(function initGlobalZoomGuard() {
+  const CUSTOM_ZOOM_STAGE_SELECTOR = "#crop-stage, #lightbox-stage";
+
+  // Block native browser 2-finger pinch everywhere outside custom zoom stages.
+  // (#refv-viewport handles its own 2-finger pinch and calls stopPropagation().)
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!e.touches || e.touches.length <= 1) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest(CUSTOM_ZOOM_STAGE_SELECTOR)
+      ) {
+        return;
+      }
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+
+  // Block WebKit/Safari native pinch gesture events across the app shell
+  ["gesturestart", "gesturechange", "gestureend"].forEach((evtName) => {
+    document.addEventListener(
+      evtName,
+      (e) => {
+        e.preventDefault();
+      },
+      { passive: false }
+    );
+  });
+
+  // Block accidental trackpad pinch / Ctrl+wheel zoom outside custom zoom stages
+  document.addEventListener(
+    "wheel",
+    (e) => {
+      if (!e.ctrlKey) return;
+      if (e.target instanceof Element && e.target.closest("#crop-stage")) {
+        return;
+      }
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+})();
+
 // --- ULTRA-SMOOTH COLLAPSIBLE HERO CONTROLLER (All Scrollable Views) ---
 const collapsibleHeroRegistry = [];
 

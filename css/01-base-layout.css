@@ -93,6 +93,7 @@
 html {
   background-color: var(--bg);
   overscroll-behavior: none;
+  touch-action: pan-x pan-y;
   height: 100%;
   overflow: hidden;
 }
@@ -106,6 +107,7 @@ body {
   flex-direction: column;
   overflow: hidden;
   overscroll-behavior: none;
+  touch-action: pan-x pan-y;
 }
 
 body.theme-transitions-ready {
