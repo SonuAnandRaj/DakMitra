@@ -27,6 +27,9 @@ const refViewerState = {
   blob: null,
   activeObjectUrl: null,
   fromCache: false,
+  // Multi-file switcher state (for addresses linked to 2+ reference files)
+  refFiles: [],
+  activeRefIndex: 0,
   // Batch addresses strip
   batchItems: [],
   activeChipKey: "",
@@ -254,6 +257,8 @@ function closeRefViewerModal() {
   refViewerState.openSeq++;
   document.getElementById("ref-viewer-modal-overlay")?.classList.remove("show");
   cleanupRefViewerResources();
+  refViewerState.refFiles = [];
+  refViewerState.activeRefIndex = 0;
   const vp = document.getElementById("refv-viewport");
   if (vp) vp.innerHTML = "";
 }
@@ -328,6 +333,85 @@ function syncRefViewerControlsVisibility() {
     ?.classList.toggle("hidden", !showFind && !anyCtrl);
 }
 
+function renderRefViewerFilesSwitcher() {
+  const wrap = document.getElementById("refv-files-switcher");
+  const labelEl = document.getElementById("refv-files-label");
+  const pillsEl = document.getElementById("refv-files-pills");
+  if (!wrap || !pillsEl) return;
+
+  const files = Array.isArray(refViewerState.refFiles)
+    ? refViewerState.refFiles
+    : [];
+  if (files.length <= 1) {
+    wrap.classList.add("hidden");
+    pillsEl.innerHTML = "";
+    return;
+  }
+
+  if (labelEl) {
+    labelEl.textContent = `📎 ${files.length} Files`;
+  }
+
+  pillsEl.innerHTML = files
+    .map((f, idx) => {
+      const isActive = idx === refViewerState.activeRefIndex;
+      const meta = getBatchReferenceTypeMeta(f.mime || "", f.name || "");
+      const dtStr = f.createdAt
+        ? new Date(f.createdAt).toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "short",
+          })
+        : "";
+      const tip = [f.name, meta.badge, dtStr, f.batchId]
+        .filter(Boolean)
+        .join(" • ");
+
+      return `<button
+        type="button"
+        role="tab"
+        aria-selected="${isActive ? "true" : "false"}"
+        class="refv-file-pill ${isActive ? "active" : ""}"
+        title="${escapeHTML(tip)}"
+        onclick="switchRefViewerFile(${idx})"
+      >
+        <span>${meta.icon}</span>
+        <span class="refv-file-pill-name">${escapeHTML(f.name)}</span>
+        <span class="refv-file-pill-tag">${escapeHTML(meta.badge)}</span>
+      </button>`;
+    })
+    .join("");
+
+  wrap.classList.remove("hidden");
+
+  requestAnimationFrame(() => {
+    const activePill = pillsEl.querySelector(".refv-file-pill.active");
+    activePill?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  });
+}
+
+function switchRefViewerFile(idx) {
+  const files = refViewerState.refFiles;
+  if (!Array.isArray(files) || idx < 0 || idx >= files.length) return;
+  if (idx === refViewerState.activeRefIndex) return;
+
+  const target = files[idx];
+  if (!target?.path) return;
+  if (navigator.vibrate) navigator.vibrate(14);
+
+  openRefViewerModal({
+    path: target.path,
+    name: target.name || "Reference File",
+    mime: target.mime || "",
+    batchId: target.batchId || null,
+    batchDescription: target.description || "",
+    highlightPoId: refViewerState.focusPoId,
+    highlightAddress: refViewerState.focusAddress,
+    uploadedAddress: target.uploadedAddress || refViewerState.focusAddress,
+    refFiles: files,
+    activeRefIndex: idx,
+  });
+}
+
 // --- 4. MAIN ENTRY POINT ---
 async function openRefViewerModal({
   path,
@@ -338,6 +422,8 @@ async function openRefViewerModal({
   highlightPoId = null,
   highlightAddress = "",
   uploadedAddress = "",
+  refFiles = null,
+  activeRefIndex = -1,
 } = {}) {
   const cleanPath = String(path || "").trim();
   if (!cleanPath) return;
@@ -360,6 +446,40 @@ async function openRefViewerModal({
       : null;
   refViewerState.focusAddress = String(highlightAddress || "").trim();
   refViewerState.focusUploadedAddress = String(uploadedAddress || "").trim();
+
+  // Resolve full list of reference files for this address (so multi-file switcher always shows)
+  let resolvedFiles = Array.isArray(refFiles) ? [...refFiles] : [];
+  if (
+    resolvedFiles.length === 0 &&
+    refViewerState.focusPoId &&
+    typeof getPostOfficeRefs === "function"
+  ) {
+    resolvedFiles = [...getPostOfficeRefs(refViewerState.focusPoId)];
+  }
+
+  let resolvedIdx =
+    typeof activeRefIndex === "number" &&
+    activeRefIndex >= 0 &&
+    activeRefIndex < resolvedFiles.length
+      ? activeRefIndex
+      : resolvedFiles.findIndex((f) => f && f.path === cleanPath);
+
+  if (resolvedFiles.length > 0 && resolvedIdx === -1) {
+    resolvedFiles.unshift({
+      batchId: refViewerState.batchId || "",
+      path: cleanPath,
+      name: refViewerState.name,
+      mime: refViewerState.mime,
+      description: refViewerState.batchDescription,
+      uploadedAddress: refViewerState.focusUploadedAddress,
+    });
+    resolvedIdx = 0;
+  }
+
+  refViewerState.refFiles = resolvedFiles.length > 1 ? resolvedFiles : [];
+  refViewerState.activeRefIndex =
+    refViewerState.refFiles.length > 1 ? Math.max(0, resolvedIdx) : 0;
+
   refViewerState.findQuery = "";
   refViewerState.batchItems = [];
   refViewerState.activeChipKey = "";
@@ -388,15 +508,18 @@ async function openRefViewerModal({
   setRefViewerNotice("");
   setRefViewerFindCountUI();
   syncRefViewerControlsVisibility();
+  renderRefViewerFilesSwitcher();
 
-  // Setup batch strip UI
+  // Setup batch strip UI (start collapsed when multi-file switcher is shown to maximize viewport)
   const batchSection = document.getElementById("refv-batch-section");
   const focusBtn = document.getElementById("refv-focus-chip-btn");
+  const hasMultiFiles = refViewerState.refFiles.length > 1;
   if (refViewerState.batchId) {
-    batchSection?.classList.remove("hidden", "is-collapsed");
+    batchSection?.classList.remove("hidden");
+    batchSection?.classList.toggle("is-collapsed", hasMultiFiles);
     document
       .getElementById("refv-batch-toggle-btn")
-      ?.setAttribute("aria-expanded", "true");
+      ?.setAttribute("aria-expanded", hasMultiFiles ? "false" : "true");
     document.getElementById(
       "refv-batch-title"
     ).textContent = `📦 Batch ${refViewerState.batchId}`;
@@ -436,7 +559,10 @@ async function openRefViewerModal({
       </div>`;
   }
 
-  document.getElementById("ref-viewer-modal-overlay")?.classList.add("show");
+  const overlayEl = document.getElementById("ref-viewer-modal-overlay");
+  if (overlayEl && !overlayEl.classList.contains("show")) {
+    overlayEl.classList.add("show");
+  }
   if (navigator.vibrate) navigator.vibrate(14);
 
   // Load batch addresses in parallel with file fetch

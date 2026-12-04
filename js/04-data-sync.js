@@ -429,10 +429,133 @@ function removeLocalDuplicateResolution(matchKey) {
   persistDuplicateResolutionsCache();
 }
 
+function rebuildPostOfficeRefsMap() {
+  postOfficeRefsByPoIdMap.clear();
+  const batches = Array.isArray(cachedRefIndex?.batches)
+    ? cachedRefIndex.batches
+    : [];
+  const links = Array.isArray(cachedRefIndex?.links)
+    ? cachedRefIndex.links
+    : [];
+  if (batches.length === 0 || links.length === 0) return;
+
+  const batchById = new Map();
+  for (let i = 0; i < batches.length; i++) {
+    const b = batches[i];
+    if (!b || !b.id || !b.path) continue;
+    const typeMeta =
+      typeof getBatchReferenceTypeMeta === "function"
+        ? getBatchReferenceTypeMeta(b.mime || "", b.name || "")
+        : { kind: "file", icon: "📎", badge: "FILE" };
+    batchById.set(String(b.id), {
+      batchId: String(b.id),
+      path: String(b.path),
+      name: String(b.name || "Reference File"),
+      mime: String(b.mime || ""),
+      size: b.size ?? null,
+      description: String(b.desc || ""),
+      createdAt: b.created_at || "",
+      createdTs: parseTimestampMs(b.created_at),
+      kind: typeMeta.kind,
+      icon: typeMeta.icon,
+      badge: typeMeta.badge,
+      isExcel: typeMeta.kind === "excel",
+    });
+  }
+
+  for (let i = 0; i < links.length; i++) {
+    const link = links[i];
+    const batch = batchById.get(String(link?.b || ""));
+    if (!batch || !Array.isArray(link.ids)) continue;
+    const alts = link.alts && typeof link.alts === "object" ? link.alts : null;
+
+    for (let j = 0; j < link.ids.length; j++) {
+      const poIdStr = String(link.ids[j]);
+      let arr = postOfficeRefsByPoIdMap.get(poIdStr);
+      if (!arr) {
+        arr = [];
+        postOfficeRefsByPoIdMap.set(poIdStr, arr);
+      }
+      arr.push({
+        ...batch,
+        uploadedAddress: alts && alts[poIdStr] ? String(alts[poIdStr]) : "",
+      });
+    }
+  }
+
+  // Sort every address's files: Excel first -> most recent first, deduplicated by path
+  postOfficeRefsByPoIdMap.forEach((list, poIdStr) => {
+    list.sort(
+      (a, b) =>
+        Number(b.isExcel) - Number(a.isExcel) ||
+        (b.createdTs || 0) - (a.createdTs || 0) ||
+        String(b.batchId).localeCompare(String(a.batchId))
+    );
+    const seenPaths = new Map();
+    const deduped = [];
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const existing = seenPaths.get(item.path);
+      if (existing) {
+        if (!existing.uploadedAddress && item.uploadedAddress) {
+          existing.uploadedAddress = item.uploadedAddress;
+        }
+        continue;
+      }
+      seenPaths.set(item.path, item);
+      deduped.push(item);
+    }
+    postOfficeRefsByPoIdMap.set(poIdStr, deduped);
+  });
+}
+
+function getPostOfficeRefs(postOfficeId) {
+  if (
+    postOfficeId === undefined ||
+    postOfficeId === null ||
+    postOfficeId === ""
+  )
+    return [];
+  return postOfficeRefsByPoIdMap.get(String(postOfficeId)) || [];
+}
+
+function persistPostOfficeRefIndexCache() {
+  try {
+    localStorage.setItem(
+      POST_OFFICE_REF_INDEX_CACHE_KEY,
+      JSON.stringify(cachedRefIndex)
+    );
+  } catch (e) {
+    console.warn("Failed to persist reference index cache:", e);
+  }
+}
+
+function loadPostOfficeRefIndexFromCache() {
+  try {
+    const raw = localStorage.getItem(POST_OFFICE_REF_INDEX_CACHE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      Array.isArray(parsed.batches) &&
+      Array.isArray(parsed.links)
+    ) {
+      cachedRefIndex = parsed;
+      rebuildPostOfficeRefsMap();
+      return true;
+    }
+  } catch (e) {
+    console.warn("Reference index cache corrupted, will refetch.");
+  }
+  return false;
+}
+
 function loadOfficeStaffFromCache() {
   const loadedOffices = loadDeliveryOfficesFromCache();
   loadBranchOfficeStaffFromCache();
   loadDuplicateResolutionsFromCache();
+  loadPostOfficeRefIndexFromCache();
   return loadedOffices;
 }
 
@@ -701,6 +824,55 @@ async function fetchDuplicateResolutionsBackground() {
     return true;
   } catch (err) {
     console.warn("Duplicate resolutions sync failed:", err?.message || err);
+    return false;
+  }
+}
+
+async function fetchPostOfficeRefIndexBackground(triggerRefresh = true) {
+  if (!navigator.onLine || !supabaseClient) return false;
+  try {
+    const { data, error } = await supabaseClient.rpc(
+      "get_post_office_ref_index"
+    );
+    if (error) throw error;
+
+    const normalized = {
+      batches: Array.isArray(data?.batches) ? data.batches : [],
+      links: Array.isArray(data?.links) ? data.links : [],
+    };
+
+    if (
+      normalized.batches.length === 0 &&
+      cachedRefIndex.batches.length > 0 &&
+      !(await hasActiveSupabaseSession())
+    ) {
+      console.warn(
+        "Skipping empty reference index overwrite: no active session."
+      );
+      return false;
+    }
+
+    const newJson = JSON.stringify(normalized);
+    const oldJson = localStorage.getItem(POST_OFFICE_REF_INDEX_CACHE_KEY);
+
+    if (
+      newJson !== oldJson ||
+      (normalized.batches.length > 0 && postOfficeRefsByPoIdMap.size === 0)
+    ) {
+      cachedRefIndex = normalized;
+      rebuildPostOfficeRefsMap();
+      persistPostOfficeRefIndexCache();
+      if (
+        triggerRefresh &&
+        cachedPostOffices.length > 0 &&
+        document.getElementById("view-search")?.classList.contains("active")
+      ) {
+        refreshSearchInPlace(true);
+      }
+    }
+    return true;
+  } catch (err) {
+    console.warn("Reference index sync failed:", err?.message || err);
     return false;
   }
 }
@@ -975,6 +1147,8 @@ async function fetchFromServerBackground(force = false) {
         localStorage.getItem(BRANCH_OFFICE_STAFF_CACHE_KEY) !== null;
       const hasLocalDupResCache =
         localStorage.getItem(DUPLICATE_RESOLUTIONS_CACHE_KEY) !== null;
+      const hasLocalRefIndexCache =
+        localStorage.getItem(POST_OFFICE_REF_INDEX_CACHE_KEY) !== null;
 
       const needDeliveryOffices =
         force ||
@@ -1003,6 +1177,14 @@ async function fetchFromServerBackground(force = false) {
         !serverMeta ||
         serverMeta.duplicate_resolutions === undefined ||
         localMeta.duplicate_resolutions !== serverMeta.duplicate_resolutions;
+
+      const needRefIndex =
+        force ||
+        needPostOffices ||
+        !hasLocalRefIndexCache ||
+        !serverMeta ||
+        serverMeta.upload_batches === undefined ||
+        localMeta.upload_batches !== serverMeta.upload_batches;
 
       const updatedMeta = { ...localMeta };
 
@@ -1087,6 +1269,14 @@ async function fetchFromServerBackground(force = false) {
           serverMeta.duplicate_resolutions !== undefined
         ) {
           updatedMeta.duplicate_resolutions = serverMeta.duplicate_resolutions;
+        }
+      }
+
+      // 5. Sync compact reference-file index (sync_meta gated)
+      if (needRefIndex) {
+        const refOk = await fetchPostOfficeRefIndexBackground(true);
+        if (refOk && serverMeta && serverMeta.upload_batches !== undefined) {
+          updatedMeta.upload_batches = serverMeta.upload_batches;
         }
       }
 
@@ -1865,13 +2055,17 @@ let realtimeChannel = null;
 let superadminAlertsChannel = null;
 let syncMetaCatchupTimer = null;
 const pendingSyncMetaTables = new Set();
+let pendingRefIndexCatchup = false;
 
-function scheduleSyncMetaCatchup(tableName) {
+function scheduleSyncMetaCatchup(tableName, refreshRefIndex = false) {
   if (tableName) pendingSyncMetaTables.add(tableName);
+  if (refreshRefIndex) pendingRefIndexCatchup = true;
   clearTimeout(syncMetaCatchupTimer);
   syncMetaCatchupTimer = setTimeout(async () => {
     const tables = Array.from(pendingSyncMetaTables);
+    const shouldForceRefRefresh = pendingRefIndexCatchup;
     pendingSyncMetaTables.clear();
+    pendingRefIndexCatchup = false;
     if (tables.length === 0 || !navigator.onLine || !supabaseClient) return;
     const serverMeta = await fetchServerSyncMeta();
     if (!serverMeta) return;
@@ -1883,6 +2077,16 @@ function scheduleSyncMetaCatchup(tableName) {
         changed = true;
       }
     });
+    const batchVersionChanged =
+      serverMeta.upload_batches !== undefined &&
+      localMeta.upload_batches !== serverMeta.upload_batches;
+    if (batchVersionChanged || shouldForceRefRefresh) {
+      const refOk = await fetchPostOfficeRefIndexBackground(true);
+      if (refOk && serverMeta.upload_batches !== undefined) {
+        localMeta.upload_batches = serverMeta.upload_batches;
+        changed = true;
+      }
+    }
     if (changed) saveLocalSyncMeta(localMeta);
   }, 1500);
 }
@@ -1897,7 +2101,7 @@ function initRealtimeSync() {
       { event: "INSERT", schema: "public", table: "post_offices" },
       (payload) => {
         upsertLocalPostOffice(payload.new);
-        scheduleSyncMetaCatchup("post_offices");
+        scheduleSyncMetaCatchup("post_offices", Boolean(payload.new?.batch_id));
       }
     )
     .on(
@@ -1905,7 +2109,11 @@ function initRealtimeSync() {
       { event: "UPDATE", schema: "public", table: "post_offices" },
       (payload) => {
         upsertLocalPostOffice(payload.new);
-        scheduleSyncMetaCatchup("post_offices");
+        const restoredWithBatch =
+          payload.old?.is_deleted === true &&
+          payload.new?.is_deleted === false &&
+          Boolean(payload.new?.batch_id);
+        scheduleSyncMetaCatchup("post_offices", restoredWithBatch);
       }
     )
     .on(

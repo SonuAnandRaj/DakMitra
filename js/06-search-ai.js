@@ -1660,6 +1660,30 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
   return `<div class="search-office-cards-wrap">${cardsHtml}</div>`;
 }
 
+function openSearchRecordReference(recordId) {
+  const refs =
+    typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(recordId) : [];
+  if (!refs.length) {
+    return showToast("ℹ️ No reference file linked to this address.", "info");
+  }
+
+  const liveRow = (cachedPostOffices || []).find(
+    (r) => String(r.id) === String(recordId)
+  );
+  const addr = liveRow?.Address || "";
+  const primary = refs[0];
+
+  openBatchReferenceFile(primary.path, primary.name, primary.mime, {
+    batchId: primary.batchId,
+    batchDescription: primary.description || "",
+    highlightPoId: recordId,
+    highlightAddress: addr,
+    uploadedAddress: primary.uploadedAddress || addr,
+    refFiles: refs,
+    activeRefIndex: 0,
+  });
+}
+
 function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
   const displayArea = document.getElementById("results-display-area");
   const noAnim = Boolean(silent || skipAnim || isLoadMore);
@@ -1800,6 +1824,41 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
             </button>`
           : "";
 
+        const recordRefs =
+          typeof getPostOfficeRefs === "function"
+            ? getPostOfficeRefs(row.id)
+            : [];
+        const hasRef = recordRefs.length > 0;
+        const refTitle = hasRef
+          ? recordRefs.length > 1
+            ? `Open ${recordRefs[0].name} (+${
+                recordRefs.length - 1
+              } more reference ${
+                recordRefs.length - 1 === 1 ? "file" : "files"
+              })`
+            : `Open reference file: ${recordRefs[0].name}`
+          : "";
+        const refToggleHtml = hasRef
+          ? `<button
+              type="button"
+              class="card-ref-btn"
+              onclick="event.stopPropagation(); openSearchRecordReference('${escapeForOnclick(
+                row.id
+              )}')"
+              title="${escapeHTML(refTitle)}"
+              aria-label="${escapeHTML(refTitle)}"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+              </svg>
+              ${
+                recordRefs.length > 1
+                  ? `<span class="ref-count-dot">${recordRefs.length}</span>`
+                  : ""
+              }
+            </button>`
+          : "";
+
         const verifyToggleHtml = isUnverified
           ? `<button
               type="button"
@@ -1817,12 +1876,14 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
           : "";
 
         const sideActionsHtml =
-          priorityToggleHtml || verifyToggleHtml
-            ? `<div class="search-card-side-actions">${priorityToggleHtml}${verifyToggleHtml}</div>`
+          priorityToggleHtml || refToggleHtml || verifyToggleHtml
+            ? `<div class="search-card-side-actions">${priorityToggleHtml}${refToggleHtml}${verifyToggleHtml}</div>`
             : "";
 
         html += `
-          <li class="list-item${isUnverified ? " is-unverified" : ""}"
+          <li class="list-item${isUnverified ? " is-unverified" : ""}${
+          hasRef ? " has-ref" : ""
+        }"
               onclick="openDirectoryChipActions(this)"
               data-record-id="${escapeHTML(row.id)}"
               data-address="${escapeHTML(row.Address)}"
@@ -1902,6 +1963,37 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
             </button>`
           : "";
 
+        const recordRefs =
+          typeof getPostOfficeRefs === "function"
+            ? getPostOfficeRefs(row.id)
+            : [];
+        const hasRef = recordRefs.length > 0;
+        const refTitle = hasRef
+          ? recordRefs.length > 1
+            ? `Open ${recordRefs[0].name} (+${recordRefs.length - 1} more)`
+            : `Open reference file: ${recordRefs[0].name}`
+          : "";
+        const tableRefBtn = hasRef
+          ? `<button
+              type="button"
+              class="table-ref-btn"
+              onclick="event.stopPropagation(); openSearchRecordReference('${escapeForOnclick(
+                row.id
+              )}')"
+              title="${escapeHTML(refTitle)}"
+              aria-label="${escapeHTML(refTitle)}"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+              </svg>
+              ${
+                recordRefs.length > 1
+                  ? `<span class="ref-count-dot">${recordRefs.length}</span>`
+                  : ""
+              }
+            </button>`
+          : "";
+
         const tableVerifyBtn = isUnverified
           ? `<button
               type="button"
@@ -1919,11 +2011,11 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
           : "";
 
         const tableActionsHtml =
-          tablePriorityBtn || tableVerifyBtn
-            ? `<div class="table-row-actions">${tablePriorityBtn}${tableVerifyBtn}</div>`
+          tablePriorityBtn || tableRefBtn || tableVerifyBtn
+            ? `<div class="table-row-actions">${tablePriorityBtn}${tableRefBtn}${tableVerifyBtn}</div>`
             : "";
 
-        html += `<tr class="list-item"
+        html += `<tr class="list-item${hasRef ? " has-ref" : ""}"
                       onclick="openDirectoryChipActions(this)"
                       data-record-id="${escapeHTML(row.id)}"
                       data-address="${escapeHTML(row.Address)}"

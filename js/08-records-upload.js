@@ -3848,6 +3848,9 @@ function confirmRemoveBatchReference(batchId, sharedCount = 1) {
         });
         clearAllCachedRecordHistories();
         invalidateApprovalsCache();
+        if (typeof fetchPostOfficeRefIndexBackground === "function") {
+          fetchPostOfficeRefIndexBackground(true);
+        }
         showToast("🗑️ Reference file removed.", "success");
         await loadPastBatchesList();
       } catch (err) {
@@ -4910,6 +4913,9 @@ async function saveBatchRefModalChanges() {
 
     clearAllCachedRecordHistories();
     invalidateApprovalsCache();
+    if (typeof fetchPostOfficeRefIndexBackground === "function") {
+      fetchPostOfficeRefIndexBackground(true);
+    }
 
     const onSavedCb = batchRefModalState.onSaved;
     closeBatchRefModal();

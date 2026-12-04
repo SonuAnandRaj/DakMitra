@@ -6746,6 +6746,119 @@ body.keyboard-open #ref-viewer-modal-overlay .refv-modal-card {
   transform: scale(0.92);
 }
 
+/* Multi-File Reference Switcher Strip */
+.refv-files-switcher {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 12px;
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px solid rgba(14, 165, 233, 0.3);
+}
+
+[data-theme="dark"] .refv-files-switcher {
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.32);
+}
+
+.refv-files-label {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 800;
+  color: #0284c7;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .refv-files-label {
+  color: #38bdf8;
+}
+
+.refv-files-pills {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 1px 1px 2px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.refv-files-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.refv-file-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 215px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease,
+    transform 0.14s ease;
+}
+
+.refv-file-pill:hover {
+  border-color: #0284c7;
+}
+
+.refv-file-pill:active {
+  transform: scale(0.95);
+}
+
+.refv-file-pill.active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+  box-shadow: 0 3px 10px -3px rgba(14, 165, 233, 0.55);
+}
+
+[data-theme="dark"] .refv-file-pill:hover {
+  border-color: #38bdf8;
+}
+
+[data-theme="dark"] .refv-file-pill.active {
+  background: #0ea5e9;
+  border-color: #0ea5e9;
+  color: #ffffff;
+}
+
+.refv-file-pill-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.refv-file-pill-tag {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.25px;
+  background: var(--input-bg);
+  color: var(--text-light);
+}
+
+.refv-file-pill.active .refv-file-pill-tag {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
 /* Collapsible Batch Addresses Strip */
 .refv-batch-section {
   flex-shrink: 0;

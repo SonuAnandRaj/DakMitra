@@ -1443,7 +1443,7 @@ document.addEventListener(
 
     if (
       e.target.closest(
-        ".card-priority-btn, .table-priority-btn, .card-verify-btn, .table-verify-btn"
+        ".card-priority-btn, .table-priority-btn, .card-verify-btn, .table-verify-btn, .card-ref-btn, .table-ref-btn"
       )
     )
       return;

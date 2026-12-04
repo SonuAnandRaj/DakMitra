@@ -1533,6 +1533,69 @@ table.data-table tr.list-item.selected-chip td {
   border-color: rgba(52, 211, 153, 0.34);
 }
 
+.card-ref-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 11px;
+  background: rgba(14, 165, 233, 0.12);
+  color: #0284c7;
+  border: 1px solid rgba(14, 165, 233, 0.34);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.18s var(--dm-ease-spring), background 0.2s ease,
+    color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card-ref-btn:hover {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+  box-shadow: 0 4px 10px -3px rgba(14, 165, 233, 0.42);
+}
+
+.card-ref-btn:active {
+  transform: scale(0.86);
+}
+
+[data-theme="dark"] .card-ref-btn {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.36);
+}
+
+[data-theme="dark"] .card-ref-btn:hover {
+  background: #0ea5e9;
+  color: #ffffff;
+  border-color: #0ea5e9;
+}
+
+.ref-count-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3.5px;
+  border-radius: 999px;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  border: 1.5px solid var(--card-bg);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .ref-count-dot {
+  background: #0ea5e9;
+}
+
 .table-addr-cell {
   display: flex;
   align-items: flex-start;
@@ -1596,6 +1659,56 @@ table.data-table tr.list-item.selected-chip td {
   border-color: rgba(52, 211, 153, 0.34);
 }
 
+.table-ref-btn {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.12);
+  color: #0284c7;
+  border: 1px solid rgba(14, 165, 233, 0.34);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.16s ease, background 0.2s ease, color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.table-ref-btn:hover {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+}
+
+.table-ref-btn:active {
+  transform: scale(0.86);
+}
+
+[data-theme="dark"] .table-ref-btn {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.36);
+}
+
+[data-theme="dark"] .table-ref-btn:hover {
+  background: #0ea5e9;
+  color: #ffffff;
+  border-color: #0ea5e9;
+}
+
+.table-ref-btn .ref-count-dot {
+  top: -4px;
+  right: -4px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  font-size: 8.5px;
+  line-height: 13px;
+}
+
 #view-search ul.list-container.no-card-anim li.list-item {
   animation: none !important;
 }
@@ -1608,6 +1721,66 @@ table.data-table tr.list-item.selected-chip td {
 #view-search li.list-item.is-unverified::before {
   background: linear-gradient(180deg, #94a3b8 0%, #64748b 100%);
   opacity: 0.45;
+}
+
+/* Subtle sky-blue hint for Search results with linked reference file(s) */
+#view-search li.list-item.has-ref,
+#view-search li.list-item.has-ref:nth-child(even) {
+  background-color: rgba(14, 165, 233, 0.055);
+  border-color: rgba(14, 165, 233, 0.34);
+}
+
+#view-search li.list-item.has-ref::before {
+  background: linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%);
+  opacity: 0.92;
+}
+
+#view-search li.list-item.has-ref:hover {
+  background-color: rgba(14, 165, 233, 0.1);
+  border-color: #0284c7;
+}
+
+[data-theme="dark"] #view-search li.list-item.has-ref,
+[data-theme="dark"] #view-search li.list-item.has-ref:nth-child(even) {
+  background-color: rgba(56, 189, 248, 0.08);
+  border-color: rgba(56, 189, 248, 0.34);
+}
+
+[data-theme="dark"] #view-search li.list-item.has-ref::before {
+  background: linear-gradient(180deg, #38bdf8 0%, #0ea5e9 100%);
+}
+
+[data-theme="dark"] #view-search li.list-item.has-ref:hover {
+  background-color: rgba(56, 189, 248, 0.13);
+  border-color: #38bdf8;
+}
+
+#view-search table.data-table tbody tr.list-item.has-ref td,
+#view-search table.data-table tbody tr.list-item.has-ref:nth-child(even) td {
+  background-color: rgba(14, 165, 233, 0.06);
+}
+
+#view-search table.data-table tbody tr.list-item.has-ref td:first-child {
+  box-shadow: inset 3px 0 0 #0ea5e9;
+}
+
+[data-theme="dark"] #view-search table.data-table tbody tr.list-item.has-ref td,
+[data-theme="dark"]
+  #view-search
+  table.data-table
+  tbody
+  tr.list-item.has-ref:nth-child(even)
+  td {
+  background-color: rgba(56, 189, 248, 0.09);
+}
+
+[data-theme="dark"]
+  #view-search
+  table.data-table
+  tbody
+  tr.list-item.has-ref
+  td:first-child {
+  box-shadow: inset 3px 0 0 #38bdf8;
 }
 
 .unverified-pill {

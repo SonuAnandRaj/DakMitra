@@ -1066,6 +1066,9 @@ async function openBatchReferenceFile(
       highlightPoId: ctx?.highlightPoId ?? null,
       highlightAddress: ctx?.highlightAddress || "",
       uploadedAddress: ctx?.uploadedAddress || "",
+      refFiles: Array.isArray(ctx?.refFiles) ? ctx.refFiles : null,
+      activeRefIndex:
+        typeof ctx?.activeRefIndex === "number" ? ctx.activeRefIndex : -1,
     });
   }
 
