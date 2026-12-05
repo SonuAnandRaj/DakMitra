@@ -1869,7 +1869,10 @@ function createCollapsibleHero(
   scrollEls.forEach((scrollEl) => {
     let pullStartX = 0;
     let pullStartY = 0;
+    let startedAtTop = false;
     let startedInTopZone = false;
+    let reachedTopAt = 0;
+    let lastWheelUpTs = 0;
     let scrollRafId = null;
 
     scrollEl.addEventListener(
@@ -1880,6 +1883,7 @@ function createCollapsibleHero(
         pullStartX = e.touches[0].clientX;
         pullStartY = e.touches[0].clientY;
         const rect = scrollEl.getBoundingClientRect();
+        startedAtTop = isCollapsed && scrollEl.scrollTop <= 5;
         startedInTopZone =
           isCollapsed && pullStartY <= rect.top + topZoneHeight;
       },
@@ -1895,12 +1899,23 @@ function createCollapsibleHero(
         const dx = e.touches[0].clientX - pullStartX;
         const dy = e.touches[0].clientY - pullStartY;
 
-        if (scrollEl.scrollTop <= 5 && dy > 25) {
+        if (scrollEl.scrollTop > 5 || dy < -10) {
+          startedAtTop = false;
+        }
+
+        if (
+          startedAtTop &&
+          scrollEl.scrollTop <= 5 &&
+          dy > 25 &&
+          dy > Math.abs(dx) * 1.2
+        ) {
           activeScrollEl = scrollEl;
+          startedAtTop = false;
           startedInTopZone = false;
           setCollapsed(false);
         } else if (startedInTopZone && dy >= 42 && dy > Math.abs(dx) * 1.5) {
           activeScrollEl = scrollEl;
+          startedAtTop = false;
           startedInTopZone = false;
           setCollapsed(false);
         }
@@ -1909,6 +1924,7 @@ function createCollapsibleHero(
     );
 
     const endTouch = () => {
+      startedAtTop = false;
       startedInTopZone = false;
     };
     scrollEl.addEventListener("touchend", endTouch, { passive: true });
@@ -1917,8 +1933,21 @@ function createCollapsibleHero(
     scrollEl.addEventListener(
       "wheel",
       (e) => {
-        if (scrollEl.offsetParent === null) return;
-        if (isCollapsed && scrollEl.scrollTop <= 5 && e.deltaY < 0) {
+        if (scrollEl.offsetParent === null || e.deltaY >= 0) return;
+        const now = performance.now();
+
+        if (!isCollapsed || scrollEl.scrollTop > 5) {
+          lastWheelUpTs = now;
+          return;
+        }
+
+        // Ignore leftover momentum from the scroll that just reached the top;
+        // require a fresh upward scroll gesture once resting at the top.
+        const settledAtTop =
+          now - reachedTopAt >= 220 && now - lastWheelUpTs >= 160;
+        lastWheelUpTs = now;
+
+        if (settledAtTop) {
           activeScrollEl = scrollEl;
           setCollapsed(false);
         }
@@ -1949,8 +1978,8 @@ function createCollapsibleHero(
           }
 
           if (currentScroll <= 10) {
-            if (isCollapsed && (!isManualCollapse || prevScroll > 10)) {
-              setCollapsed(false);
+            if (prevScroll > 10) {
+              reachedTopAt = performance.now();
             }
             lastScrollMap.set(scrollEl, currentScroll);
             resetTracking();
