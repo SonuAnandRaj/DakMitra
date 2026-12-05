@@ -479,7 +479,12 @@ function ensureViewMounted(viewId) {
       "upload-display-area",
       "upload-hero-collapse-wrap",
       () => {
-        closeAllDropdowns();
+        const activeWrap = document.activeElement?.closest?.(
+          ".autocomplete-wrapper"
+        );
+        if (!activeWrap) {
+          closeAllDropdowns();
+        }
       },
       { collapseAccum: 110, minScrollTop: 70 }
     );
@@ -1158,7 +1163,16 @@ function renderDirectoryLink(
         parentRect.bottom - 12
       );
 
-      if (rect.top >= safeTop && rect.bottom <= safeBottom) return;
+      const activeDropdown = el
+        .closest(".autocomplete-wrapper")
+        ?.querySelector(".autocomplete-dropdown.show");
+      const dropdownReserve = activeDropdown
+        ? Math.min(180, Math.max(0, safeBottom - safeTop - rect.height - 16))
+        : 0;
+
+      if (rect.top >= safeTop && rect.bottom + dropdownReserve <= safeBottom) {
+        return;
+      }
 
       const targetTop = rect.top - parentRect.top + scrollParent.scrollTop - 16;
       scrollParent.scrollTo({
