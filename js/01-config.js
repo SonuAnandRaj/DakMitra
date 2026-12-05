@@ -6,6 +6,8 @@
 const APP_VERSION = "1.1.0"; // <-- Change ONLY this when releasing a new version
 const APP_BUILD_CODE = "104"; // <-- Increment for each build (e.g., 101, 102)
 const CHANGELOG_SEEN_KEY = "dakmitra_last_seen_changelog";
+const VAPID_PUBLIC_KEY =
+  "BLY4pd1WEvPmX9TbIquMWhPUByhbQE9rJdoerkde1LrWRxqHAbyu_RWEHcybZ8TkvHnrgOjEwTOiLKU9dTZjbcs";
 
 // Add newest release at the top whenever APP_VERSION is bumped
 const APP_CHANGELOG = [

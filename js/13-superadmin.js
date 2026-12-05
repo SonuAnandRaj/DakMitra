@@ -42,6 +42,7 @@ function resetSuperadminState() {
   saState.alertFilter = "open";
   saState.openAlertsCount = 0;
   saState.alertNotifiedAttempts.clear();
+  syncSuperadminAppBadge(0, true);
   saState.schema = [];
   saState.dbTable = "";
   saState.dbRows = [];
@@ -57,6 +58,208 @@ function resetSuperadminState() {
   document.getElementById("top-alerts-badge")?.classList.add("hidden");
 }
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i++) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function getCombinedSuperadminBadgeCount(
+  openAlertsVal = saState.openAlertsCount
+) {
+  const openAlerts = Math.max(0, Number(openAlertsVal || 0));
+  const pendingUsers = saState.users.filter(
+    (u) => u.approval_status === "PENDING"
+  ).length;
+  return openAlerts + pendingUsers;
+}
+
+function syncSuperadminAppBadge(count = null, clearNotifications = false) {
+  const total =
+    count === null
+      ? getCombinedSuperadminBadgeCount()
+      : Math.max(0, Number(count) || 0);
+
+  if (typeof navigator?.setAppBadge === "function") {
+    const req =
+      total > 0 ? navigator.setAppBadge(total) : navigator.clearAppBadge();
+    Promise.resolve(req).catch(() => {});
+  }
+
+  if (
+    total === 0 &&
+    clearNotifications &&
+    "serviceWorker" in navigator &&
+    navigator.serviceWorker.getRegistration
+  ) {
+    navigator.serviceWorker
+      .getRegistration("./")
+      .then((reg) => {
+        if (!reg?.getNotifications) return;
+        return reg
+          .getNotifications({ tag: "dakmitra-superadmin-badge" })
+          .then((list) => list.forEach((n) => n.close()));
+      })
+      .catch(() => {});
+  }
+}
+
+async function syncSuperadminPushToggleUI() {
+  const chk = document.getElementById("sa-toggle-push-badge");
+  const subEl = document.getElementById("sa-push-status-sub");
+  if (!chk) return;
+
+  const supported =
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window;
+
+  if (
+    !supported ||
+    !VAPID_PUBLIC_KEY ||
+    VAPID_PUBLIC_KEY.startsWith("PASTE_")
+  ) {
+    chk.checked = false;
+    chk.disabled = true;
+    if (subEl) {
+      subEl.textContent = !supported
+        ? "Push notifications are not supported on this browser"
+        : "Set VAPID_PUBLIC_KEY in js/01-config.js to enable";
+    }
+    return;
+  }
+
+  chk.disabled = false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    const isSubscribed = Boolean(sub) && Notification.permission === "granted";
+    chk.checked = isSubscribed;
+    if (subEl) {
+      subEl.textContent =
+        Notification.permission === "denied"
+          ? "Blocked in browser/phone settings — allow notifications to enable"
+          : isSubscribed
+          ? "Active on this device (alerts + pending approvals)"
+          : "Notify this device for open alerts & pending users";
+    }
+  } catch (_) {}
+}
+
+async function toggleSuperadminPushSubscription(enable) {
+  const chk = document.getElementById("sa-toggle-push-badge");
+  if (!isCurrentUserSuperadmin) return;
+
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      throw new Error("Push notifications are not supported here.");
+    }
+    if (!VAPID_PUBLIC_KEY || VAPID_PUBLIC_KEY.startsWith("PASTE_")) {
+      throw new Error("VAPID public key is not configured yet.");
+    }
+
+    const reg = await navigator.serviceWorker.ready;
+    await ensureSupabaseReady();
+
+    if (!enable) {
+      const existingSub = await reg.pushManager.getSubscription();
+      if (existingSub) {
+        const endpoint = existingSub.endpoint;
+        await existingSub.unsubscribe().catch(() => {});
+        if (navigator.onLine && supabaseClient && endpoint) {
+          await supabaseClient
+            .from("superadmin_push_subscriptions")
+            .delete()
+            .eq("endpoint", endpoint);
+        }
+      }
+      showToast("🔕 Alert push & icon badge disabled on this device.", "info");
+      await syncSuperadminPushToggleUI();
+      return;
+    }
+
+    if (!(await ensureOnline("Connect to internet to enable push alerts."))) {
+      if (chk) chk.checked = false;
+      return;
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      if (chk) chk.checked = false;
+      await syncSuperadminPushToggleUI();
+      showToast("⚠️ Notification permission was not granted.", "warning");
+      return;
+    }
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY.trim()),
+      });
+    }
+
+    const subJson = sub.toJSON();
+    const endpoint = subJson.endpoint;
+    const p256dh = subJson.keys?.p256dh;
+    const auth = subJson.keys?.auth;
+
+    if (!endpoint || !p256dh || !auth) {
+      throw new Error("Could not read browser push subscription keys.");
+    }
+
+    const { error } = await supabaseClient
+      .from("superadmin_push_subscriptions")
+      .upsert(
+        {
+          user_id: currentUserId,
+          endpoint,
+          p256dh,
+          auth,
+          user_agent: String(navigator.userAgent || "").slice(0, 200),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "endpoint" }
+      );
+
+    if (error) throw error;
+
+    syncSuperadminAppBadge();
+    await syncSuperadminPushToggleUI();
+    showToast("🔔 Push alerts & app icon badge enabled!", "success");
+  } catch (err) {
+    if (chk) chk.checked = false;
+    await syncSuperadminPushToggleUI();
+    showToast(
+      "❌ " + (err?.message || "Could not update push setting."),
+      "error"
+    );
+  }
+}
+
+if ("serviceWorker" in navigator && !window._dmSuperadminPushMsgBound) {
+  window._dmSuperadminPushMsgBound = true;
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (!isCurrentUserSuperadmin) return;
+    if (event.data?.type === "DAKMITRA_OPEN_SUPERADMIN_TAB") {
+      saState.activeTab = event.data.tab === "users" ? "users" : "alerts";
+      if (typeof switchDashboardView === "function") {
+        switchDashboardView("superadmin");
+      }
+    }
+  });
+
+  const urlTab = new URLSearchParams(window.location.search).get("saTab");
+  if (urlTab === "users" || urlTab === "alerts") {
+    saState.activeTab = urlTab;
+  }
+}
+
 // --- ENTRY & TAB SWITCHING ---
 function renderSuperadminView() {
   if (!isCurrentUserSuperadmin) {
@@ -65,6 +268,7 @@ function renderSuperadminView() {
     return;
   }
   syncSuperadminControlsUI();
+  syncSuperadminPushToggleUI();
   updateSuperadminPendingBadges();
   updateSuperadminAlertsBadge(saState.openAlertsCount);
   switchSuperadminTab(saState.activeTab);
@@ -350,11 +554,15 @@ function updateSuperadminPendingBadges() {
   ).length;
   const sideBadge = document.getElementById("sidebar-superadmin-badge");
   const tabPill = document.getElementById("sa-pending-count-pill");
+  const combinedTotal = getCombinedSuperadminBadgeCount(
+    saState.openAlertsCount
+  );
   if (sideBadge) {
-    sideBadge.textContent = String(pendingCount);
-    sideBadge.classList.toggle("hidden", pendingCount === 0);
+    sideBadge.textContent = String(combinedTotal);
+    sideBadge.classList.toggle("hidden", combinedTotal === 0);
   }
   if (tabPill) tabPill.textContent = String(pendingCount);
+  syncSuperadminAppBadge(combinedTotal, combinedTotal === 0);
 }
 
 async function loadSuperadminUsers(force = false) {
@@ -2019,6 +2227,7 @@ function updateSuperadminAlertsBadge(count) {
   const bellBtn = document.getElementById("top-alerts-btn");
   const bellBadge = document.getElementById("top-alerts-badge");
   const tabPill = document.getElementById("sa-alerts-count-pill");
+  const sideBadge = document.getElementById("sidebar-superadmin-badge");
   const resolveAllBtn = document.getElementById("sa-alerts-resolve-all-btn");
 
   if (bellBtn) bellBtn.classList.toggle("has-unread", safeCount > 0);
@@ -2033,6 +2242,13 @@ function updateSuperadminAlertsBadge(count) {
       safeCount === 0 || saState.alertFilter === "resolved"
     );
   }
+
+  const combinedTotal = getCombinedSuperadminBadgeCount(safeCount);
+  if (sideBadge) {
+    sideBadge.textContent = String(combinedTotal);
+    sideBadge.classList.toggle("hidden", combinedTotal === 0);
+  }
+  syncSuperadminAppBadge(combinedTotal, combinedTotal === 0);
 }
 
 async function refreshSuperadminAlertsBadge() {
