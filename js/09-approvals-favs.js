@@ -33,8 +33,22 @@ function toggleFavorite(id, address, office, pin, btnElement) {
       btnElement.style.color = "var(--text-light)";
       btnElement.style.backgroundColor = "var(--input-bg)";
     }
-  } else if (typeof renderResults === "function") {
-    renderResults();
+  }
+
+  if (typeof searchFavOnly !== "undefined" && searchFavOnly) {
+    if (!isFavNow && typeof closeAllDirectoryActionTrays === "function") {
+      closeAllDirectoryActionTrays();
+    }
+    if (typeof refreshSearchInPlace === "function") {
+      refreshSearchInPlace(true);
+    }
+  } else {
+    if (typeof updateSearchUniversalFilterUI === "function") {
+      updateSearchUniversalFilterUI();
+    }
+    if (!btnElement && typeof renderResults === "function") {
+      renderResults();
+    }
   }
 }
 

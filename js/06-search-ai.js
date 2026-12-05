@@ -2,13 +2,26 @@
 // 06-SEARCH-AI.JS — Search, Filters, Voice/TTS, AI & Export
 // =========================================================
 
-// --- UNIVERSAL SEARCH FILTER CHIPS (Verified, Ref AND-Qualifier & Subtypes) ---
+// --- UNIVERSAL SEARCH FILTER CHIPS (Saved, Verified, Ref AND-Qualifiers & Subtypes) ---
 let searchActiveFilters = new Set();
 let searchRefOnly = false;
+let searchFavOnly = false;
 let searchUnfilteredResults = [];
 
+function getSavedFavoriteIdSet() {
+  const favs = getSafeStorage(FAV_KEY);
+  const idSet = new Set();
+  for (let i = 0; i < favs.length; i++) {
+    const id = favs[i]?.id;
+    if (id !== undefined && id !== null && String(id) !== "") {
+      idSet.add(String(id));
+    }
+  }
+  return idSet;
+}
+
 function hasActiveSearchUniversalFilter() {
-  return searchActiveFilters.size > 0 || searchRefOnly;
+  return searchActiveFilters.size > 0 || searchRefOnly || searchFavOnly;
 }
 
 function updateSearchUniversalFilterUI(sourceResults = null) {
@@ -23,13 +36,31 @@ function updateSearchUniversalFilterUI(sourceResults = null) {
       ? rawSource.map((r) => r.item)
       : rawSource;
 
-  const counts = computeUniversalFilterCounts(items, searchRefOnly);
+  const favIdSet = getSavedFavoriteIdSet();
+  const checkRef = typeof hasPostOfficeRef === "function";
+  let favCount = 0;
+  const favItems = [];
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!favIdSet.has(String(it?.id))) continue;
+    favItems.push(it);
+    if (!searchRefOnly || (checkRef && hasPostOfficeRef(it?.id))) {
+      favCount++;
+    }
+  }
+
+  const counts = computeUniversalFilterCounts(
+    searchFavOnly ? favItems : items,
+    searchRefOnly
+  );
   const setTxt = (id, val) => {
     const el = document.getElementById(id);
     if (el) el.textContent = String(val);
   };
 
-  setTxt("search-count-all", counts.all);
+  setTxt("search-count-all", items.length);
+  setTxt("search-count-fav", favCount);
   setTxt("search-count-verified", counts.verified);
   setTxt("search-count-ref", counts.ref);
   setTxt("search-count-office", counts.office);
@@ -39,6 +70,9 @@ function updateSearchUniversalFilterUI(sourceResults = null) {
 
   const isAll = !hasActiveSearchUniversalFilter();
   document.getElementById("search-chip-all")?.classList.toggle("active", isAll);
+  document
+    .getElementById("search-chip-fav")
+    ?.classList.toggle("active", searchFavOnly);
   document
     .getElementById("search-chip-verified")
     ?.classList.toggle("active", searchActiveFilters.has("verified"));
@@ -67,11 +101,16 @@ function toggleSearchFilterChip(type) {
   if (typeof closeAllDirectoryActionTrays === "function") {
     closeAllDirectoryActionTrays();
   }
-  searchRefOnly = toggleUniversalRecordFilter(
-    type,
-    searchActiveFilters,
-    searchRefOnly
-  );
+  if (type === "fav") {
+    searchFavOnly = !searchFavOnly;
+  } else {
+    if (type === "all") searchFavOnly = false;
+    searchRefOnly = toggleUniversalRecordFilter(
+      type,
+      searchActiveFilters,
+      searchRefOnly
+    );
+  }
   if (navigator.vibrate) navigator.vibrate(18);
   triggerSearch(false, { isTyping: true });
 }
@@ -82,6 +121,7 @@ function resetSearchUniversalFilters(shouldRefresh = true) {
   }
   searchActiveFilters.clear();
   searchRefOnly = false;
+  searchFavOnly = false;
   if (shouldRefresh) {
     if (navigator.vibrate) navigator.vibrate(18);
     triggerSearch(false, { isTyping: true });
@@ -1319,15 +1359,19 @@ function triggerSearch(hidePanels = false, options = {}) {
   }
 
   searchUnfilteredResults = outcome.results;
-  currentFilteredData = hasActiveSearchUniversalFilter()
-    ? outcome.results.filter((res) =>
-        matchesUniversalRecordFilter(
-          res.item,
-          searchActiveFilters,
-          searchRefOnly
-        )
-      )
-    : outcome.results;
+  if (hasActiveSearchUniversalFilter()) {
+    const favIdSet = searchFavOnly ? getSavedFavoriteIdSet() : null;
+    currentFilteredData = outcome.results.filter((res) => {
+      if (favIdSet && !favIdSet.has(String(res.item?.id))) return false;
+      return matchesUniversalRecordFilter(
+        res.item,
+        searchActiveFilters,
+        searchRefOnly
+      );
+    });
+  } else {
+    currentFilteredData = outcome.results;
+  }
 
   updateSearchUniversalFilterUI(outcome.results);
 
@@ -1847,7 +1891,11 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
 
     const chipFilteredEmpty =
       hasActiveSearchUniversalFilter() && searchUnfilteredResults.length > 0;
-    const emptyMessageHtml = chipFilteredEmpty
+    const noFavsSavedAtAll =
+      chipFilteredEmpty && searchFavOnly && getSavedFavoriteIdSet().size === 0;
+    const emptyMessageHtml = noFavsSavedAtAll
+      ? `No saved favorites yet. Tap any address → <b>⭐ Save</b> to bookmark it on this device.`
+      : chipFilteredEmpty
       ? `No results match your active filter chips (${searchUnfilteredResults.length} hidden by chips).`
       : rawQuery
       ? `No match found in local database for "<b>${escapeHTML(rawQuery)}</b>".`

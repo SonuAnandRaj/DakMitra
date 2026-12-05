@@ -88,21 +88,11 @@
 
 /* Compact Home Search Hero & Tightened Vertical Rhythm */
 #view-search #search-hero-collapse-wrap:not(.collapsed) {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 #view-search .search-hero {
   padding: 12px 12px 10px;
-}
-
-#view-search .results-toolbar {
-  margin-bottom: 8px;
-  gap: 6px;
-}
-
-#view-search .results-toolbar .toolbar-group {
-  padding: 0;
-  gap: 6px;
 }
 
 @media (min-width: 600px) {
@@ -777,11 +767,36 @@
   color: var(--primary);
 }
 
-#view-fav-shortcut-btn,
 #export-toolbar-group .toolbar-btn {
   background: var(--card-bg);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
+}
+
+.search-options-utility-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.search-options-view-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-options-view-wrap .filter-label {
+  min-width: auto;
+}
+
+.search-options-utility-row #export-toolbar-group {
+  padding: 0;
+  gap: 6px;
+  margin-left: auto;
 }
 
 /* --- LIST & TABLE RESULTS VIEWS --- */
@@ -2099,6 +2114,30 @@ table.data-table tr.list-item.selected-chip td {
   color: #ffffff;
 }
 
+/* Active: Saved Favorites (Warm Gold — personal device bookmarks) */
+.dir-filter-chip.is-fav.active {
+  background: rgba(234, 179, 8, 0.16);
+  color: #a16207;
+  border-color: #eab308;
+  box-shadow: 0 4px 12px -4px rgba(234, 179, 8, 0.34);
+}
+
+[data-theme="dark"] .dir-filter-chip.is-fav.active {
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde047;
+  border-color: #facc15;
+}
+
+.dir-filter-chip.is-fav.active .dir-chip-count {
+  background: #eab308;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .dir-filter-chip.is-fav.active .dir-chip-count {
+  background: #facc15;
+  color: #0f172a;
+}
+
 /* Compact Pinned Search Filter Bar (Saves maximum vertical height for results) */
 #search-universal-filters {
   position: relative;
@@ -2106,9 +2145,21 @@ table.data-table tr.list-item.selected-chip td {
   margin-bottom: 8px;
 }
 
-#search-universal-filters .dir-filter-chips {
+#search-universal-filters .search-filter-row {
+  display: flex;
+  align-items: center;
   gap: 6px;
-  padding: 1px 1px 2px;
+  width: 100%;
+  min-width: 0;
+}
+
+#search-universal-filters .dir-filter-chips {
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+  padding: 1px 18px 2px 1px;
+  -webkit-mask-image: linear-gradient(to right, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 90%, transparent 100%);
 }
 
 #search-universal-filters .dir-filter-chip {
@@ -2126,6 +2177,14 @@ table.data-table tr.list-item.selected-chip td {
 
 #search-universal-filters .appr-chip-divider {
   height: 18px;
+}
+
+#search-universal-filters #search-filter-reset-btn {
+  height: 28px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* Compact Active-Filter Summary Strip & Reset Pill */

@@ -2459,6 +2459,50 @@
                       />
                     </div>
                   </div>
+
+                  <!-- DISPLAY & EXPORT CONTROLS (Row 3) -->
+                  <div class="search-options-utility-row">
+                    <div class="search-options-view-wrap">
+                      <span class="filter-label">View:</span>
+                      <div class="view-mode-switch" id="view-mode-switch">
+                        <div class="view-mode-slider" aria-hidden="true"></div>
+                        <button
+                          type="button"
+                          class="toolbar-btn active"
+                          id="view-list-btn"
+                          onclick="setViewMode('list')"
+                        >
+                          List
+                        </button>
+                        <button
+                          type="button"
+                          class="toolbar-btn"
+                          id="view-table-btn"
+                          onclick="setViewMode('table')"
+                        >
+                          Table
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="toolbar-group" id="export-toolbar-group">
+                      <button
+                        type="button"
+                        class="toolbar-btn"
+                        onclick="copyResults()"
+                      >
+                        📋 Copy
+                      </button>
+                      <button
+                        type="button"
+                        class="toolbar-btn"
+                        style="color: var(--success-text)"
+                        onclick="exportCSV()"
+                      >
+                        📥 CSV
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2466,125 +2510,109 @@
 
           <!-- PINNED UNIVERSAL SEARCH FILTER BAR (Order A) -->
           <div id="search-universal-filters" class="dir-filter-bar">
-            <div
-              class="dir-filter-chips"
-              role="group"
-              aria-label="Filter search results"
-            >
-              <button
-                type="button"
-                id="search-chip-all"
-                class="dir-filter-chip active"
-                onclick="toggleSearchFilterChip('all')"
+            <div class="search-filter-row">
+              <div
+                class="dir-filter-chips"
+                role="group"
+                aria-label="Filter search results"
               >
-                <span>All</span>
-                <span class="dir-chip-count" id="search-count-all">0</span>
-              </button>
-
-              <button
-                type="button"
-                id="search-chip-verified"
-                class="dir-filter-chip is-verified"
-                onclick="toggleSearchFilterChip('verified')"
-                title="Show all verified addresses (Offices, Priority & Regular)"
-              >
-                <span>✓ Verified</span>
-                <span class="dir-chip-count" id="search-count-verified">0</span>
-              </button>
-
-              <button
-                type="button"
-                id="search-chip-ref"
-                class="dir-filter-chip is-ref"
-                onclick="toggleSearchFilterChip('ref')"
-                title="Show addresses with an attached reference file (combines with other chips)"
-              >
-                <span>📎 Ref</span>
-                <span class="dir-chip-count" id="search-count-ref">0</span>
-              </button>
-
-              <button
-                type="button"
-                id="search-chip-unverified"
-                class="dir-filter-chip is-unverified"
-                onclick="toggleSearchFilterChip('unverified')"
-                title="Show unverified bulk-uploaded addresses"
-              >
-                <span>⚠️ Unverified</span>
-                <span class="dir-chip-count" id="search-count-unverified"
-                  >0</span
-                >
-              </button>
-
-              <span class="appr-chip-divider" aria-hidden="true"></span>
-
-              <button
-                type="button"
-                id="search-chip-office"
-                class="dir-filter-chip is-office"
-                onclick="toggleSearchFilterChip('office')"
-                title="Show Office addresses (BO / SO / HO)"
-              >
-                <span>📮 Offices</span>
-                <span class="dir-chip-count" id="search-count-office">0</span>
-              </button>
-
-              <button
-                type="button"
-                id="search-chip-priority"
-                class="dir-filter-chip is-priority"
-                onclick="toggleSearchFilterChip('priority')"
-                title="Show Priority addresses"
-              >
-                <span>⚡ Priority</span>
-                <span class="dir-chip-count" id="search-count-priority">0</span>
-              </button>
-
-              <button
-                type="button"
-                id="search-chip-regular"
-                class="dir-filter-chip is-regular"
-                onclick="toggleSearchFilterChip('regular')"
-                title="Show verified regular villages"
-              >
-                <span>Regular</span>
-                <span class="dir-chip-count" id="search-count-regular">0</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="results-toolbar">
-            <div class="toolbar-group" style="align-items: center">
-              <div class="view-mode-switch" id="view-mode-switch">
-                <div class="view-mode-slider" aria-hidden="true"></div>
                 <button
                   type="button"
-                  class="toolbar-btn active"
-                  id="view-list-btn"
-                  onclick="setViewMode('list')"
+                  id="search-chip-all"
+                  class="dir-filter-chip active"
+                  onclick="toggleSearchFilterChip('all')"
                 >
-                  List
+                  <span>All</span>
+                  <span class="dir-chip-count" id="search-count-all">0</span>
                 </button>
+
                 <button
                   type="button"
-                  class="toolbar-btn"
-                  id="view-table-btn"
-                  onclick="setViewMode('table')"
+                  id="search-chip-verified"
+                  class="dir-filter-chip is-verified"
+                  onclick="toggleSearchFilterChip('verified')"
+                  title="Show all verified addresses (Offices, Priority & Regular)"
                 >
-                  Table
+                  <span>✓ Verified</span>
+                  <span class="dir-chip-count" id="search-count-verified"
+                    >0</span
+                  >
+                </button>
+
+                <button
+                  type="button"
+                  id="search-chip-ref"
+                  class="dir-filter-chip is-ref"
+                  onclick="toggleSearchFilterChip('ref')"
+                  title="Show addresses with an attached reference file (combines with other chips)"
+                >
+                  <span>📎 Ref</span>
+                  <span class="dir-chip-count" id="search-count-ref">0</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="search-chip-unverified"
+                  class="dir-filter-chip is-unverified"
+                  onclick="toggleSearchFilterChip('unverified')"
+                  title="Show unverified bulk-uploaded addresses"
+                >
+                  <span>⚠️ Unverified</span>
+                  <span class="dir-chip-count" id="search-count-unverified"
+                    >0</span
+                  >
+                </button>
+
+                <span class="appr-chip-divider" aria-hidden="true"></span>
+
+                <button
+                  type="button"
+                  id="search-chip-office"
+                  class="dir-filter-chip is-office"
+                  onclick="toggleSearchFilterChip('office')"
+                  title="Show Office addresses (BO / SO / HO)"
+                >
+                  <span>📮 Offices</span>
+                  <span class="dir-chip-count" id="search-count-office">0</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="search-chip-priority"
+                  class="dir-filter-chip is-priority"
+                  onclick="toggleSearchFilterChip('priority')"
+                  title="Show Priority addresses"
+                >
+                  <span>⚡ Priority</span>
+                  <span class="dir-chip-count" id="search-count-priority"
+                    >0</span
+                  >
+                </button>
+
+                <button
+                  type="button"
+                  id="search-chip-regular"
+                  class="dir-filter-chip is-regular"
+                  onclick="toggleSearchFilterChip('regular')"
+                  title="Show verified regular villages"
+                >
+                  <span>Regular</span>
+                  <span class="dir-chip-count" id="search-count-regular"
+                    >0</span
+                  >
+                </button>
+
+                <button
+                  type="button"
+                  id="search-chip-fav"
+                  class="dir-filter-chip is-fav"
+                  onclick="toggleSearchFilterChip('fav')"
+                  title="Show your saved favorites on this device (combines with other chips)"
+                >
+                  <span>⭐ Saved</span>
+                  <span class="dir-chip-count" id="search-count-fav">0</span>
                 </button>
               </div>
-
-              <button
-                type="button"
-                class="toolbar-btn"
-                id="view-fav-shortcut-btn"
-                onclick="switchDashboardView('favorites')"
-                title="View Saved Favorites"
-                style="color: #f59e0b; font-size: 14px; font-weight: 700"
-              >
-                ⭐
-              </button>
 
               <button
                 type="button"
@@ -2596,20 +2624,8 @@
                 Reset
               </button>
             </div>
-            <div class="toolbar-group" id="export-toolbar-group">
-              <button type="button" class="toolbar-btn" onclick="copyResults()">
-                📋 Copy
-              </button>
-              <button
-                type="button"
-                class="toolbar-btn"
-                style="color: var(--success-text)"
-                onclick="exportCSV()"
-              >
-                📥 CSV
-              </button>
-            </div>
           </div>
+
           <div class="results-container-scroll" id="results-display-area">
             <ul class="list-container" style="list-style: none">
               <!-- Skeleton Loaders -->
@@ -3166,7 +3182,7 @@
                 <div class="settings-row" id="settings-export-mode-row">
                   <div class="settings-row-info">
                     <strong>Search Export Buttons</strong>
-                    <span>Show Copy &amp; CSV buttons in Search toolbar</span>
+                    <span>Show Copy &amp; CSV buttons in Search Options</span>
                   </div>
                   <label
                     class="dm-toggle-switch"
