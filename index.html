@@ -51,46 +51,11 @@
     <!-- Keep preconnects <= 2 and use lightweight dns-prefetch for secondary origins -->
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
     <link rel="dns-prefetch" href="https://mbaxhhpktidwkxvnvcgx.supabase.co" />
-    <script>
-      (function () {
-        var href =
-          "https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=optional";
-        var isCached = false;
-        try {
-          isCached =
-            localStorage.getItem("dm_inter_cached") === "1" &&
-            "serviceWorker" in navigator &&
-            Boolean(navigator.serviceWorker.controller);
-        } catch (_) {}
-
-        var l = document.createElement("link");
-        l.rel = "stylesheet";
-        l.crossOrigin = "anonymous";
-        l.href = href;
-
-        if (!isCached) {
-          l.media = "print";
-          l.onload = function () {
-            this.onload = null;
-            this.media = "all";
-            if (document.fonts && document.fonts.load) {
-              document.fonts
-                .load("400 16px Inter")
-                .then(function (faces) {
-                  if (faces && faces.length) {
-                    try {
-                      localStorage.setItem("dm_inter_cached", "1");
-                    } catch (_) {}
-                  }
-                })
-                .catch(function () {});
-            }
-          };
-        }
-
-        document.head.appendChild(l);
-      })();
-    </script>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap"
+      crossorigin="anonymous"
+    />
 
     <!-- Supabase SDK loads dynamically after instant local-cache paint via ensureSupabaseReady() -->
 

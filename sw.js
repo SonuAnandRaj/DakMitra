@@ -1,4 +1,4 @@
-const CACHE_NAME = "po-directory-v86";
+const CACHE_NAME = "po-directory-v87";
 const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
 const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v3";
 
@@ -40,6 +40,9 @@ const CDN_ASSETS = [
   "https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js",
 ];
 
+const GOOGLE_FONT_CSS_URL =
+  "https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap";
+
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
@@ -50,15 +53,42 @@ self.addEventListener("install", (event) => {
           LOCAL_ASSETS.map((url) => new Request(url, { cache: "no-cache" }))
         )
       ),
-      caches.open(VENDOR_CDN_CACHE_NAME).then((vendorCache) =>
-        Promise.allSettled(
-          CDN_ASSETS.map(async (url) => {
-            if (await vendorCache.match(url)) return;
-            const res = await fetch(url);
-            if (res && res.status === 200) return vendorCache.put(url, res);
-          })
-        )
-      ),
+      caches.open(VENDOR_CDN_CACHE_NAME).then((vendorCache) => {
+        const cacheCdn = CDN_ASSETS.map(async (url) => {
+          if (await vendorCache.match(url, { ignoreVary: true })) return;
+          const res = await fetch(url);
+          if (res && res.status === 200) return vendorCache.put(url, res);
+        });
+
+        // Fetch Google Font CSS + latin variable .woff2 once and serve from cache forever
+        const cacheGoogleFont = (async () => {
+          let cssRes = await vendorCache.match(GOOGLE_FONT_CSS_URL, {
+            ignoreVary: true,
+          });
+          if (!cssRes) {
+            const netRes = await fetch(GOOGLE_FONT_CSS_URL, { mode: "cors" });
+            if (!netRes || netRes.status !== 200) return;
+            await vendorCache.put(GOOGLE_FONT_CSS_URL, netRes.clone());
+            cssRes = netRes;
+          }
+          const cssText = await cssRes.clone().text();
+          const latinMatch = cssText.match(
+            /\/\*\s*latin\s*\*\/[\s\S]*?url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.woff2)\)/i
+          );
+          const fontUrl = latinMatch && latinMatch[1];
+          if (
+            fontUrl &&
+            !(await vendorCache.match(fontUrl, { ignoreVary: true }))
+          ) {
+            const fontRes = await fetch(fontUrl, { mode: "cors" });
+            if (fontRes && fontRes.status === 200) {
+              await vendorCache.put(fontUrl, fontRes);
+            }
+          }
+        })();
+
+        return Promise.allSettled([...cacheCdn, cacheGoogleFont]);
+      }),
     ])
   );
 });
@@ -174,7 +204,7 @@ self.addEventListener("fetch", (event) => {
   const ignoreSearch = reqUrl.hostname !== "fonts.googleapis.com";
   const responsePromise = caches
     .open(targetCacheName)
-    .then((cache) => cache.match(cacheKey, { ignoreSearch }))
+    .then((cache) => cache.match(cacheKey, { ignoreSearch, ignoreVary: true }))
     .then((cachedResponse) => cachedResponse || fetchAndCache());
 
   event.respondWith(responsePromise);
