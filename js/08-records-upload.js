@@ -29,8 +29,7 @@ function canDirectEditRecord(oldOfficeName, newOfficeName = oldOfficeName) {
 
 function getInlineSaveBtnDefaultHTML() {
   const oldOff = activeInlineEditRecord?.oldOffice || "";
-  const curOff =
-    document.getElementById("inline-edit-office")?.value.trim() || oldOff;
+  const curOff = getLockedOfficeInputValue("inline-edit-office") || oldOff;
   const label = canDirectEditRecord(oldOff, curOff)
     ? "Save Changes"
     : "Submit Edit";
@@ -70,11 +69,13 @@ function updateRecord(id, currentAddress, currentOffice, currentPin) {
   );
 
   addrInput.value = activeInlineEditRecord.oldAddress;
-  offInput.value = activeInlineEditRecord.oldOffice;
+  setOfficeInputLocked(
+    offInput,
+    Boolean(activeInlineEditRecord.oldOffice),
+    activeInlineEditRecord.oldOffice,
+    clearOffBtn
+  );
   pinInput.value = activeInlineEditRecord.oldPin;
-
-  if (offInput.value.length > 0) clearOffBtn.classList.remove("hidden");
-  else clearOffBtn.classList.add("hidden");
 
   saveBtn.classList.remove("is-loading", "is-success");
   saveBtn.disabled = false;
@@ -109,12 +110,16 @@ function saveInlineEditRecord() {
   const newAddress = document
     .getElementById("inline-edit-address")
     .value.trim();
-  const newOfficeInput = document
-    .getElementById("inline-edit-office")
-    .value.trim();
+  const newOfficeInput = getLockedOfficeInputValue("inline-edit-office");
 
-  if (!newAddress || !newOfficeInput) {
-    return showToast("⚠️ Address and Office are required.");
+  if (!newAddress) {
+    return showToast("⚠️ Address is required.", "warning");
+  }
+  if (!newOfficeInput) {
+    return showToast(
+      "⚠️ Please select a Delivery Office from the dropdown list.",
+      "warning"
+    );
   }
 
   const officeRec =
@@ -1353,7 +1358,8 @@ function getManualEntryRowHTML(rowNumber = 1) {
                 autocomplete="off"
                 oninput="handleOfficeInput(this)"
                 onfocus="handleOfficeInput(this)"
-                onblur="scheduleCloseDropdowns(200)"
+                onclick="handleOfficeInput(this)"
+                onblur="scheduleOfficeBlurCleanup(this)"
                 style="padding-right: 40px; width: 100%;"
               />
               <button
@@ -1413,9 +1419,8 @@ function removeManualEntryRow(btnEl) {
     const pin = row.querySelector(".manual-Pin");
     const clearBtn = row.querySelector(".clear-btn");
     if (addr) addr.value = "";
-    if (off) off.value = "";
+    setOfficeInputLocked(off, false, "", clearBtn);
     if (pin) pin.value = "";
-    if (clearBtn) clearBtn.classList.add("hidden");
     updateManualSubmitCount();
     showToast("🧹 Row cleared", "info");
     return;
@@ -1446,7 +1451,7 @@ function updateManualSubmitCount() {
   let allAdminRows = true;
   rows.forEach((row) => {
     const a = row.querySelector(".manual-address")?.value.trim();
-    const o = row.querySelector(".manual-office")?.value.trim();
+    const o = getLockedOfficeInputValue(row.querySelector(".manual-office"));
     if (a && o) {
       readyCount++;
       if (!isCurrentUserAdmin) {
@@ -1512,9 +1517,15 @@ async function submitMultipleRecords() {
 
   rows.forEach((row) => {
     const address = row.querySelector(".manual-address")?.value.trim() || "";
-    const office = row.querySelector(".manual-office")?.value.trim() || "";
+    const offEl = row.querySelector(".manual-office");
+    const rawOffice = offEl?.value.trim() || "";
+    const office = getLockedOfficeInputValue(offEl);
 
-    if (!address && !office) return;
+    if (!address && !rawOffice) return;
+    if (rawOffice && !office) {
+      if (!unknownOffices.includes(rawOffice)) unknownOffices.push(rawOffice);
+      return;
+    }
     if (!address || !office) {
       incompleteRows++;
       return;
@@ -2052,9 +2063,9 @@ function switchManualUploadTab(tab, silent = false) {
 function clearBulkOffice(shouldFocus = true) {
   const offInput = document.getElementById("bulk-office-input");
   const pinInput = document.getElementById("bulk-pin-input");
-  if (offInput) offInput.value = "";
+  const clearBtn = document.getElementById("bulk-office-clear");
+  setOfficeInputLocked(offInput, false, "", clearBtn);
   if (pinInput) pinInput.value = "";
-  document.getElementById("bulk-office-clear")?.classList.add("hidden");
 
   if (shouldFocus && offInput) {
     offInput.focus();
@@ -2074,10 +2085,11 @@ function parseBulkAddresses() {
 function updateBulkAddressPreview() {
   const addresses = parseBulkAddresses();
   const submitBtn = document.getElementById("submit-bulk-btn");
+  const bulkOffVal = getLockedOfficeInputValue("bulk-office-input");
 
   renderBulkAddressPreview({
     addresses,
-    officeName: document.getElementById("bulk-office-input")?.value || "",
+    officeName: bulkOffVal,
     priority: bulkAddPriority,
     boxId: "bulk-preview-box",
     countElId: "bulk-preview-count",
@@ -2090,8 +2102,6 @@ function updateBulkAddressPreview() {
     !submitBtn.classList.contains("is-loading") &&
     !submitBtn.classList.contains("is-success")
   ) {
-    const bulkOffVal =
-      document.getElementById("bulk-office-input")?.value.trim() || "";
     const bulkOffRec =
       bulkOffVal && typeof getDeliveryOfficeByName === "function"
         ? getDeliveryOfficeByName(bulkOffVal)
@@ -2140,14 +2150,15 @@ async function submitBulkSameOffice() {
     return;
   }
 
-  const officeInput = document
-    .getElementById("bulk-office-input")
-    ?.value.trim();
+  const officeInput = getLockedOfficeInputValue("bulk-office-input");
   const rawText = document.getElementById("bulk-addresses-input")?.value || "";
   const rawAddresses = parseBulkAddresses();
 
   if (!officeInput) {
-    return showToast("⚠️ Please select an Office first.");
+    return showToast(
+      "⚠️ Please select a Delivery Office from the dropdown list.",
+      "warning"
+    );
   }
 
   const officeRec =
@@ -2297,8 +2308,10 @@ async function executeBulkSameOfficeSubmit({
 }
 
 // --- UNIFIED OFFICE AUTOCOMPLETE DROPDOWNS ---
-function buildOfficeOptionHTML(office, pin, mode) {
-  return `<div class="autocomplete-item" onpointerdown="event.preventDefault(); cancelCloseDropdowns();" onclick="pickOfficeOption(this, '${escapeForOnclick(
+function buildOfficeOptionHTML(office, pin, mode, isSelected = false) {
+  return `<div class="autocomplete-item${
+    isSelected ? " is-selected" : ""
+  }" onpointerdown="event.preventDefault(); cancelCloseDropdowns(); cancelOfficeBlurCleanup(this);" onclick="pickOfficeOption(this, '${escapeForOnclick(
     office
   )}', '${escapeForOnclick(pin)}', '${mode}')">
     <div class="ac-item-main">
@@ -2349,7 +2362,15 @@ function renderOfficeAutocomplete({
   mode,
 }) {
   cancelCloseDropdowns();
+  cancelOfficeBlurCleanup(inputEl);
+
+  document.querySelectorAll(".autocomplete-dropdown.show").forEach((el) => {
+    if (el !== dropdownEl) el.classList.remove("show");
+  });
+
   const val = inputEl ? inputEl.value : "";
+  const isLocked = isOfficeInputLocked(inputEl);
+  const selectedLower = isLocked ? val.trim().toLowerCase() : "";
 
   if (clearBtnEl) {
     clearBtnEl.classList.toggle("hidden", val.length === 0);
@@ -2359,48 +2380,47 @@ function renderOfficeAutocomplete({
 
   if (dropdownEl) {
     let matchedOffices = Array.from(officeMap.keys());
-    const q = val.trim().toLowerCase();
+    const q = isLocked ? "" : val.trim().toLowerCase();
     if (q) {
-      matchedOffices = matchedOffices.filter((o) =>
-        o.toLowerCase().includes(q)
-      );
+      matchedOffices = matchedOffices.filter((o) => {
+        const pin = String(officeMap.get(o) || "").toLowerCase();
+        return o.toLowerCase().includes(q) || pin.includes(q);
+      });
     }
     matchedOffices.sort();
 
     if (matchedOffices.length === 0) {
-      dropdownEl.classList.remove("show");
+      dropdownEl.innerHTML = `<div class="autocomplete-item" style="cursor:default; color:var(--text-light); font-size:13px;">No matching office found</div>`;
+      dropdownEl.classList.add("show");
     } else {
       dropdownEl.innerHTML = matchedOffices
-        .slice(0, 10)
         .map((office) =>
-          buildOfficeOptionHTML(office, officeMap.get(office), mode)
+          buildOfficeOptionHTML(
+            office,
+            officeMap.get(office),
+            mode,
+            Boolean(selectedLower && office.toLowerCase() === selectedLower)
+          )
         )
         .join("");
       dropdownEl.classList.add("show");
     }
   }
 
-  if (pinInputEl) {
-    const trimmed = val.trim();
-    if (trimmed === "") {
-      pinInputEl.value = "";
-    } else {
-      const exactMatch = Array.from(officeMap.keys()).find(
-        (k) => k.toLowerCase() === trimmed.toLowerCase()
-      );
-      pinInputEl.value = exactMatch ? officeMap.get(exactMatch) : "";
-    }
+  if (pinInputEl && !isLocked) {
+    pinInputEl.value = "";
   }
 }
 
 function pickOfficeOption(itemEl, office, pin, mode) {
+  cancelOfficeBlurCleanup(itemEl);
   if (mode === "inline") {
     const input = document.getElementById("inline-edit-office");
     const pinInput = document.getElementById("inline-edit-pin");
     const clearBtn = document.getElementById("inline-edit-office-clear");
-    if (input) input.value = office;
-    if (pinInput && pin) pinInput.value = pin;
-    if (clearBtn) clearBtn.classList.remove("hidden");
+    setOfficeInputLocked(input, true, office, clearBtn);
+    if (pinInput) pinInput.value = pin || "";
+    input?.blur();
     refreshInlineEditSaveBtnLabel();
   } else if (mode === "manual") {
     const wrapper = itemEl.closest(".autocomplete-wrapper");
@@ -2408,17 +2428,17 @@ function pickOfficeOption(itemEl, office, pin, mode) {
     const input = wrapper?.querySelector(".manual-office");
     const clearBtn = wrapper?.querySelector(".clear-btn");
     const pinInput = row?.querySelector(".manual-Pin");
-    if (input) input.value = office;
-    if (pinInput && pin) pinInput.value = pin;
-    if (clearBtn) clearBtn.classList.remove("hidden");
+    setOfficeInputLocked(input, true, office, clearBtn);
+    if (pinInput) pinInput.value = pin || "";
+    input?.blur();
     updateManualSubmitCount();
   } else if (mode === "bulk") {
     const input = document.getElementById("bulk-office-input");
     const pinInput = document.getElementById("bulk-pin-input");
     const clearBtn = document.getElementById("bulk-office-clear");
-    if (input) input.value = office;
-    if (pinInput && pin) pinInput.value = pin;
-    if (clearBtn) clearBtn.classList.remove("hidden");
+    setOfficeInputLocked(input, true, office, clearBtn);
+    if (pinInput) pinInput.value = pin || "";
+    input?.blur();
     updateBulkAddressPreview();
   } else if (mode === "search-filter") {
     selectSearchOfficeFilter(office);
@@ -2463,7 +2483,10 @@ function handleInlineEditOfficeInput(inputElement) {
 
 function clearInlineEditOffice() {
   const offInput = document.getElementById("inline-edit-office");
-  offInput.value = "";
+  const pinInput = document.getElementById("inline-edit-pin");
+  const clearBtn = document.getElementById("inline-edit-office-clear");
+  setOfficeInputLocked(offInput, false, "", clearBtn);
+  if (pinInput) pinInput.value = "";
   offInput.focus();
   handleInlineEditOfficeInput(offInput);
 }
@@ -2484,8 +2507,11 @@ function handleOfficeInput(inputElement) {
 
 function clearOfficeInput(btnElement) {
   const wrapper = btnElement.closest(".autocomplete-wrapper");
+  const row = wrapper.closest(".manual-entry-row");
   const input = wrapper.querySelector(".manual-office");
-  input.value = "";
+  const pinInput = row?.querySelector(".manual-Pin");
+  setOfficeInputLocked(input, false, "", btnElement);
+  if (pinInput) pinInput.value = "";
   input.focus();
   handleOfficeInput(input);
 }
@@ -2508,14 +2534,16 @@ function handleSearchOfficeFilterInput(inputElement) {
     clearBtnEl: document.getElementById("clear-office-btn"),
     mode: "search-filter",
   });
-  triggerSearch();
 }
 
 function selectSearchOfficeFilter(officeName) {
   const input = document.getElementById("filter-office");
-  if (input) input.value = officeName;
-
-  toggleClearBtn("filter-office", "clear-office-btn");
+  setOfficeInputLocked(
+    input,
+    true,
+    officeName,
+    document.getElementById("clear-office-btn")
+  );
   closeAllDropdowns();
   document.getElementById("advanced-filters-panel")?.classList.add("hidden");
 
@@ -2532,14 +2560,16 @@ function handleDirectoryOfficeFilterInput(inputElement) {
     clearBtnEl: document.getElementById("clear-dir-office-btn"),
     mode: "dir-filter",
   });
-  filterDirectory();
 }
 
 function selectDirectoryOfficeFilter(officeName) {
   const input = document.getElementById("dir-filter-office");
-  if (input) input.value = officeName;
-
-  toggleClearBtn("dir-filter-office", "clear-dir-office-btn");
+  setOfficeInputLocked(
+    input,
+    true,
+    officeName,
+    document.getElementById("clear-dir-office-btn")
+  );
   closeAllDropdowns();
   document
     .getElementById("dir-advanced-filters-panel")

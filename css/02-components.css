@@ -676,6 +676,33 @@
   background: rgba(79, 70, 229, 0.16);
 }
 
+.autocomplete-item.is-selected {
+  background: rgba(79, 70, 229, 0.12);
+  color: var(--primary);
+}
+
+[data-theme="dark"] .autocomplete-item.is-selected {
+  background: rgba(129, 140, 248, 0.18);
+}
+
+.autocomplete-item.is-selected .ac-item-icon {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.autocomplete-item.is-selected .ac-item-pin {
+  background: rgba(79, 70, 229, 0.16);
+  color: var(--primary);
+}
+
+input.dm-office-locked {
+  cursor: pointer;
+  font-weight: 600;
+  caret-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .ac-item-main {
   display: flex;
   align-items: center;

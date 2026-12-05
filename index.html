@@ -376,7 +376,8 @@
                     autocomplete="off"
                     oninput="handleProfileOfficeSearchInput('signup', this)"
                     onfocus="handleProfileOfficeSearchInput('signup', this)"
-                    onblur="scheduleCloseDropdowns(200)"
+                    onclick="handleProfileOfficeSearchInput('signup', this)"
+                    onblur="scheduleOfficeBlurCleanup(this, 'signup-office-clear')"
                     style="padding-right: 40px; width: 100%"
                   />
                   <button
@@ -436,7 +437,8 @@
                     autocomplete="off"
                     oninput="handleProfileBoSearchInput('signup', this)"
                     onfocus="handleProfileBoSearchInput('signup', this)"
-                    onblur="scheduleCloseDropdowns(200)"
+                    onclick="handleProfileBoSearchInput('signup', this)"
+                    onblur="scheduleOfficeBlurCleanup(this, 'signup-bo-clear')"
                     style="padding-right: 40px; width: 100%"
                   />
                   <button
@@ -1387,7 +1389,8 @@
                     autocomplete="off"
                     oninput="handleProfileOfficeSearchInput('edit-profile', this)"
                     onfocus="handleProfileOfficeSearchInput('edit-profile', this)"
-                    onblur="scheduleCloseDropdowns(200)"
+                    onclick="handleProfileOfficeSearchInput('edit-profile', this)"
+                    onblur="scheduleOfficeBlurCleanup(this, 'edit-profile-office-clear')"
                     style="padding-right: 40px; width: 100%"
                   />
                   <button
@@ -1447,7 +1450,8 @@
                     autocomplete="off"
                     oninput="handleProfileBoSearchInput('edit-profile', this)"
                     onfocus="handleProfileBoSearchInput('edit-profile', this)"
-                    onblur="scheduleCloseDropdowns(200)"
+                    onclick="handleProfileBoSearchInput('edit-profile', this)"
+                    onblur="scheduleOfficeBlurCleanup(this, 'edit-profile-bo-clear')"
                     style="padding-right: 40px; width: 100%"
                   />
                   <button
@@ -1874,7 +1878,8 @@
                               placeholder="Filter by Office..."
                               oninput="handleApprovalsOfficeInput(this)"
                               onfocus="handleApprovalsOfficeInput(this)"
-                              onblur="scheduleCloseDropdowns(220)"
+                              onclick="handleApprovalsOfficeInput(this)"
+                              onblur="scheduleOfficeBlurCleanup(this, 'clear-appr-office-btn')"
                               autocomplete="off"
                             />
                             <button
@@ -1882,7 +1887,7 @@
                               id="clear-appr-office-btn"
                               class="clear-btn hidden"
                               onpointerdown="event.preventDefault()"
-                              onclick="clearApprovalsOfficeFilter()"
+                              onclick="clearApprovalsOfficeFilter(true)"
                               title="Clear Office Filter"
                             >
                               ✕
@@ -2416,7 +2421,8 @@
                           placeholder="Must be in Office..."
                           oninput="handleSearchOfficeFilterInput(this)"
                           onfocus="handleSearchOfficeFilterInput(this)"
-                          onblur="scheduleCloseDropdowns(200)"
+                          onclick="handleSearchOfficeFilterInput(this)"
+                          onblur="scheduleOfficeBlurCleanup(this, 'clear-office-btn')"
                           autocomplete="off"
                         />
                         <button
@@ -2826,7 +2832,8 @@
                           placeholder="Must be in Office..."
                           oninput="handleDirectoryOfficeFilterInput(this)"
                           onfocus="handleDirectoryOfficeFilterInput(this)"
-                          onblur="scheduleCloseDropdowns(200)"
+                          onclick="handleDirectoryOfficeFilterInput(this)"
+                          onblur="scheduleOfficeBlurCleanup(this, 'clear-dir-office-btn')"
                           autocomplete="off"
                         />
                         <button
@@ -3757,7 +3764,8 @@
                             autocomplete="off"
                             oninput="handleBulkOfficeInput(this)"
                             onfocus="handleBulkOfficeInput(this)"
-                            onblur="scheduleCloseDropdowns(200)"
+                            onclick="handleBulkOfficeInput(this)"
+                            onblur="scheduleOfficeBlurCleanup(this, 'bulk-office-clear')"
                             style="padding-right: 40px; width: 100%"
                           />
                           <button
@@ -7577,7 +7585,8 @@
                   autocomplete="off"
                   oninput="handleInlineEditOfficeInput(this)"
                   onfocus="handleInlineEditOfficeInput(this)"
-                  onblur="scheduleCloseDropdowns(200)"
+                  onclick="handleInlineEditOfficeInput(this)"
+                  onblur="scheduleOfficeBlurCleanup(this, 'inline-edit-office-clear')"
                   style="padding-right: 40px; width: 100%"
                 />
                 <button

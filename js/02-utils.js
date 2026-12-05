@@ -417,6 +417,84 @@ function closeAllDropdowns() {
     .forEach((el) => el.classList.remove("show"));
 }
 
+// --- STRICT SELECT-ONLY OFFICE / BO COMBOBOX HELPERS ---
+function isOfficeInputLocked(inputEl) {
+  return Boolean(inputEl && inputEl.dataset.officeLocked === "1");
+}
+
+function getLockedOfficeInputValue(inputOrId) {
+  const el =
+    typeof inputOrId === "string"
+      ? document.getElementById(inputOrId)
+      : inputOrId;
+  if (!el || el.dataset.officeLocked !== "1") return "";
+  return String(el.value || "").trim();
+}
+
+function setOfficeInputLocked(
+  inputEl,
+  locked,
+  value = null,
+  clearBtnEl = null
+) {
+  if (!inputEl) return;
+  if (inputEl._officeBlurTimer) {
+    clearTimeout(inputEl._officeBlurTimer);
+    inputEl._officeBlurTimer = null;
+  }
+
+  if (locked) {
+    if (value !== null && value !== undefined) {
+      inputEl.value = String(value);
+    }
+    inputEl.readOnly = true;
+    inputEl.dataset.officeLocked = "1";
+    inputEl.classList.add("dm-office-locked");
+    clearBtnEl?.classList.remove("hidden");
+  } else {
+    inputEl.readOnly = false;
+    delete inputEl.dataset.officeLocked;
+    inputEl.classList.remove("dm-office-locked");
+    if (value !== null && value !== undefined) {
+      inputEl.value = String(value);
+    }
+    if (clearBtnEl) {
+      clearBtnEl.classList.toggle("hidden", inputEl.value.length === 0);
+    }
+  }
+}
+
+function cancelOfficeBlurCleanup(elInsideWrapper) {
+  const wrapper = elInsideWrapper?.closest?.(".autocomplete-wrapper");
+  const input = wrapper?.querySelector?.("input");
+  if (input && input._officeBlurTimer) {
+    clearTimeout(input._officeBlurTimer);
+    input._officeBlurTimer = null;
+  }
+}
+
+function scheduleOfficeBlurCleanup(inputEl, clearBtnOrId = null, delay = 220) {
+  if (!inputEl) return;
+  if (inputEl._officeBlurTimer) {
+    clearTimeout(inputEl._officeBlurTimer);
+  }
+  const wrapper = inputEl.closest(".autocomplete-wrapper");
+  const dropdown = wrapper?.querySelector(".autocomplete-dropdown");
+  const clearBtn =
+    typeof clearBtnOrId === "string"
+      ? document.getElementById(clearBtnOrId)
+      : clearBtnOrId || wrapper?.querySelector(".clear-btn") || null;
+
+  inputEl._officeBlurTimer = setTimeout(() => {
+    inputEl._officeBlurTimer = null;
+    if (dropdown) dropdown.classList.remove("show");
+    if (!isOfficeInputLocked(inputEl) && inputEl.value !== "") {
+      inputEl.value = "";
+      clearBtn?.classList.add("hidden");
+    }
+  }, delay);
+}
+
 // --- SHARED TAP-TO-REVEAL ADMIN ACTIONS DRAWER (Approvals, History & Duplicates) ---
 function toggleCardAdminActions(cardEl, event) {
   if (!cardEl) return;

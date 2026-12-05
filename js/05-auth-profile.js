@@ -270,8 +270,8 @@ function clearProfileBoField(scope, shouldFocus = true) {
   st.branchOfficeId = null;
   st.branchOfficeName = "";
   const boInput = document.getElementById(`${scope}-bo-input`);
-  if (boInput) boInput.value = "";
-  document.getElementById(`${scope}-bo-clear`)?.classList.add("hidden");
+  const boClear = document.getElementById(`${scope}-bo-clear`);
+  setOfficeInputLocked(boInput, false, "", boClear);
   if (shouldFocus && boInput) {
     boInput.focus();
     handleProfileBoSearchInput(scope, boInput);
@@ -289,12 +289,12 @@ function clearProfileOfficeField(scope, shouldFocus = true) {
   st.isNonDeliverySo = false;
 
   const offInput = document.getElementById(`${scope}-office-input`);
-  if (offInput) offInput.value = "";
-  document.getElementById(`${scope}-office-clear`)?.classList.add("hidden");
-  document.getElementById(`${scope}-bo-group`)?.classList.add("hidden");
+  const offClear = document.getElementById(`${scope}-office-clear`);
   const boInput = document.getElementById(`${scope}-bo-input`);
-  if (boInput) boInput.value = "";
-  document.getElementById(`${scope}-bo-clear`)?.classList.add("hidden");
+  const boClear = document.getElementById(`${scope}-bo-clear`);
+  setOfficeInputLocked(offInput, false, "", offClear);
+  document.getElementById(`${scope}-bo-group`)?.classList.add("hidden");
+  setOfficeInputLocked(boInput, false, "", boClear);
 
   if (shouldFocus && offInput) {
     offInput.focus();
@@ -405,31 +405,41 @@ function handleProfileOfficeTypeChange(scope, preserveSelection = false) {
 
 async function handleProfileOfficeSearchInput(scope, inputEl) {
   cancelCloseDropdowns();
+  cancelOfficeBlurCleanup(inputEl);
   const st = profileOfficePickerState[scope];
   const dropdown = document.getElementById(`${scope}-office-dropdown`);
   const clearBtn = document.getElementById(`${scope}-office-clear`);
   if (!st || !dropdown || !inputEl) return;
 
+  document.querySelectorAll(".autocomplete-dropdown.show").forEach((el) => {
+    if (el !== dropdown) el.classList.remove("show");
+  });
+
+  const isLocked = isOfficeInputLocked(inputEl);
   const rawVal = inputEl.value || "";
   clearBtn?.classList.toggle("hidden", rawVal.length === 0);
 
-  if (
-    st.officeId &&
-    rawVal.trim().toLowerCase() !== st.officeName.trim().toLowerCase()
-  ) {
+  if (!isLocked && st.officeId) {
     st.officeId = null;
     st.officeName = "";
     st.branchOfficeId = null;
     st.branchOfficeName = "";
     st.isNonDeliverySo = false;
     document.getElementById(`${scope}-bo-group`)?.classList.add("hidden");
-    const boInput = document.getElementById(`${scope}-bo-input`);
-    if (boInput) boInput.value = "";
-    document.getElementById(`${scope}-bo-clear`)?.classList.add("hidden");
+    setOfficeInputLocked(
+      document.getElementById(`${scope}-bo-input`),
+      false,
+      "",
+      document.getElementById(`${scope}-bo-clear`)
+    );
     if (scope === "edit-profile") syncEditProfileAdminPauseNote();
   }
 
+  const reqSeq = (inputEl._officeSearchSeq =
+    (inputEl._officeSearchSeq || 0) + 1);
   const catalog = await ensureSignupOfficesLoaded();
+  if (inputEl._officeSearchSeq !== reqSeq || inputEl._officeBlurTimer) return;
+
   const desig = document.getElementById(`${scope}-designation`)?.value || "";
   const oType = st.officeType;
 
@@ -449,7 +459,7 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
     return o.office_type === oType;
   });
 
-  const q = rawVal.trim().toLowerCase();
+  const q = isLocked ? "" : rawVal.trim().toLowerCase();
   if (q) {
     pool = pool.filter((o) => {
       const hay = `${o.office_name || ""} ${o.pin || ""} ${
@@ -458,6 +468,10 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
       return hay.includes(q);
     });
   }
+
+  pool.sort((a, b) =>
+    String(a.office_name || "").localeCompare(String(b.office_name || ""))
+  );
 
   if (pool.length === 0) {
     dropdown.innerHTML = `<div class="autocomplete-item" style="cursor:default; color:var(--text-light); font-size:13px;">No matching ${escapeHTML(
@@ -468,7 +482,6 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
   }
 
   dropdown.innerHTML = pool
-    .slice(0, 15)
     .map((o) => {
       const boArg = o.branch_office_id ? String(o.branch_office_id) : "";
       const tagText = o.is_non_delivery
@@ -476,8 +489,18 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
         : o.pin
         ? String(o.pin)
         : o.office_type;
+      const isSelected = Boolean(
+        isLocked &&
+          st.officeId &&
+          Number(o.id) === Number(st.officeId) &&
+          Boolean(o.is_non_delivery) === Boolean(st.isNonDeliverySo) &&
+          (!o.is_non_delivery ||
+            Number(o.branch_office_id) === Number(st.branchOfficeId))
+      );
 
-      return `<div class="autocomplete-item" onpointerdown="event.preventDefault(); cancelCloseDropdowns();" onclick="pickProfileOfficeOption('${escapeForOnclick(
+      return `<div class="autocomplete-item${
+        isSelected ? " is-selected" : ""
+      }" onpointerdown="event.preventDefault(); cancelCloseDropdowns(); cancelOfficeBlurCleanup(this);" onclick="pickProfileOfficeOption('${escapeForOnclick(
         scope
       )}', '${escapeForOnclick(o.id)}', '${escapeForOnclick(
         boArg
@@ -510,19 +533,20 @@ function pickProfileOfficeOption(
   st.isNonDeliverySo = Boolean(isNonDelivery);
 
   const offInput = document.getElementById(`${scope}-office-input`);
-  if (offInput) offInput.value = st.officeName;
-  document.getElementById(`${scope}-office-clear`)?.classList.remove("hidden");
+  const offClear = document.getElementById(`${scope}-office-clear`);
+  setOfficeInputLocked(offInput, true, st.officeName, offClear);
+  offInput?.blur();
   closeAllDropdowns();
 
   if (st.officeType === "BO") {
     st.branchOfficeId = null;
     st.branchOfficeName = "";
     const boInput = document.getElementById(`${scope}-bo-input`);
-    if (boInput) boInput.value = "";
-    document.getElementById(`${scope}-bo-clear`)?.classList.add("hidden");
+    const boClear = document.getElementById(`${scope}-bo-clear`);
+    setOfficeInputLocked(boInput, false, "", boClear);
     document.getElementById(`${scope}-bo-group`)?.classList.remove("hidden");
     ensureSignupBosLoaded(st.officeId).then(() => {
-      if (boInput) {
+      if (boInput && !isOfficeInputLocked(boInput)) {
         boInput.focus();
         handleProfileBoSearchInput(scope, boInput);
       }
@@ -538,25 +562,32 @@ function pickProfileOfficeOption(
 
 async function handleProfileBoSearchInput(scope, inputEl) {
   cancelCloseDropdowns();
+  cancelOfficeBlurCleanup(inputEl);
   const st = profileOfficePickerState[scope];
   const dropdown = document.getElementById(`${scope}-bo-dropdown`);
   const clearBtn = document.getElementById(`${scope}-bo-clear`);
   if (!st || !dropdown || !inputEl || !st.officeId) return;
 
+  document.querySelectorAll(".autocomplete-dropdown.show").forEach((el) => {
+    if (el !== dropdown) el.classList.remove("show");
+  });
+
+  const isLocked = isOfficeInputLocked(inputEl);
   const rawVal = inputEl.value || "";
   clearBtn?.classList.toggle("hidden", rawVal.length === 0);
 
-  if (
-    st.branchOfficeId &&
-    rawVal.trim().toLowerCase() !== st.branchOfficeName.trim().toLowerCase()
-  ) {
+  if (!isLocked && st.branchOfficeId) {
     st.branchOfficeId = null;
     st.branchOfficeName = "";
     if (scope === "edit-profile") syncEditProfileAdminPauseNote();
   }
 
+  const reqSeq = (inputEl._officeSearchSeq =
+    (inputEl._officeSearchSeq || 0) + 1);
   let bos = await ensureSignupBosLoaded(st.officeId);
-  const q = rawVal.trim().toLowerCase();
+  if (inputEl._officeSearchSeq !== reqSeq || inputEl._officeBlurTimer) return;
+
+  const q = isLocked ? "" : rawVal.trim().toLowerCase();
   if (q) {
     bos = bos.filter((b) =>
       String(b.office_name || "")
@@ -574,11 +605,15 @@ async function handleProfileBoSearchInput(scope, inputEl) {
   }
 
   dropdown.innerHTML = bos
-    .slice(0, 15)
-    .map(
-      (
-        b
-      ) => `<div class="autocomplete-item" onpointerdown="event.preventDefault(); cancelCloseDropdowns();" onclick="pickProfileBoOption('${escapeForOnclick(
+    .map((b) => {
+      const isSelected = Boolean(
+        isLocked &&
+          st.branchOfficeId &&
+          Number(b.id) === Number(st.branchOfficeId)
+      );
+      return `<div class="autocomplete-item${
+        isSelected ? " is-selected" : ""
+      }" onpointerdown="event.preventDefault(); cancelCloseDropdowns(); cancelOfficeBlurCleanup(this);" onclick="pickProfileBoOption('${escapeForOnclick(
         scope
       )}', '${escapeForOnclick(b.id)}', '${escapeForOnclick(b.office_name)}')">
         <div class="ac-item-main">
@@ -586,8 +621,8 @@ async function handleProfileBoSearchInput(scope, inputEl) {
           <span class="ac-item-name">${escapeHTML(b.office_name)}</span>
         </div>
         <span class="ac-item-pin">BO</span>
-      </div>`
-    )
+      </div>`;
+    })
     .join("");
   dropdown.classList.add("show");
 }
@@ -599,8 +634,9 @@ function pickProfileBoOption(scope, boId, boName) {
   st.branchOfficeId = Number(boId);
   st.branchOfficeName = String(boName || "");
   const boInput = document.getElementById(`${scope}-bo-input`);
-  if (boInput) boInput.value = st.branchOfficeName;
-  document.getElementById(`${scope}-bo-clear`)?.classList.remove("hidden");
+  const boClear = document.getElementById(`${scope}-bo-clear`);
+  setOfficeInputLocked(boInput, true, st.branchOfficeName, boClear);
+  boInput?.blur();
   closeAllDropdowns();
   if (scope === "edit-profile") syncEditProfileAdminPauseNote();
 }
@@ -650,20 +686,27 @@ function hydrateEditProfileOfficePicker(profileData) {
 
   const offInput = document.getElementById("edit-profile-office-input");
   const offClear = document.getElementById("edit-profile-office-clear");
-  if (offInput) offInput.value = st.officeName || "";
-  offClear?.classList.toggle("hidden", !st.officeName);
+  setOfficeInputLocked(
+    offInput,
+    Boolean(st.officeId && st.officeName),
+    st.officeName || "",
+    offClear
+  );
 
   const boGroup = document.getElementById("edit-profile-bo-group");
   const boInput = document.getElementById("edit-profile-bo-input");
   const boClear = document.getElementById("edit-profile-bo-clear");
   if (oType === "BO" && officeId) {
     boGroup?.classList.remove("hidden");
-    if (boInput) boInput.value = st.branchOfficeName || "";
-    boClear?.classList.toggle("hidden", !st.branchOfficeName);
+    setOfficeInputLocked(
+      boInput,
+      Boolean(st.branchOfficeId && st.branchOfficeName),
+      st.branchOfficeName || "",
+      boClear
+    );
   } else {
     boGroup?.classList.add("hidden");
-    if (boInput) boInput.value = "";
-    boClear?.classList.add("hidden");
+    setOfficeInputLocked(boInput, false, "", boClear);
   }
 
   syncEditProfileAdminPauseNote();

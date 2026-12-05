@@ -127,7 +127,6 @@ let approvalsTotalCount = 0;
 let approvalsRequestSeq = 0;
 let approvalsSearchDebounce = null;
 let approvalsPinDebounce = null;
-let approvalsOfficeDebounce = null;
 let approvalsRealtimeTimer = null;
 let approvalsUsersLoadingPromise = null;
 let approvalsSkipNextViewSwitchLoad = false;
@@ -877,44 +876,60 @@ function handleApprovalsDateInputChange() {
 }
 
 function handleApprovalsOfficeInput(inputEl) {
-  const prevVal = approvalsFilters.office;
-  const val = inputEl?.value || "";
-  approvalsFilters.office = val;
+  const renderList = () => {
+    if (typeof renderOfficeAutocomplete === "function") {
+      renderOfficeAutocomplete({
+        inputEl,
+        dropdownEl: document.getElementById("appr-filter-office-dropdown"),
+        clearBtnEl: document.getElementById("clear-appr-office-btn"),
+        mode: "appr-filter",
+      });
+    }
+  };
 
   if (typeof renderOfficeAutocomplete === "function") {
-    renderOfficeAutocomplete({
-      inputEl,
-      dropdownEl: document.getElementById("appr-filter-office-dropdown"),
-      clearBtnEl: document.getElementById("clear-appr-office-btn"),
-      mode: "appr-filter",
+    renderList();
+  } else if (typeof ensureFeatureScript === "function") {
+    ensureFeatureScript("js/08-records-upload.js").then((ok) => {
+      if (ok && document.activeElement === inputEl) renderList();
     });
-  }
-
-  if (val !== prevVal) {
-    clearTimeout(approvalsOfficeDebounce);
-    approvalsOfficeDebounce = setTimeout(() => {
-      applyApprovalsFilters(true);
-    }, 280);
   }
 }
 
 function selectApprovalsOffice(officeName) {
-  approvalsFilters.office = officeName || "";
+  const cleanName = String(officeName || "").trim();
+  approvalsFilters.office = cleanName;
   const input = document.getElementById("appr-filter-office");
-  if (input) input.value = approvalsFilters.office;
-  document.getElementById("clear-appr-office-btn")?.classList.remove("hidden");
+  setOfficeInputLocked(
+    input,
+    Boolean(cleanName),
+    cleanName,
+    document.getElementById("clear-appr-office-btn")
+  );
+  input?.blur();
   closeAllDropdowns();
-  clearTimeout(approvalsOfficeDebounce);
   applyApprovalsFilters(true);
 }
 
-function clearApprovalsOfficeFilter() {
+function clearApprovalsOfficeFilter(shouldFocus = false) {
+  const wasActive = Boolean(approvalsFilters.office);
   approvalsFilters.office = "";
   const input = document.getElementById("appr-filter-office");
-  if (input) input.value = "";
-  document.getElementById("clear-appr-office-btn")?.classList.add("hidden");
+  setOfficeInputLocked(
+    input,
+    false,
+    "",
+    document.getElementById("clear-appr-office-btn")
+  );
   closeAllDropdowns();
-  applyApprovalsFilters(true);
+
+  if (wasActive) {
+    applyApprovalsFilters(true);
+  }
+  if (shouldFocus && input) {
+    input.focus();
+    handleApprovalsOfficeInput(input);
+  }
 }
 
 function handleApprovalsPinInput(inputEl) {
@@ -1025,9 +1040,14 @@ function resetApprovalsFiltersStateOnly() {
     }
   });
 
-  ["clear-appr-user-btn", "clear-appr-office-btn"].forEach((id) =>
-    document.getElementById(id)?.classList.add("hidden")
+  setOfficeInputLocked(
+    document.getElementById("appr-filter-office"),
+    false,
+    "",
+    document.getElementById("clear-appr-office-btn")
   );
+
+  document.getElementById("clear-appr-user-btn")?.classList.add("hidden");
 
   closeAllDropdowns();
 }

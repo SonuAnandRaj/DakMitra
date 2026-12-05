@@ -2457,6 +2457,19 @@ function filterHelpGuide(resetScroll = false) {
       return;
     }
 
+    const openAcDropdown = currentInput
+      .closest(".autocomplete-wrapper")
+      ?.querySelector(".autocomplete-dropdown.show");
+    if (openAcDropdown) {
+      const firstOption = openAcDropdown.querySelector(
+        ".autocomplete-item[onclick]"
+      );
+      if (firstOption) {
+        firstOption.click();
+        return;
+      }
+    }
+
     if (typeof closeAllDropdowns === "function") {
       closeAllDropdowns();
     }

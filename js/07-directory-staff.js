@@ -41,8 +41,7 @@ function getDirectorySearchState() {
   const filterVal =
     document.querySelector('input[name="dirSearchFilter"]:checked')?.value ||
     "all";
-  const filterOffice =
-    document.getElementById("dir-filter-office")?.value.trim() || "";
+  const filterOffice = getLockedOfficeInputValue("dir-filter-office");
   const filterPin =
     document.getElementById("dir-filter-pin")?.value.trim() || "";
 
@@ -126,9 +125,13 @@ function matchesDirectoryUniversalFilter(item) {
 
 // --- DIRECTORY SEARCH OPTIONS, HISTORY & VOICE CONTROLS ---
 function toggleDirectoryAdvancedFilters() {
-  document
-    .getElementById("dir-advanced-filters-panel")
-    ?.classList.toggle("hidden");
+  const panel = document.getElementById("dir-advanced-filters-panel");
+  if (!panel) return;
+  const willOpen = panel.classList.contains("hidden");
+  panel.classList.toggle("hidden");
+  if (willOpen && typeof ensureFeatureScript === "function") {
+    ensureFeatureScript("js/08-records-upload.js");
+  }
 }
 
 function toggleDirectorySearchHistory() {
@@ -173,8 +176,13 @@ function handleDirectorySearchInput(inputEl) {
 
 function clearDirectoryFilterInput(inputId, btnId) {
   const input = document.getElementById(inputId);
-  if (input) input.value = "";
-  document.getElementById(btnId)?.classList.add("hidden");
+  const btn = document.getElementById(btnId);
+  if (inputId === "dir-filter-office") {
+    setOfficeInputLocked(input, false, "", btn);
+  } else {
+    if (input) input.value = "";
+    btn?.classList.add("hidden");
+  }
   filterDirectory();
 
   if (inputId === "dir-filter-office" && input) {
@@ -285,9 +293,12 @@ function removeDirectorySingleFilter(type) {
     );
     if (defaultRadio) defaultRadio.checked = true;
   } else if (type === "office") {
-    const el = document.getElementById("dir-filter-office");
-    if (el) el.value = "";
-    document.getElementById("clear-dir-office-btn")?.classList.add("hidden");
+    setOfficeInputLocked(
+      document.getElementById("dir-filter-office"),
+      false,
+      "",
+      document.getElementById("clear-dir-office-btn")
+    );
   } else if (type === "pin") {
     const el = document.getElementById("dir-filter-pin");
     if (el) {
@@ -314,13 +325,16 @@ function clearAllDirectorySearchFilters(shouldRefresh = true) {
 
   const offEl = document.getElementById("dir-filter-office");
   const pinEl = document.getElementById("dir-filter-pin");
-  if (offEl) offEl.value = "";
+  setOfficeInputLocked(
+    offEl,
+    false,
+    "",
+    document.getElementById("clear-dir-office-btn")
+  );
   if (pinEl) {
     pinEl.value = "";
     window.syncInputClearButton?.(pinEl);
   }
-
-  document.getElementById("clear-dir-office-btn")?.classList.add("hidden");
   if (directoryActiveSmartOfficeFilter) {
     const searchEl = document.getElementById("directory-filter-input");
     if (searchEl) {

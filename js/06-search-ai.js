@@ -121,11 +121,16 @@ function toggleClearBtn(inputId, btnId) {
 
 function clearFilterInput(inputId, btnId) {
   const input = document.getElementById(inputId);
-  input.value = "";
-  document.getElementById(btnId).classList.add("hidden");
+  const btn = document.getElementById(btnId);
+  if (inputId === "filter-office") {
+    setOfficeInputLocked(input, false, "", btn);
+  } else {
+    if (input) input.value = "";
+    btn?.classList.add("hidden");
+  }
   triggerSearch();
 
-  if (inputId === "filter-office") {
+  if (inputId === "filter-office" && input) {
     input.focus();
     handleSearchOfficeFilterInput(input);
   }
@@ -136,8 +141,7 @@ function updateActiveFilterIndicators() {
   const filterVal =
     document.querySelector('input[name="searchFilter"]:checked')?.value ||
     "address";
-  const filterOffice =
-    document.getElementById("filter-office")?.value.trim() || "";
+  const filterOffice = getLockedOfficeInputValue("filter-office");
   const filterPin = document.getElementById("filter-pin")?.value.trim() || "";
 
   const activeFilters = [];
@@ -228,9 +232,12 @@ function removeSingleFilter(type) {
     );
     if (defaultRadio) defaultRadio.checked = true;
   } else if (type === "office") {
-    const el = document.getElementById("filter-office");
-    if (el) el.value = "";
-    document.getElementById("clear-office-btn")?.classList.add("hidden");
+    setOfficeInputLocked(
+      document.getElementById("filter-office"),
+      false,
+      "",
+      document.getElementById("clear-office-btn")
+    );
   } else if (type === "pin") {
     const el = document.getElementById("filter-pin");
     if (el) {
@@ -257,13 +264,16 @@ function clearAllSearchFilters() {
 
   const offEl = document.getElementById("filter-office");
   const pinEl = document.getElementById("filter-pin");
-  if (offEl) offEl.value = "";
+  setOfficeInputLocked(
+    offEl,
+    false,
+    "",
+    document.getElementById("clear-office-btn")
+  );
   if (pinEl) {
     pinEl.value = "";
     window.syncInputClearButton?.(pinEl);
   }
-
-  document.getElementById("clear-office-btn")?.classList.add("hidden");
 
   if (window.activeSmartOfficeFilter) {
     const searchEl = document.getElementById("search-input");
@@ -1281,7 +1291,7 @@ function triggerSearch(hidePanels = false, options = {}) {
   ).value;
   const searchBox = document.getElementById("search-input");
   if (searchBox) searchBox.inputMode = filterVal === "pin" ? "numeric" : "text";
-  const filterOffice = document.getElementById("filter-office").value.trim();
+  const filterOffice = getLockedOfficeInputValue("filter-office");
   const filterPin = document.getElementById("filter-pin").value.trim();
 
   const outcome = runPostalSearchEngine({
@@ -1572,8 +1582,7 @@ function findMatchingDeliveryOfficesForSearch() {
   const filterVal =
     document.querySelector('input[name="searchFilter"]:checked')?.value ||
     "address";
-  const filterOffice =
-    document.getElementById("filter-office")?.value.trim().toLowerCase() || "";
+  const filterOffice = getLockedOfficeInputValue("filter-office").toLowerCase();
   const filterPin =
     document.getElementById("filter-pin")?.value.trim().toLowerCase() || "";
   const cleanQuery = (window.activeCleanSearchQuery ?? rawInput).trim();
@@ -2666,9 +2675,20 @@ async function prefillUploadFromAi(address, office, pin) {
   const firstRow = container.querySelector(".manual-entry-row");
   if (firstRow) {
     firstRow.querySelector(".manual-address").value = address;
-    firstRow.querySelector(".manual-office").value = office;
-    firstRow.querySelector(".manual-Pin").value = safePin;
-    firstRow.querySelector(".clear-btn")?.classList.toggle("hidden", !office);
+    const offInput = firstRow.querySelector(".manual-office");
+    const clearBtn = firstRow.querySelector(".clear-btn");
+    const pinInput = firstRow.querySelector(".manual-Pin");
+    const matchedOffice =
+      office && typeof getDeliveryOfficeByName === "function"
+        ? getDeliveryOfficeByName(office)
+        : null;
+    if (matchedOffice && !matchedOffice.is_home_hub) {
+      setOfficeInputLocked(offInput, true, matchedOffice.office_name, clearBtn);
+      if (pinInput) pinInput.value = String(matchedOffice.pin ?? safePin);
+    } else {
+      setOfficeInputLocked(offInput, false, "", clearBtn);
+      if (pinInput) pinInput.value = "";
+    }
   }
   if (typeof updateManualSubmitCount === "function") {
     updateManualSubmitCount();
