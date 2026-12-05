@@ -2497,6 +2497,19 @@
                 <span class="dir-chip-count" id="search-count-ref">0</span>
               </button>
 
+              <button
+                type="button"
+                id="search-chip-unverified"
+                class="dir-filter-chip is-unverified"
+                onclick="toggleSearchFilterChip('unverified')"
+                title="Show unverified bulk-uploaded addresses"
+              >
+                <span>⚠️ Unverified</span>
+                <span class="dir-chip-count" id="search-count-unverified"
+                  >0</span
+                >
+              </button>
+
               <span class="appr-chip-divider" aria-hidden="true"></span>
 
               <button
@@ -2530,19 +2543,6 @@
               >
                 <span>Regular</span>
                 <span class="dir-chip-count" id="search-count-regular">0</span>
-              </button>
-
-              <button
-                type="button"
-                id="search-chip-unverified"
-                class="dir-filter-chip is-unverified"
-                onclick="toggleSearchFilterChip('unverified')"
-                title="Show unverified bulk-uploaded addresses"
-              >
-                <span>⚠️ Unverified</span>
-                <span class="dir-chip-count" id="search-count-unverified"
-                  >0</span
-                >
               </button>
             </div>
           </div>
@@ -2907,6 +2907,17 @@
                 <span class="dir-chip-count" id="dir-count-ref">0</span>
               </button>
 
+              <button
+                type="button"
+                id="dir-chip-unverified"
+                class="dir-filter-chip is-unverified"
+                onclick="toggleDirectoryFilterChip('unverified')"
+                title="Show unverified bulk-uploaded addresses"
+              >
+                <span>⚠️ Unverified</span>
+                <span class="dir-chip-count" id="dir-count-unverified">0</span>
+              </button>
+
               <span class="appr-chip-divider" aria-hidden="true"></span>
 
               <button
@@ -2940,17 +2951,6 @@
               >
                 <span>Regular</span>
                 <span class="dir-chip-count" id="dir-count-regular">0</span>
-              </button>
-
-              <button
-                type="button"
-                id="dir-chip-unverified"
-                class="dir-filter-chip is-unverified"
-                onclick="toggleDirectoryFilterChip('unverified')"
-                title="Show unverified bulk-uploaded addresses"
-              >
-                <span>⚠️ Unverified</span>
-                <span class="dir-chip-count" id="dir-count-unverified">0</span>
               </button>
             </div>
 
