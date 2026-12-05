@@ -1,4 +1,4 @@
-const CACHE_NAME = "po-directory-v90";
+const CACHE_NAME = "po-directory-v91";
 const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
 const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v3";
 

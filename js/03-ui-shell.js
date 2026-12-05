@@ -758,6 +758,46 @@ function switchDashboardView(viewId) {
   closeSidebar();
 }
 
+function handleBottomNavSearchTap() {
+  const searchView = document.getElementById("view-search");
+  const isAlreadyOnSearch = Boolean(searchView?.classList.contains("active"));
+
+  // 1st tap from any other tab -> navigate to Search without opening keyboard
+  if (!isAlreadyOnSearch) {
+    switchDashboardView("search");
+    return;
+  }
+
+  // Already on Search (or 2nd tap of a double-tap) -> reveal search bar, open keyboard & select existing text
+  closeSidebar();
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  setSearchHeroCollapsed(false, true);
+
+  const searchInput = document.getElementById("search-input");
+  if (!searchInput) return;
+
+  try {
+    searchInput.focus({ preventScroll: true });
+  } catch (_) {
+    searchInput.focus();
+  }
+
+  if (searchInput.value.length > 0) {
+    try {
+      searchInput.select();
+    } catch (_) {}
+    if (typeof searchInput.setSelectionRange === "function") {
+      try {
+        searchInput.setSelectionRange(0, searchInput.value.length);
+      } catch (_) {}
+    }
+  }
+
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+
 function registerLazyAction(fnName, scriptPath, viewToMount = null) {
   if (typeof window[fnName] === "function") return;
   const stub = function (...args) {
