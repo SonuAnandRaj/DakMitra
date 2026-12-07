@@ -7,6 +7,8 @@ const LEARN_RING_CIRCUMFERENCE = 263.89;
 const LEARN_DAILY_GOAL_DEFAULT = 15;
 const LEARN_LEADERBOARD_CACHE_KEY = "dakmitra_learning_leaderboard_cache";
 const LEARN_SMART_MIX_KEY = "dakmitra_learn_smart_mix";
+const LEARN_REAL_LETTER_KEY = "dakmitra_learn_real_letter";
+const LEARN_REAL_LETTER_MIX_KEY = "dakmitra_learn_real_letter_mix";
 
 // 5-Box Leitner Intervals (Box 0 = 2m, 1 = 4h, 2 = 1d, 3 = 3d, 4 = 7d, 5 = 21d)
 const LEARN_BOX_INTERVALS_MS = [
@@ -32,6 +34,11 @@ const learnState = {
   officeScope: "all", // 'all' | exact Delivery Office name (e.g. 'Amwar SO')
   categoryFilter: "all", // 'all' | 'office' | 'priority' | 'regular' | 'weak'
   smartMix: localStorage.getItem(LEARN_SMART_MIX_KEY) !== "false",
+  realLetterMode: localStorage.getItem(LEARN_REAL_LETTER_KEY) === "true",
+  realLetterMix:
+    localStorage.getItem(LEARN_REAL_LETTER_MIX_KEY) === "traps"
+      ? "traps"
+      : "balanced",
   progress: null,
   loadedForUserId: null,
   fcCurrentRecord: null,
@@ -669,7 +676,7 @@ function syncSmartMixTogglesUI() {
   if (learnChk) learnChk.checked = isOn;
   if (learnSub) {
     learnSub.textContent = isOn
-      ? "~25% neighbor traps"
+      ? "Neighbor traps"
       : `Pure ${learnState.officeScope} only`;
   }
 
@@ -1051,6 +1058,7 @@ function renderLearnFilterChips() {
   });
 
   syncSmartMixTogglesUI();
+  syncRealLetterTogglesUI();
 }
 
 function resetLearnFlashcardDeck() {
@@ -1111,8 +1119,823 @@ function toggleLearnSmartMix(enabled) {
   if (navigator.vibrate) navigator.vibrate(18);
   showToast(
     learnState.smartMix
-      ? "🔀 Smart Mix ON — ~25% neighbor traps mixed in"
+      ? "🔀 Smart Mix ON — Neighbor traps mixed in"
       : `🎯 Pure Focus ON — only ${learnState.officeScope}`,
+    "info"
+  );
+}
+
+// =========================================================
+// REAL LETTER MODE — Synced Toggles, Offline Generator & Skins
+// =========================================================
+const RL_MALE_NAMES = [
+  "Ramesh",
+  "Suresh",
+  "Rajesh",
+  "Vimalesh",
+  "Indra Bahadur",
+  "Panchanand",
+  "Dinesh",
+  "Mahesh",
+  "Santosh",
+  "Ashok",
+  "Vinod",
+  "Manoj",
+  "Anil",
+  "Rakesh",
+  "Pradeep",
+  "Shiv Kumar",
+  "Ram Prasad",
+  "Harishankar",
+  "Awadhesh",
+  "Brijesh",
+  "Kamlesh",
+  "Sandeep",
+  "Deepak",
+  "Narendra",
+  "Jitendra",
+  "Shravan",
+  "Pankaj",
+  "Vivek",
+  "Ravi Shankar",
+  "Om Prakash",
+];
+
+const RL_FEMALE_NAMES = [
+  "Sunita",
+  "Anita",
+  "Savita",
+  "Kavita",
+  "Vibha",
+  "Akriti",
+  "Rekha",
+  "Suman",
+  "Pooja",
+  "Priya",
+  "Geeta",
+  "Meena",
+  "Asha",
+  "Usha",
+  "Kiran",
+  "Vandana",
+  "Archana",
+  "Shanti",
+  "Nirmala",
+  "Sangeeta",
+];
+
+const RL_SURNAMES = [
+  "Maurya",
+  "Dubey",
+  "Mishra",
+  "Prajapati",
+  "Yadav",
+  "Patel",
+  "Tiwari",
+  "Verma",
+  "Dwivedi",
+  "Bind",
+  "Singh",
+  "Sharma",
+  "Tripathi",
+  "Pandey",
+  "Gupta",
+  "Chauhan",
+  "Srivastava",
+  "Kushwaha",
+  "Upadhyay",
+  "Vishwakarma",
+  "Gautam",
+  "Pal",
+  "Chaurasia",
+  "Jaiswal",
+  "Sahu",
+];
+
+const RL_LANDMARKS = [
+  "Near Primary School",
+  "Near Shiv Mandir",
+  "Near Durga Mandir",
+  "Near Pani Tanki",
+  "Near Chauraha",
+  "Near Hanuman Mandir",
+  "Near Handpump",
+  "Near Panchayat Bhawan",
+  "Near Bazar Mod",
+  "Near Inter College",
+  "Near Petrol Pump",
+  "Near Thana Road",
+];
+
+const RL_SENDERS = [
+  {
+    brand: "SBI Life Insurance",
+    detail: "Central Processing Centre, Seawoods, Navi Mumbai - 400706",
+  },
+  {
+    brand: "Indian Bank",
+    detail: "Regional Office, Civil Lines, Prayagraj - 211001",
+  },
+  {
+    brand: "LIC of India",
+    detail: "Divisional Office, Bhelupur, Varanasi - 221010",
+  },
+  {
+    brand: "Hazel Natural Enterprises",
+    detail: "7/10 Adarsh Compound, Loni Ind. Area, Ghaziabad - 201007",
+  },
+  {
+    brand: "Kisan Agro Mart",
+    detail: "Plot 14, Transport Nagar, Lucknow - 226012",
+  },
+  {
+    brand: "Arogya Care Direct",
+    detail: "Okhla Industrial Estate Phase-II, New Delhi - 110020",
+  },
+  {
+    brand: "Sumit G. Panchal",
+    detail: "Navrangpura, Ahmedabad (Gujarat) - 380009",
+  },
+  {
+    brand: "UP Board Regional Office",
+    detail: "Varanasi Region, Cantt, Varanasi - 221002",
+  },
+];
+
+const RL_MIRZAPUR_PINS = new Set([
+  "231001",
+  "231211",
+  "231301",
+  "231302",
+  "231303",
+  "231304",
+  "231305",
+  "231306",
+  "231307",
+  "231309",
+  "231311",
+  "231312",
+  "231313",
+  "231314",
+  "231501",
+]);
+
+function rlPick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function getLearnDistrictInfo(officeName, pin) {
+  const pinStr = String(pin || "").trim();
+  const offLower = String(officeName || "")
+    .trim()
+    .toLowerCase();
+
+  if (
+    RL_MIRZAPUR_PINS.has(pinStr) ||
+    /mirzapur|lalganj|chunar|vindhyachal|kachhwa|ahraura|adalhat|bijaipur|narainpur|sikhar|chilh|jigna|jamua|patehara/i.test(
+      offLower
+    )
+  ) {
+    return { district: "Mirzapur", hqPin: "231001" };
+  }
+  if (/^2312/.test(pinStr) && pinStr !== "231211") {
+    return { district: "Sonbhadra", hqPin: "231216" };
+  }
+  if (/^221/.test(pinStr) || /varanasi/i.test(offLower)) {
+    return { district: "Varanasi", hqPin: "221001" };
+  }
+  if (/^211/.test(pinStr) || /prayagraj/i.test(offLower)) {
+    return { district: "Prayagraj", hqPin: "211001" };
+  }
+  return { district: "Mirzapur", hqPin: "231001" };
+}
+
+function stripBoSuffixForEnvelope(name) {
+  return String(name || "")
+    .replace(
+      /\b(E\.?D\.?B\.?O\.?|B\.?O\.?|S\.?O\.?|H\.?O\.?|G\.?P\.?O\.?)\b/gi,
+      ""
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function applyRealisticPostalDistortion(text) {
+  const original = String(text || "").trim();
+  if (original.length < 5) return { text: original, distorted: false };
+
+  const candidates = [];
+  const words = original.split(/\s+/);
+
+  if (words.length === 2 && original.length <= 22) {
+    candidates.push(words[0] + words[1]); // e.g. AurahiGhorawal
+  }
+
+  const rules = [
+    [/ee/i, (m) => (m === "EE" ? "I" : "i")],
+    [/oo/i, (m) => (m === "OO" ? "U" : "u")],
+    [/aa/i, (m) => (m === "AA" ? "A" : "a")],
+    [/har\b/i, (m) => m.slice(0, -1) + "d"],
+    [/gar\b/i, (m) => m.slice(0, -1) + "d"],
+    [/pur\b/i, () => "poor"],
+    [/ganj\b/i, () => "gunj"],
+    [/gaon\b/i, () => "gawn"],
+    [/\bkalan\b/i, () => "Kala"],
+    [/\bkala\b/i, () => "Kalan"],
+    [/(?<=.{2})sh/i, () => "s"],
+    [/(?<=.{2})kh/i, () => "k"],
+    [/(?<=.{2})th/i, () => "t"],
+    [/(?<=.{2})bh/i, () => "b"],
+  ];
+
+  for (let i = 0; i < rules.length; i++) {
+    const [rx, repl] = rules[i];
+    if (rx.test(original)) {
+      const next = original.replace(rx, repl);
+      if (next.toLowerCase() !== original.toLowerCase()) {
+        candidates.push(next);
+      }
+    }
+  }
+
+  if (candidates.length === 0) return { text: original, distorted: false };
+  return { text: rlPick(candidates), distorted: true };
+}
+
+function findSameOfficeBos(officeName) {
+  const offLower = String(officeName || "")
+    .trim()
+    .toLowerCase();
+  if (!offLower || !Array.isArray(cachedPostOffices)) return [];
+  return cachedPostOffices.filter(
+    (r) =>
+      !isUnverifiedRecord(r) &&
+      String(r.Office || "")
+        .trim()
+        .toLowerCase() === offLower &&
+      detectOfficeType(r.Address) === "BO"
+  );
+}
+
+function findSafeWrongNeighborBo(rec) {
+  const targetPhon = postalPhoneticKey(rec.Address || "");
+  const neighbors = getSmartDistractorOffices(rec.Office, rec.Pin, 6);
+  const allRows = getLearnEligibleRecords();
+  const candidates = [];
+
+  for (let i = 0; i < neighbors.length; i++) {
+    const nOff = neighbors[i];
+    const nLower = nOff.office.toLowerCase();
+    const nRows = allRows.filter(
+      (r) =>
+        String(r.Office || "")
+          .trim()
+          .toLowerCase() === nLower
+    );
+
+    // Fairness guard: skip neighbor if it also contains a same-name/phonetic village
+    if (
+      targetPhon &&
+      nRows.some((r) => postalPhoneticKey(r.Address || "") === targetPhon)
+    ) {
+      continue;
+    }
+
+    const nBos = nRows.filter((r) => detectOfficeType(r.Address) === "BO");
+    for (let j = 0; j < nBos.length; j++) {
+      candidates.push({
+        boName: stripBoSuffixForEnvelope(nBos[j].Address),
+        boFull: nBos[j].Address,
+        office: nOff.office,
+        pin: nOff.pin,
+      });
+    }
+  }
+
+  return candidates.length > 0 ? rlPick(candidates) : null;
+}
+
+function generateRealLetterForRecord(rec, options = {}) {
+  const forPinSniper = Boolean(options.forPinSniper);
+  const mix = options.mix || learnState.realLetterMix || "balanced";
+
+  const trueAddress = String(rec.Address || "").trim();
+  const trueOffice = String(rec.Office || "").trim();
+  const truePin = /^\d{6}$/.test(String(rec.Pin || "").trim())
+    ? String(rec.Pin).trim()
+    : "";
+  const isOfficeRec = Boolean(detectOfficeType(trueAddress));
+  const distInfo = getLearnDistrictInfo(trueOffice, truePin);
+
+  // Person & relation generator
+  const isFemale = Math.random() < 0.32;
+  const surname = rlPick(RL_SURNAMES);
+  const firstName = rlPick(isFemale ? RL_FEMALE_NAMES : RL_MALE_NAMES);
+  const titlePrefix = Math.random() < 0.14 ? (isFemale ? "Ms. " : "Dr. ") : "";
+  const fullName = `${titlePrefix}${firstName} ${surname}`;
+  const guardianName = `${rlPick(RL_MALE_NAMES)} ${surname}`;
+  const relTag = isFemale
+    ? rlPick(["W/o", "D/o"])
+    : Math.random() < 0.22
+    ? "S/o Late"
+    : "S/o";
+  const phone = `${rlPick([
+    "94",
+    "98",
+    "91",
+    "88",
+    "83",
+    "70",
+    "95",
+    "96",
+  ])}${String(Math.floor(10000000 + Math.random() * 89999999))}`;
+  const landmark = Math.random() < 0.55 ? rlPick(RL_LANDMARKS) : "";
+  const sender = Math.random() < 0.38 ? rlPick(RL_SENDERS) : null;
+  const skin = rlPick(["handwritten", "window", "ecom", "formal"]);
+
+  // Decide trap vs clean (50/50 in balanced; 100% trap in traps-only or PIN Sniper)
+  const shouldBeTrap =
+    forPinSniper || mix === "traps" ? true : Math.random() < 0.5;
+
+  // Same-office BO pool for realistic village envelopes
+  const sameOfficeBos = !isOfficeRec ? findSameOfficeBos(trueOffice) : [];
+  const cleanSameBo =
+    sameOfficeBos.length > 0
+      ? stripBoSuffixForEnvelope(rlPick(sameOfficeBos).Address)
+      : "";
+
+  let trapType = "clean";
+  let writtenBo = "";
+  let wrongBoTrueOffice = "";
+  let writtenPin = truePin;
+  let hasWrongBo = false;
+  let hasWrongPin = false;
+  let hasMissingPin = false;
+
+  if (!shouldBeTrap) {
+    trapType = "clean";
+    writtenBo =
+      !isOfficeRec && cleanSameBo && Math.random() < 0.7 ? cleanSameBo : "";
+    writtenPin = truePin;
+  } else {
+    const weighted = [];
+    if (truePin && distInfo.hqPin && distInfo.hqPin !== truePin) {
+      weighted.push({ type: "hq_pin", w: 32 });
+    }
+    const neighborOffices = getSmartDistractorOffices(
+      trueOffice,
+      truePin,
+      5
+    ).filter((n) => /^\d{6}$/.test(n.pin) && n.pin !== truePin);
+    if (neighborOffices.length > 0) {
+      weighted.push({ type: "neighbor_pin", w: 28 });
+    }
+    const wrongBoCandidate = !isOfficeRec ? findSafeWrongNeighborBo(rec) : null;
+    if (wrongBoCandidate) {
+      weighted.push({ type: "wrong_bo", w: 25 });
+    }
+    weighted.push({ type: "missing_pin", w: 15 });
+
+    const totalW = weighted.reduce((s, x) => s + x.w, 0);
+    let r = Math.random() * totalW;
+    trapType = weighted[0].type;
+    for (let i = 0; i < weighted.length; i++) {
+      r -= weighted[i].w;
+      if (r <= 0) {
+        trapType = weighted[i].type;
+        break;
+      }
+    }
+
+    if (trapType === "hq_pin") {
+      writtenBo =
+        !isOfficeRec && cleanSameBo && Math.random() < 0.65 ? cleanSameBo : "";
+      writtenPin = distInfo.hqPin;
+      hasWrongPin = true;
+    } else if (trapType === "neighbor_pin") {
+      const pickedNeighbor = rlPick(neighborOffices);
+      writtenBo =
+        !isOfficeRec && cleanSameBo && Math.random() < 0.65 ? cleanSameBo : "";
+      writtenPin = pickedNeighbor.pin;
+      hasWrongPin = true;
+    } else if (trapType === "wrong_bo" && wrongBoCandidate) {
+      writtenBo = wrongBoCandidate.boName;
+      wrongBoTrueOffice = wrongBoCandidate.office;
+      hasWrongBo = true;
+
+      const pinRoll = Math.random();
+      if (
+        pinRoll < 0.6 &&
+        /^\d{6}$/.test(wrongBoCandidate.pin) &&
+        wrongBoCandidate.pin !== truePin
+      ) {
+        writtenPin = wrongBoCandidate.pin;
+        hasWrongPin = true;
+      } else if (
+        pinRoll < 0.85 &&
+        distInfo.hqPin &&
+        distInfo.hqPin !== truePin
+      ) {
+        writtenPin = distInfo.hqPin;
+        hasWrongPin = true;
+      } else {
+        writtenPin = "";
+        hasMissingPin = true;
+      }
+    } else {
+      trapType = "missing_pin";
+      writtenBo =
+        !isOfficeRec && cleanSameBo && Math.random() < 0.6 ? cleanSameBo : "";
+      writtenPin = "";
+      hasMissingPin = true;
+    }
+  }
+
+  // Occasional (~30%) minor realistic spelling/spacing distortion
+  const cleanAnchorBase = isOfficeRec
+    ? stripBoSuffixForEnvelope(trueAddress) || trueAddress
+    : trueAddress;
+  const distAnchor =
+    Math.random() < 0.3
+      ? applyRealisticPostalDistortion(cleanAnchorBase)
+      : { text: cleanAnchorBase, distorted: false };
+
+  const distBo =
+    writtenBo && Math.random() < 0.25
+      ? applyRealisticPostalDistortion(writtenBo)
+      : { text: writtenBo, distorted: false };
+
+  const displayVillage = distAnchor.text;
+  const displayBo = distBo.text;
+
+  // Build trap explanation text
+  let trapExplanation = "";
+  if (trapType === "clean") {
+    trapExplanation = `✅ Valid envelope — written details match ${trueOffice}${
+      truePin ? ` (${truePin})` : ""
+    }.`;
+  } else if (trapType === "hq_pin") {
+    trapExplanation = `⚠️ HQ PIN Trap: ${distInfo.district} HQ PIN ${writtenPin} was written instead of ${truePin} (${trueOffice}).`;
+  } else if (trapType === "neighbor_pin") {
+    trapExplanation = `⚠️ Wrong Neighbor PIN: ${writtenPin} was written instead of ${truePin} (${trueOffice}).`;
+  } else if (trapType === "wrong_bo") {
+    const pinPart = hasWrongPin
+      ? ` & wrong PIN ${writtenPin}`
+      : hasMissingPin
+      ? " & missing PIN"
+      : "";
+    trapExplanation = `⚠️ Wrong BO Trap: Nearby BO "${writtenBo}" (${wrongBoTrueOffice})${pinPart} was written — Village "${trueAddress}" belongs to ${trueOffice}${
+      truePin ? ` (${truePin})` : ""
+    }.`;
+  } else {
+    trapExplanation = `⚠️ Missing PIN: No PIN was written on the letter — routes to ${trueOffice}${
+      truePin ? ` (${truePin})` : ""
+    }.`;
+  }
+
+  if (distAnchor.distorted) {
+    trapExplanation += ` (Spelled "${displayVillage}" for "${trueAddress}")`;
+  }
+
+  // Full spoken address for TTS
+  const spokenParts = [
+    `To ${fullName}, ${relTag
+      .replace("S/o", "son of")
+      .replace("W/o", "wife of")
+      .replace("D/o", "daughter of")} ${guardianName}`,
+    `${isOfficeRec ? "Post Office" : "Village"} ${displayVillage}`,
+  ];
+  if (landmark && (skin === "ecom" || skin === "formal")) {
+    spokenParts.push(landmark);
+  }
+  if (displayBo) spokenParts.push(`Post ${displayBo}`);
+  spokenParts.push(`District ${distInfo.district}, Uttar Pradesh`);
+  spokenParts.push(
+    writtenPin
+      ? `Pin code ${writtenPin.split("").join(" ")}`
+      : "Pin code not mentioned"
+  );
+
+  return {
+    skin,
+    fullName,
+    relTag,
+    guardianName,
+    landmark,
+    phone,
+    sender,
+    isOfficeRec,
+    trueAddress,
+    displayVillage,
+    wasDistorted: distAnchor.distorted,
+    writtenBo,
+    displayBo,
+    wrongBoTrueOffice,
+    district: distInfo.district,
+    hqPin: distInfo.hqPin,
+    trueOffice,
+    truePin,
+    writtenPin,
+    isTrap: trapType !== "clean",
+    trapType,
+    hasWrongBo,
+    hasWrongPin,
+    hasMissingPin,
+    trapExplanation,
+    spokenText: spokenParts.join(". ") + ".",
+    trackingCode: `${rlPick(["EU", "RU", "JN", "EZ"])}${Math.floor(
+      100000000 + Math.random() * 899999999
+    )}IN`,
+    codAmount: Math.floor(250 + Math.random() * 1450),
+    weightGms: rlPick([120, 180, 230, 340, 480, 650]),
+    refNo: Math.floor(1100 + Math.random() * 8800),
+  };
+}
+
+function renderRealLetterEnvelopeHTML(letter, revealed = false) {
+  if (!letter) return "";
+
+  const safeName = escapeHTML(letter.fullName);
+  const safeRel = escapeHTML(`${letter.relTag} ${letter.guardianName}`);
+  const safeVill = escapeHTML(letter.displayVillage);
+  const safeDist = escapeHTML(letter.district);
+  const safePhone = escapeHTML(letter.phone);
+  const safeLandmark = letter.landmark ? escapeHTML(letter.landmark) : "";
+
+  const boTextHtml = letter.displayBo
+    ? revealed && letter.hasWrongBo
+      ? `<span class="rl-wrong-val">${escapeHTML(
+          letter.displayBo
+        )}</span><span class="rl-red-fix">✕ Wrong BO → ${escapeHTML(
+          letter.trueOffice
+        )}</span>`
+      : escapeHTML(letter.displayBo)
+    : "";
+
+  const pinTextHtml = letter.writtenPin
+    ? revealed && letter.hasWrongPin
+      ? `<span class="rl-wrong-val">${escapeHTML(
+          letter.writtenPin
+        )}</span><span class="rl-red-fix">→ ${escapeHTML(
+          letter.truePin || letter.trueOffice
+        )}</span>`
+      : escapeHTML(letter.writtenPin)
+    : revealed && letter.hasMissingPin
+    ? `<span class="rl-red-fix">+ PIN: ${escapeHTML(
+        letter.truePin || "N/A"
+      )}</span>`
+    : "";
+
+  const cleanStampHtml =
+    revealed && !letter.isTrap
+      ? `<div class="rl-clean-stamp">✓ Valid Envelope — BO &amp; PIN Match</div>`
+      : "";
+
+  const senderHtml = letter.sender
+    ? `<div class="rl-env-sender"><strong>${
+        letter.skin === "ecom" ? "Return To:" : "From:"
+      }</strong>${escapeHTML(letter.sender.brand)}, ${escapeHTML(
+        letter.sender.detail
+      )}</div>`
+    : "";
+
+  const anchorPrefix = letter.isOfficeRec ? "PO / Add" : "Vill";
+
+  if (letter.skin === "window") {
+    const boPart = boTextHtml ? `POST - ${boTextHtml}` : "";
+    const pinLine = letter.writtenPin
+      ? `UTTAR PRADESH - ${pinTextHtml}`
+      : `UTTAR PRADESH ${pinTextHtml}`;
+
+    return `
+      <div class="rl-envelope rl-skin-window">
+        <div class="rl-env-head">
+          <span>INDIA POST • SPEED / BNPL</span>
+          <span class="rl-env-barcode" aria-hidden="true"></span>
+        </div>
+        <div class="rl-window-box">
+          <div class="rl-env-lines">
+            <span class="rl-env-line" style="font-size:10px; opacity:0.65;">${escapeHTML(
+              letter.trackingCode
+            )}</span>
+            <span class="rl-env-line rl-env-name">${safeName}</span>
+            <span class="rl-env-line rl-env-rel">${safeRel}</span>
+            <span class="rl-env-line rl-env-addr">${
+              letter.isOfficeRec ? "POST" : "VILL"
+            } - ${safeVill}</span>
+            ${
+              boPart
+                ? `<span class="rl-env-line rl-env-addr">${boPart}</span>`
+                : ""
+            }
+            <span class="rl-env-line">${safeDist}</span>
+            <span class="rl-env-line rl-env-pin">${pinLine}</span>
+          </div>
+          ${cleanStampHtml}
+        </div>
+        ${senderHtml}
+      </div>`;
+  }
+
+  if (letter.skin === "ecom") {
+    const messyPinLine = letter.writtenPin
+      ? `${safeDist} ${pinTextHtml} ${safeDist} UP India`
+      : `${safeDist} Uttar Pradesh India ${pinTextHtml}`;
+    return `
+      <div class="rl-envelope rl-skin-ecom">
+        <div class="rl-ecom-meta">
+          <span>ORDER #DM${letter.refNo}</span>
+          <span>COD Rs. ${letter.codAmount}.00 • ${letter.weightGms}g</span>
+        </div>
+        <div class="rl-env-to-tag">DELIVERY ADDRESS</div>
+        <div class="rl-env-lines">
+          <span class="rl-env-line rl-env-name">${safeName}</span>
+          <span class="rl-env-line rl-env-addr">${anchorPrefix}- ${safeVill}${
+      safeLandmark ? `, ${safeLandmark}` : ""
+    }${boTextHtml ? `, Post ${boTextHtml}` : ""}</span>
+          <span class="rl-env-line rl-env-pin">${messyPinLine}</span>
+          <span class="rl-env-line rl-env-phone">MOB: ${safePhone}</span>
+        </div>
+        ${cleanStampHtml}
+        ${senderHtml}
+      </div>`;
+  }
+
+  if (letter.skin === "formal") {
+    const distPinLine = letter.writtenPin
+      ? `${safeDist} (UP) - ${pinTextHtml}`
+      : `${safeDist} (UP) ${pinTextHtml}`;
+    return `
+      <div class="rl-envelope rl-skin-formal">
+        <div class="rl-env-head">
+          <span>REF #${letter.refNo} • ${escapeHTML(letter.trackingCode)}</span>
+          <span class="rl-env-barcode" aria-hidden="true"></span>
+        </div>
+        <div class="rl-env-lines">
+          <span class="rl-env-line rl-env-name">${safeName}</span>
+          <span class="rl-env-line rl-env-rel">${safeRel}</span>
+          ${
+            safeLandmark
+              ? `<span class="rl-env-line">${safeLandmark}</span>`
+              : ""
+          }
+          <span class="rl-env-line rl-env-addr">${safeVill}${
+      boTextHtml ? `, Post: ${boTextHtml}` : ""
+    }</span>
+          <span class="rl-env-line rl-env-pin">${distPinLine}</span>
+          <span class="rl-env-line rl-env-phone">Mob no. ${safePhone}</span>
+        </div>
+        ${cleanStampHtml}
+        ${senderHtml}
+      </div>`;
+  }
+
+  // Default Skin: Handwritten Parcel / Speed Post Slip
+  return `
+    <div class="rl-envelope rl-skin-handwritten">
+      <div class="rl-env-to-tag">To,</div>
+      <div class="rl-env-lines">
+        <span class="rl-env-line rl-env-name">Name = ${safeName}</span>
+        <span class="rl-env-line rl-env-rel">${escapeHTML(
+          letter.relTag
+        )} = ${escapeHTML(letter.guardianName)}</span>
+        <span class="rl-env-line rl-env-addr">${
+          letter.isOfficeRec ? "Add" : "Vill"
+        } = ${safeVill}</span>
+        ${
+          boTextHtml
+            ? `<span class="rl-env-line rl-env-addr">Po = ${boTextHtml}</span>`
+            : ""
+        }
+        <span class="rl-env-line">Dist = ${safeDist}, Uttar Pradesh</span>
+        ${
+          letter.writtenPin || (revealed && letter.hasMissingPin)
+            ? `<span class="rl-env-line rl-env-pin">Pin = ${pinTextHtml}</span>`
+            : ""
+        }
+        <span class="rl-env-line rl-env-phone">Ph = ${safePhone}</span>
+      </div>
+      ${cleanStampHtml}
+      ${senderHtml}
+    </div>`;
+}
+
+function speakRawLearnText(rawText) {
+  if (!("speechSynthesis" in window)) {
+    return showToast("Voice playback is not supported on this browser.");
+  }
+  window.speechSynthesis.cancel();
+  const text = formatTextForPostalTTS(String(rawText || "").trim());
+  if (!text) return;
+
+  const utter = new SpeechSynthesisUtterance(text);
+  if (typeof preferredIndianVoice !== "undefined" && preferredIndianVoice) {
+    utter.voice = preferredIndianVoice;
+  } else {
+    utter.lang = "en-IN";
+  }
+  utter.rate = 0.92;
+  window.speechSynthesis.speak(utter);
+}
+
+function syncRealLetterTogglesUI() {
+  const isOn = Boolean(learnState.realLetterMode);
+  const mix = learnState.realLetterMix === "traps" ? "traps" : "balanced";
+  const isIntruder = learnState.quiz.mode === "intruder";
+  const isPinSniper = learnState.quiz.mode === "pin";
+
+  const learnChk = document.getElementById("learn-opt-real-letter");
+  const learnSub = document.getElementById("learn-real-letter-sub");
+  const learnMixRow = document.getElementById("learn-real-letter-mix-row");
+  if (learnChk) learnChk.checked = isOn;
+  if (learnMixRow) learnMixRow.classList.toggle("hidden", !isOn);
+  if (learnSub) {
+    learnSub.textContent = !isOn
+      ? "Full envelopes & traps"
+      : mix === "traps"
+      ? "100% wrong PIN / BO traps"
+      : "Some valid • Some traps";
+  }
+
+  const quizRow = document.getElementById("quiz-opt-real-letter-row");
+  const quizChk = document.getElementById("quiz-opt-real-letter");
+  const quizSub = document.getElementById("quiz-real-letter-sub");
+  const quizMixRow = document.getElementById("quiz-real-letter-mix-row");
+  if (quizRow) quizRow.classList.toggle("hidden", isIntruder);
+  if (quizChk) quizChk.checked = isOn;
+  if (quizMixRow) quizMixRow.classList.toggle("hidden", !isOn || isPinSniper);
+  if (quizSub) {
+    quizSub.textContent = !isOn
+      ? "Practice full envelopes with wrong PIN/BO traps"
+      : isPinSniper
+      ? "Always hides or traps PIN so it never leaks the answer"
+      : mix === "traps"
+      ? "100% wrong PIN / BO traps on every envelope"
+      : "Some valid envelopes • Some wrong PIN / BO traps";
+  }
+
+  document.querySelectorAll("[data-rl-mix]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-rl-mix") === mix);
+  });
+}
+
+function toggleLearnRealLetter(enabled) {
+  learnState.realLetterMode = Boolean(enabled);
+  try {
+    localStorage.setItem(
+      LEARN_REAL_LETTER_KEY,
+      String(learnState.realLetterMode)
+    );
+  } catch (_) {}
+
+  syncRealLetterTogglesUI();
+  if (navigator.vibrate) navigator.vibrate(18);
+
+  if (learnState.activeTab === "learn" && learnState.fcHistoryIndex >= 0) {
+    const curEntry = learnState.fcHistory[learnState.fcHistoryIndex];
+    if (curEntry) {
+      if (learnState.realLetterMode && !curEntry.letter) {
+        curEntry.letter = generateRealLetterForRecord(curEntry.record);
+      }
+      renderFlashcardEntry(curEntry, "none");
+    }
+  }
+
+  showToast(
+    learnState.realLetterMode
+      ? "✉️ Real Letter Mode ON — full envelopes active"
+      : "📇 Standard Address Cards restored",
+    "info"
+  );
+}
+
+function setLearnRealLetterMix(mix) {
+  const next = mix === "traps" ? "traps" : "balanced";
+  if (learnState.realLetterMix === next) return;
+  learnState.realLetterMix = next;
+  try {
+    localStorage.setItem(LEARN_REAL_LETTER_MIX_KEY, next);
+  } catch (_) {}
+
+  syncRealLetterTogglesUI();
+  if (navigator.vibrate) navigator.vibrate(15);
+
+  if (
+    learnState.realLetterMode &&
+    learnState.activeTab === "learn" &&
+    learnState.fcHistoryIndex >= 0
+  ) {
+    const curEntry = learnState.fcHistory[learnState.fcHistoryIndex];
+    if (curEntry) {
+      curEntry.letter = generateRealLetterForRecord(curEntry.record);
+      renderFlashcardEntry(curEntry, "none");
+    }
+  }
+
+  showToast(
+    next === "traps"
+      ? "🎯 Traps Only — every letter has a PIN/BO trap"
+      : "⚖️ Mix — Some valid, Some traps",
     "info"
   );
 }
@@ -1573,88 +2396,108 @@ function renderFlashcardEntry(entry, animDir = "none") {
       ? "is-entering-left"
       : "";
 
+  const activeLetter = learnState.realLetterMode
+    ? entry.letter || (entry.letter = generateRealLetterForRecord(liveRec))
+    : null;
+
   const safeAddr = escapeHTML(liveRec.Address);
   const safeOff = escapeHTML(liveRec.Office);
   const safePin = escapeHTML(liveRec.Pin || "N/A");
 
+  const frontSpeakCall = activeLetter
+    ? `speakRawLearnText('${escapeForOnclick(activeLetter.spokenText)}')`
+    : `speakLearnText('${escapeForOnclick(liveRec.Address)}')`;
+
+  const frontBodyHtml = activeLetter
+    ? `<div class="learn-card-body is-real-letter">${renderRealLetterEnvelopeHTML(
+        activeLetter,
+        false
+      )}</div>`
+    : `<div class="learn-card-body">
+           <div class="learn-card-address">${safeAddr}</div>
+           <div class="learn-card-hint">Which Delivery Office &amp; PIN serves this?</div>
+         </div>`;
+
+  const backLetterExplainHtml = activeLetter
+    ? `<div class="rl-trap-explain-box ${
+        activeLetter.isTrap ? "" : "is-clean"
+      }">${escapeHTML(activeLetter.trapExplanation)}</div>`
+    : "";
+
   stage.innerHTML = `
-      <div id="learn-card-swipe-wrap" class="learn-card-swipe-wrap ${enterCls}">
-        <div
-          id="learn-active-flashcard"
-          class="learn-flashcard"
-          role="button"
-          tabindex="0"
-          aria-label="Flashcard for ${safeAddr}. Tap to reveal sorting office, or swipe left and right."
-        >
-          <!-- FRONT FACE (Zero trap giveaway) -->
-          <div class="dm-surface learn-card-face learn-card-front">
-            <div class="learn-card-top-row">
-              <div class="learn-card-badges">
-                ${typeBadgeHtml}
-                <span class="learn-box-pill">${boxLabel}</span>
-                ${ratedBadgeHtml}
+        <div id="learn-card-swipe-wrap" class="learn-card-swipe-wrap ${enterCls}">
+          <div
+            id="learn-active-flashcard"
+            class="learn-flashcard"
+            role="button"
+            tabindex="0"
+            aria-label="Flashcard for ${safeAddr}. Tap to reveal sorting office, or swipe left and right."
+          >
+            <!-- FRONT FACE (Zero trap giveaway) -->
+            <div class="dm-surface learn-card-face learn-card-front">
+              <div class="learn-card-top-row">
+                <div class="learn-card-badges">
+                  ${typeBadgeHtml}
+                  <span class="learn-box-pill">${boxLabel}</span>
+                  ${ratedBadgeHtml}
+                </div>
+                <button
+                  type="button"
+                  class="learn-speak-btn"
+                  onclick="event.stopPropagation(); ${frontSpeakCall}"
+                  title="Hear address"
+                  aria-label="Hear address"
+                >
+                  🔊
+                </button>
               </div>
-              <button
-                type="button"
-                class="learn-speak-btn"
-                onclick="event.stopPropagation(); speakLearnText('${escapeForOnclick(
-                  liveRec.Address
-                )}')"
-                title="Hear address"
-                aria-label="Hear address"
-              >
-                🔊
-              </button>
-            </div>
-  
-            <div class="learn-card-body">
-              <div class="learn-card-address">${safeAddr}</div>
-              <div class="learn-card-hint">Which Delivery Office &amp; PIN serves this?</div>
-            </div>
-  
-            <div class="learn-card-footer">
-              <span>👆 Tap to flip • Swipe ‹ ›</span>
-            </div>
-          </div>
-  
-          <!-- BACK FACE -->
-          <div class="dm-surface learn-card-face learn-card-back">
-            <div class="learn-card-top-row">
-              <div class="learn-card-badges">
-                <span class="learn-box-pill">${safeAddr}</span>
-                ${ratedBadgeHtml}
-              </div>
-              <button
-                type="button"
-                class="learn-speak-btn"
-                onclick="event.stopPropagation(); speakLearnText('${escapeForOnclick(
-                  liveRec.Address
-                )}', '${escapeForOnclick(liveRec.Office)}', '${escapeForOnclick(
-    liveRec.Pin || ""
-  )}')"
-                title="Hear full routing"
-                aria-label="Hear full routing"
-              >
-                🔊
-              </button>
-            </div>
-  
-            <div class="learn-card-body">
-              ${trapBackBadgeHtml}
-              <div class="learn-card-back-office">🏢 ${safeOff}</div>
-              <div class="learn-card-back-badges">
-                <span class="badge badge-primary" style="margin:0;">📍 PIN: ${safePin}</span>
-                ${typeBadgeHtml}
+    
+              ${frontBodyHtml}
+    
+              <div class="learn-card-footer">
+                <span>👆 Tap to flip • Swipe ‹ ›</span>
               </div>
             </div>
-  
-            <div class="learn-card-footer">
-              <span>Rate recall below or swipe ‹ ›</span>
+    
+            <!-- BACK FACE -->
+            <div class="dm-surface learn-card-face learn-card-back">
+              <div class="learn-card-top-row">
+                <div class="learn-card-badges">
+                  <span class="learn-box-pill">${safeAddr}</span>
+                  ${ratedBadgeHtml}
+                </div>
+                <button
+                  type="button"
+                  class="learn-speak-btn"
+                  onclick="event.stopPropagation(); speakLearnText('${escapeForOnclick(
+                    liveRec.Address
+                  )}', '${escapeForOnclick(
+    liveRec.Office
+  )}', '${escapeForOnclick(liveRec.Pin || "")}')"
+                  title="Hear full routing"
+                  aria-label="Hear full routing"
+                >
+                  🔊
+                </button>
+              </div>
+    
+              <div class="learn-card-body">
+                ${trapBackBadgeHtml}
+                <div class="learn-card-back-office">🏢 ${safeOff}</div>
+                <div class="learn-card-back-badges">
+                  <span class="badge badge-primary" style="margin:0;">📍 PIN: ${safePin}</span>
+                  ${typeBadgeHtml}
+                </div>
+                ${backLetterExplainHtml}
+              </div>
+    
+              <div class="learn-card-footer">
+                <span>Rate recall below or swipe ‹ ›</span>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    `;
+      `;
 
   if (typeof bindFlashcardSwipeGestures === "function") {
     bindFlashcardSwipeGestures();
@@ -1681,6 +2524,9 @@ function loadNextFlashcard(animDir = "none") {
     recordId: String(picked.record.id),
     record: picked.record,
     isTrap: Boolean(picked.isTrap),
+    letter: learnState.realLetterMode
+      ? generateRealLetterForRecord(picked.record)
+      : null,
     prevCardSnapshot: null,
     lastOutcome: null,
     rating: null,
@@ -2299,6 +3145,7 @@ function renderQuizSetupView() {
     .getElementById("quiz-opt-hide-pin-row")
     ?.classList.toggle("hidden", q.mode !== "standard");
   syncSmartMixTogglesUI();
+  syncRealLetterTogglesUI();
 }
 
 function selectQuizMode(mode) {
@@ -2490,7 +3337,15 @@ function buildStandardQuestions(basePool, count) {
         isCorrect: false,
       })),
     ]);
-    return { type: "standard", record: rec, options, isTrap };
+    return {
+      type: "standard",
+      record: rec,
+      options,
+      isTrap,
+      letter: learnState.realLetterMode
+        ? generateRealLetterForRecord(rec)
+        : null,
+    };
   });
 }
 
@@ -2513,6 +3368,9 @@ function buildPinSniperQuestions(basePool, count) {
       pinSuffix: pinStr.slice(3),
       fullPin: pinStr,
       isTrap,
+      letter: learnState.realLetterMode
+        ? generateRealLetterForRecord(rec, { forPinSniper: true })
+        : null,
     };
   });
 }
@@ -2760,7 +3618,13 @@ function startLearnQuiz(customOptions = null) {
     intruder: "🕵️ Spot Intruder",
   };
   const modePill = document.getElementById("quiz-mode-pill");
-  if (modePill) modePill.textContent = modeLabels[q.mode] || "Quiz";
+  if (modePill) {
+    const baseModeLabel = modeLabels[q.mode] || "Quiz";
+    modePill.textContent =
+      learnState.realLetterMode && q.mode !== "intruder"
+        ? `✉️ ${baseModeLabel}`
+        : baseModeLabel;
+  }
 
   renderQuizQuestion();
 }
@@ -2799,12 +3663,28 @@ function renderQuizQuestion() {
       q.index + 1 >= total ? "View Results 🎉" : "Next Address →";
   }
 
+  const letterStage = document.getElementById("quiz-letter-stage");
   const kickerEl = document.getElementById("quiz-parcel-kicker");
   const titleEl = document.getElementById("quiz-parcel-title");
   const subEl = document.getElementById("quiz-parcel-subtitle");
 
+  const hasLetter = Boolean(item.letter);
+  if (letterStage) {
+    letterStage.classList.toggle("hidden", !hasLetter);
+    letterStage.innerHTML = hasLetter
+      ? renderRealLetterEnvelopeHTML(item.letter, false)
+      : "";
+  }
+  if (titleEl) {
+    titleEl.classList.toggle("hidden", hasLetter);
+  }
+
   if (item.type === "standard") {
-    if (kickerEl) kickerEl.textContent = "POSTAL ADDRESS TAG";
+    if (kickerEl) {
+      kickerEl.textContent = hasLetter
+        ? "REAL LETTER • STANDARD SORT"
+        : "POSTAL ADDRESS TAG";
+    }
     if (titleEl) titleEl.textContent = item.record.Address;
     if (subEl) subEl.textContent = "Sort to which Delivery Office?";
 
@@ -2836,9 +3716,17 @@ function renderQuizQuestion() {
         .join("");
     }
   } else if (item.type === "pin") {
-    if (kickerEl) kickerEl.textContent = "PIN SNIPER";
+    if (kickerEl) {
+      kickerEl.textContent = hasLetter
+        ? "REAL LETTER • PIN SNIPER"
+        : "PIN SNIPER";
+    }
     if (titleEl) titleEl.textContent = item.record.Address;
-    if (subEl) subEl.textContent = "Enter last 3 PIN digits";
+    if (subEl) {
+      subEl.textContent = hasLetter
+        ? "Verify the letter & enter the true last 3 PIN digits"
+        : "Enter last 3 PIN digits";
+    }
 
     if (answerArea) {
       answerArea.innerHTML = `
@@ -2914,6 +3802,10 @@ function renderQuizQuestion() {
 function speakCurrentQuizPrompt() {
   const item = learnState.quiz.questions[learnState.quiz.index];
   if (!item) return;
+  if (item.letter?.spokenText) {
+    speakRawLearnText(item.letter.spokenText);
+    return;
+  }
   if (item.type === "intruder") {
     speakLearnText(item.targetOffice);
   } else {
@@ -3141,10 +4033,29 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText) {
   const streakPill = document.getElementById("quiz-streak-pill");
   if (streakPill) streakPill.textContent = `🔥 ${q.streak}x Streak`;
 
+  const curItem = q.questions[q.index];
+  if (curItem?.letter) {
+    const letterStage = document.getElementById("quiz-letter-stage");
+    if (letterStage) {
+      letterStage.innerHTML = renderRealLetterEnvelopeHTML(
+        curItem.letter,
+        true
+      );
+    }
+  }
+
   const noteEl = document.getElementById("quiz-feedback-note");
   const nextWrap = document.getElementById("quiz-next-wrap");
   if (noteEl) {
-    noteEl.textContent = noteText;
+    if (curItem?.letter) {
+      noteEl.innerHTML = `<div>${escapeHTML(
+        noteText
+      )}</div><div style="margin-top:4px; font-weight:600; font-size:12px; opacity:0.92;">${escapeHTML(
+        curItem.letter.trapExplanation
+      )}</div>`;
+    } else {
+      noteEl.textContent = noteText;
+    }
     noteEl.className = `quiz-feedback-note ${
       isCorrect ? "is-correct" : "is-wrong"
     }`;
@@ -3157,9 +4068,12 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText) {
 
   // Auto-advance only on correct answers when enabled (always pause on mistakes so user learns)
   if (isCorrect && q.autoNext) {
-    q.autoNextTimer = setTimeout(() => {
-      advanceQuizQuestion();
-    }, 2000);
+    q.autoNextTimer = setTimeout(
+      () => {
+        advanceQuizQuestion();
+      },
+      curItem?.letter ? 2500 : 2000
+    );
   }
 }
 

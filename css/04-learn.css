@@ -1526,3 +1526,351 @@ body.keyboard-open .learn-office-list {
   color: #fcd34d;
   border-color: rgba(251, 191, 36, 0.38);
 }
+
+/* --- REAL LETTER MODE TOGGLES & MIX PILLS --- */
+.learn-real-letter-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.learn-rl-top-row,
+.learn-rl-quiz-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.learn-real-letter-quiz-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.learn-rl-mix-pills {
+  width: 100%;
+  padding-top: 2px;
+}
+
+.learn-rl-mix-pills .appr-mini-pill {
+  flex: 1;
+  text-align: center;
+  padding: 6px 8px;
+}
+
+/* --- REAL LETTER ENVELOPE STAGE & 4 SKINS --- */
+.learn-card-body.is-real-letter {
+  padding: 10px 0 8px;
+}
+
+.rl-envelope-stage {
+  width: 100%;
+  text-align: left;
+  margin: 4px 0 2px;
+}
+
+.rl-envelope {
+  position: relative;
+  border-radius: 14px;
+  padding: 12px 13px;
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  text-align: left;
+}
+
+.rl-env-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--border);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+  color: var(--text-light);
+}
+
+.rl-env-barcode {
+  height: 14px;
+  width: 74px;
+  border-radius: 2px;
+  opacity: 0.48;
+  flex-shrink: 0;
+  background-image: repeating-linear-gradient(
+    to right,
+    currentColor 0px,
+    currentColor 1.5px,
+    transparent 1.5px,
+    transparent 3px,
+    currentColor 3px,
+    currentColor 5.5px,
+    transparent 5.5px,
+    transparent 7.5px
+  );
+}
+
+.rl-env-to-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text-light);
+  margin-bottom: 4px;
+}
+
+.rl-env-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13.5px;
+  line-height: 1.38;
+  word-break: break-word;
+}
+
+.rl-env-line {
+  display: block;
+}
+
+.rl-env-name {
+  font-weight: 800;
+  font-size: 14.5px;
+}
+
+.rl-env-rel {
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.rl-env-addr {
+  font-weight: 700;
+}
+
+.rl-env-pin {
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.rl-env-phone {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.78;
+}
+
+.rl-env-sender {
+  margin-top: 9px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-light);
+}
+
+.rl-env-sender strong {
+  font-weight: 800;
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.4px;
+  margin-right: 4px;
+}
+
+/* Skin 1: Handwritten Parcel / Speed Post Slip */
+.rl-skin-handwritten {
+  background: #fffdf5;
+  border-color: #e4dcc4;
+  color: #1e3a8a;
+}
+
+.rl-skin-handwritten .rl-env-lines {
+  font-family: "Segoe Print", "Bradley Hand", "Marker Felt", Georgia, serif;
+  font-size: 13.5px;
+  letter-spacing: 0.1px;
+}
+
+.rl-skin-handwritten .rl-env-to-tag,
+.rl-skin-handwritten .rl-env-head {
+  color: #64748b;
+  border-bottom-color: rgba(148, 163, 184, 0.35);
+}
+
+[data-theme="dark"] .rl-skin-handwritten {
+  background: #151c29;
+  border-color: #2f3b52;
+  color: #dbeafe;
+}
+
+/* Skin 2: Bank / Insurance Window Envelope */
+.rl-skin-window {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.rl-window-box {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 9px 11px;
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.rl-skin-window .rl-env-lines {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.25px;
+}
+
+.rl-skin-window .rl-env-name {
+  font-size: 13px;
+}
+
+[data-theme="dark"] .rl-skin-window {
+  background: #0d1320;
+  border-color: #283548;
+}
+
+[data-theme="dark"] .rl-window-box {
+  background: #161f30;
+  border-color: #334155;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Skin 3: E-Commerce / COD Shipping Label */
+.rl-skin-ecom {
+  background: #ffffff;
+  border: 1.5px solid #94a3b8;
+  padding: 10px 12px;
+}
+
+.rl-ecom-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #334155;
+}
+
+[data-theme="dark"] .rl-skin-ecom {
+  background: #121926;
+  border-color: #475569;
+}
+
+[data-theme="dark"] .rl-ecom-meta {
+  background: #0c121d;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+/* Skin 4: Formal / Institutional Printed Label */
+.rl-skin-formal {
+  background: #ffffff;
+  border-color: var(--dm-border-tint);
+  border-left: 4px solid var(--primary);
+}
+
+[data-theme="dark"] .rl-skin-formal {
+  background: #131b2b;
+  border-color: var(--dm-border-tint);
+  border-left-color: var(--primary);
+}
+
+/* --- POST-ANSWER RED-PEN CORRECTION & TRAP BREAKDOWN --- */
+.rl-wrong-val {
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  text-decoration-color: #dc2626;
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.1);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+[data-theme="dark"] .rl-wrong-val {
+  color: #fca5a5;
+  text-decoration-color: #f87171;
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.rl-red-fix {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: none;
+  letter-spacing: 0.1px;
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.38);
+  transform: rotate(-1.5deg);
+  vertical-align: middle;
+}
+
+[data-theme="dark"] .rl-red-fix {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.rl-clean-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: none;
+  background: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid var(--success-border);
+}
+
+.rl-trap-explain-box {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.42;
+  text-align: left;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px dashed rgba(239, 68, 68, 0.36);
+  color: #991b1b;
+}
+
+.rl-trap-explain-box.is-clean {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+[data-theme="dark"] .rl-trap-explain-box {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(248, 113, 113, 0.38);
+  color: #fecaca;
+}
+
+[data-theme="dark"] .rl-trap-explain-box.is-clean {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}

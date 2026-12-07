@@ -5091,7 +5091,7 @@
                       <p>
                         Focus on one Delivery Office (or tap the graduation cap
                         icon on any Directory card). Leave
-                        <strong>Smart Mix</strong> ON to blend ~25% neighboring
+                        <strong>Smart Mix</strong> ON to blend neighboring
                         office addresses so you never sort on autopilot.
                       </p>
                     </div>
@@ -5993,7 +5993,7 @@
                 >
                   <div class="learn-smart-mix-info">
                     <strong>🔀 Smart Mix</strong>
-                    <span id="learn-smart-mix-sub">~25% neighbor traps</span>
+                    <span id="learn-smart-mix-sub">Neighbor traps</span>
                   </div>
                   <label
                     class="dm-toggle-switch learn-mini-toggle"
@@ -6007,6 +6007,55 @@
                     />
                     <span class="dm-toggle-slider"></span>
                   </label>
+                </div>
+
+                <div
+                  id="learn-real-letter-bar"
+                  class="dir-filter-summary learn-smart-mix-bar learn-real-letter-bar"
+                >
+                  <div class="learn-rl-top-row">
+                    <div class="learn-smart-mix-info">
+                      <strong>✉️ Real Letter</strong>
+                      <span id="learn-real-letter-sub"
+                        >Full envelopes &amp; traps</span
+                      >
+                    </div>
+                    <label
+                      class="dm-toggle-switch learn-mini-toggle"
+                      title="Practice realistic letters with name, BO, and wrong PIN/BO traps"
+                    >
+                      <input
+                        type="checkbox"
+                        id="learn-opt-real-letter"
+                        onchange="toggleLearnRealLetter(this.checked)"
+                      />
+                      <span class="dm-toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  <div
+                    id="learn-real-letter-mix-row"
+                    class="appr-pill-row learn-rl-mix-pills hidden"
+                    role="group"
+                    aria-label="Real Letter trap ratio"
+                  >
+                    <button
+                      type="button"
+                      class="appr-mini-pill active"
+                      data-rl-mix="balanced"
+                      onclick="setLearnRealLetterMix('balanced')"
+                    >
+                      ⚖️ Mix
+                    </button>
+                    <button
+                      type="button"
+                      class="appr-mini-pill"
+                      data-rl-mix="traps"
+                      onclick="setLearnRealLetterMix('traps')"
+                    >
+                      🎯 Traps Only
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -6267,8 +6316,7 @@
                           >🔀 Smart Mix (Neighbor Traps)</strong
                         >
                         <span class="learn-toggle-sub"
-                          >Mix ~25% nearby office cards so every answer
-                          counts</span
+                          >Mix nearby office cards so every answer counts</span
                         >
                       </div>
                       <label class="dm-toggle-switch">
@@ -6280,6 +6328,57 @@
                         />
                         <span class="dm-toggle-slider"></span>
                       </label>
+                    </div>
+
+                    <div
+                      class="dm-toggle-row learn-real-letter-quiz-row"
+                      id="quiz-opt-real-letter-row"
+                      style="margin-bottom: 10px"
+                    >
+                      <div class="learn-rl-quiz-top">
+                        <div>
+                          <strong class="learn-toggle-title"
+                            >✉️ Real Letter Mode</strong
+                          >
+                          <span
+                            class="learn-toggle-sub"
+                            id="quiz-real-letter-sub"
+                            >Practice full envelopes with wrong PIN/BO
+                            traps</span
+                          >
+                        </div>
+                        <label class="dm-toggle-switch">
+                          <input
+                            type="checkbox"
+                            id="quiz-opt-real-letter"
+                            onchange="toggleLearnRealLetter(this.checked)"
+                          />
+                          <span class="dm-toggle-slider"></span>
+                        </label>
+                      </div>
+                      <div
+                        id="quiz-real-letter-mix-row"
+                        class="appr-pill-row learn-rl-mix-pills hidden"
+                        role="group"
+                        aria-label="Quiz Real Letter trap ratio"
+                      >
+                        <button
+                          type="button"
+                          class="appr-mini-pill active"
+                          data-rl-mix="balanced"
+                          onclick="setLearnRealLetterMix('balanced')"
+                        >
+                          ⚖️ Mix
+                        </button>
+                        <button
+                          type="button"
+                          class="appr-mini-pill"
+                          data-rl-mix="traps"
+                          onclick="setLearnRealLetterMix('traps')"
+                        >
+                          🎯 Traps Only
+                        </button>
+                      </div>
                     </div>
 
                     <div class="dm-toggle-row" style="margin-bottom: 10px">
@@ -6405,6 +6504,10 @@
                     </button>
                   </div>
 
+                  <div
+                    id="quiz-letter-stage"
+                    class="rl-envelope-stage hidden"
+                  ></div>
                   <div class="quiz-parcel-title" id="quiz-parcel-title">
                     Loading...
                   </div>
