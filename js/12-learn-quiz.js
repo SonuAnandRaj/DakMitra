@@ -2485,17 +2485,17 @@ function renderFlashcardEntry(entry, animDir = "none") {
     : "";
 
   const mnDisplay = getMnemonicDisplayForRecord(liveRec);
-  const frontHintBtnHtml = mnDisplay.hasAny
+  const frontHintBtnHtml = mnDisplay.hasFrontHint
     ? `<button
-              type="button"
-              id="learn-fc-hint-btn"
-              class="learn-speak-btn mn-fc-hint-trigger"
-              onclick="event.stopPropagation(); toggleFlashcardMnemonicHint()"
-              title="Forgot? Tap for memory clue"
-              aria-label="Show memory clue"
-            >
-              💡
-            </button>`
+                type="button"
+                id="learn-fc-hint-btn"
+                class="learn-speak-btn mn-fc-hint-trigger"
+                onclick="event.stopPropagation(); toggleFlashcardMnemonicHint()"
+                title="Forgot? Tap for memory clue"
+                aria-label="Show memory clue"
+              >
+                💡
+              </button>`
     : "";
 
   const backMnemonicHtml = mnDisplay.hasAny
@@ -5188,7 +5188,13 @@ function bindFlashcardSwipeGestures() {
   document.addEventListener("keydown", (e) => {
     const viewEl = document.getElementById("view-learn");
     if (!viewEl || !viewEl.classList.contains("active")) return;
-    if (learnState.activeTab !== "learn" || learnState.quiz.active) return;
+    if (
+      learnState.activeTab !== "learn" ||
+      learnState.learnSubMode !== "flashcards" ||
+      learnState.quiz.active
+    ) {
+      return;
+    }
     if (document.querySelector(".modal-overlay.show")) return;
     if (document.getElementById("sidebar")?.classList.contains("open")) return;
 
@@ -5331,6 +5337,7 @@ function getMnemonicDisplayForRecord(row) {
   if (!row || !classifyMnemonicRecord(row)) {
     return {
       hasAny: false,
+      hasFrontHint: false,
       hookText: "",
       clueText: "",
       mascotText: "",
@@ -5345,6 +5352,7 @@ function getMnemonicDisplayForRecord(row) {
   if (!found || !found.pack) {
     return {
       hasAny: false,
+      hasFrontHint: false,
       hookText: "",
       clueText: "",
       mascotText: "",
@@ -5358,8 +5366,9 @@ function getMnemonicDisplayForRecord(row) {
     ? pickMnemonicScriptText(hook.clue_hi, hook.clue_rom)
     : "";
   const mascotText = pickMnemonicScriptText(pack.mascot_hi, pack.mascot_rom);
+  const hasFrontHint = Boolean(clueText);
   const hasAny = Boolean(hookText || mascotText);
-  return { hasAny, hookText, clueText, mascotText, pack, hook };
+  return { hasAny, hasFrontHint, hookText, clueText, mascotText, pack, hook };
 }
 
 function speakMnemonicText(rawText) {
@@ -5464,26 +5473,33 @@ function renderFlashcardFrontHintBox() {
   }
 
   const mn = getMnemonicDisplayForRecord(rec);
-  if (!mn.hasAny) {
+  if (!mn.hasFrontHint) {
     box.classList.add("hidden");
+    box.innerHTML = "";
+    btn?.classList.remove("is-active");
     return;
   }
 
   btn?.classList.add("is-active");
   const scriptLbl = getMnemonicScriptLabel();
+  const canRevealFull = Boolean(mn.hookText || mn.mascotText);
 
-  if (learnState.fcHintStage === 1 && mn.clueText) {
+  if (learnState.fcHintStage === 1 || !canRevealFull) {
     box.innerHTML = `
       <div class="mn-fc-hint-row">
         <span class="mn-fc-hint-label">💡 Clue (No Spoiler)</span>
         <button type="button" class="mn-mini-chip-btn" onclick="event.stopPropagation(); toggleMnemonicScript()">${scriptLbl}</button>
       </div>
       <div class="mn-fc-hint-text">${escapeHTML(mn.clueText)}</div>
-      <button
+      ${
+        canRevealFull
+          ? `<button
         type="button"
         class="mn-fc-reveal-full-btn"
         onclick="event.stopPropagation(); revealFullFlashcardMnemonicHint()"
-      >Still blank? Reveal full trick →</button>
+      >Still blank? Reveal full trick →</button>`
+          : ""
+      }
     `;
   } else {
     const fullText = mn.hookText || mn.mascotText;
@@ -5503,11 +5519,12 @@ function toggleFlashcardMnemonicHint() {
   const rec = learnState.fcCurrentRecord;
   if (!rec) return;
   const mn = getMnemonicDisplayForRecord(rec);
-  if (!mn.hasAny) return;
+  if (!mn.hasFrontHint) return;
+  const canRevealFull = Boolean(mn.hookText || mn.mascotText);
 
   if (learnState.fcHintStage === 0) {
-    learnState.fcHintStage = mn.clueText ? 1 : 2;
-  } else if (learnState.fcHintStage === 1) {
+    learnState.fcHintStage = 1;
+  } else if (learnState.fcHintStage === 1 && canRevealFull) {
     learnState.fcHintStage = 2;
   } else {
     learnState.fcHintStage = 0;
@@ -5591,7 +5608,58 @@ const mnemonicEditorState = {
   stories: [],
   itemHooks: {},
   isBusy: false,
+  initialSnapshot: "",
 };
+
+function getMnemonicEditorSnapshot() {
+  syncMnemonicEditorDraftFromDom();
+  const mascot_hi = (
+    document.getElementById("mn-ed-mascot-hi")?.value || ""
+  ).trim();
+  const mascot_rom = (
+    document.getElementById("mn-ed-mascot-rom")?.value || ""
+  ).trim();
+  const border_trap_hi = (
+    document.getElementById("mn-ed-trap-hi")?.value || ""
+  ).trim();
+  const border_trap_rom = (
+    document.getElementById("mn-ed-trap-rom")?.value || ""
+  ).trim();
+
+  const stories = (mnemonicEditorState.stories || []).map((s) => ({
+    title_hi: String(s.title_hi || "").trim(),
+    title_rom: String(s.title_rom || "").trim(),
+    text_hi: String(s.text_hi || "").trim(),
+    text_rom: String(s.text_rom || "").trim(),
+    item_ids: Array.isArray(s.item_ids)
+      ? Array.from(new Set(s.item_ids.map(String))).sort()
+      : [],
+  }));
+
+  const hooks = {};
+  Object.keys(mnemonicEditorState.itemHooks || {})
+    .sort()
+    .forEach((k) => {
+      const h = mnemonicEditorState.itemHooks[k];
+      if (!h) return;
+      const hi = String(h.hi || "").trim();
+      const rom = String(h.rom || "").trim();
+      const clue_hi = String(h.clue_hi || "").trim();
+      const clue_rom = String(h.clue_rom || "").trim();
+      if (hi || rom || clue_hi || clue_rom) {
+        hooks[k] = { hi, rom, clue_hi, clue_rom };
+      }
+    });
+
+  return JSON.stringify({
+    mascot_hi,
+    mascot_rom,
+    border_trap_hi,
+    border_trap_rom,
+    stories,
+    hooks,
+  });
+}
 
 function getMnemonicMissingEligibleItems() {
   return mnemonicEditorState.eligibleItems.filter((e) => {
@@ -5709,6 +5777,7 @@ function openMnemonicEditorModal(officeId, autoRunMode = null) {
   renderMnemonicEditorStories();
   renderMnemonicEditorHooks();
   syncMnemonicEditorHeaderButtons();
+  mnemonicEditorState.initialSnapshot = getMnemonicEditorSnapshot();
 
   const scrollEl = document.getElementById("mn-editor-scroll");
   if (scrollEl) scrollEl.scrollTop = 0;
@@ -5722,11 +5791,33 @@ function openMnemonicEditorModal(officeId, autoRunMode = null) {
   }
 }
 
-function closeMnemonicEditorModal() {
-  document
-    .getElementById("mnemonic-editor-modal-overlay")
-    ?.classList.remove("show");
+function closeMnemonicEditorModal(force = false) {
+  const overlay = document.getElementById("mnemonic-editor-modal-overlay");
+  if (!overlay || !overlay.classList.contains("show")) return;
+
+  if (!force) {
+    if (mnemonicEditorState.isBusy) {
+      showToast("⏳ Please wait for the current action to finish.", "info");
+      return;
+    }
+    if (
+      mnemonicEditorState.initialSnapshot &&
+      getMnemonicEditorSnapshot() !== mnemonicEditorState.initialSnapshot
+    ) {
+      showCustomConfirm(
+        "Discard Unsaved Tricks?",
+        "You have unsaved edits or AI-generated tricks for this office. Close without saving?",
+        "Discard",
+        () => closeMnemonicEditorModal(true),
+        { tone: "danger" }
+      );
+      return;
+    }
+  }
+
+  overlay.classList.remove("show");
   mnemonicEditorState.isBusy = false;
+  mnemonicEditorState.initialSnapshot = "";
 }
 
 function syncMnemonicEditorDraftFromDom() {
@@ -6163,7 +6254,7 @@ async function saveOfficeMnemonicFromEditor() {
     );
 
     setTimeout(() => {
-      closeMnemonicEditorModal();
+      closeMnemonicEditorModal(true);
       setButtonState(saveBtn, "idle", "💾 Save Tricks Live");
     }, 550);
   } catch (err) {
@@ -6200,7 +6291,7 @@ function confirmDeleteOfficeMnemonic() {
         if (typeof scheduleSyncMetaCatchup === "function") {
           scheduleSyncMetaCatchup("office_mnemonics");
         }
-        closeMnemonicEditorModal();
+        closeMnemonicEditorModal(true);
         showToast(`🗑️ Tricks deleted for ${offName}.`, "success");
       } catch (err) {
         showToast("❌ " + (err?.message || "Failed to delete."), "error");
@@ -6260,34 +6351,51 @@ function switchLearnSubMode(mode, silent = false) {
 
 function jumpToRecordStoryFromLearn(recordId, officeName) {
   if (!officeName) return;
-  learnState.officeScope = officeName;
-  learnState.categoryFilter = "all";
-  learnState.learnSubMode = "tricks";
 
-  const offRec =
-    typeof getDeliveryOfficeByName === "function"
-      ? getDeliveryOfficeByName(officeName)
-      : null;
-  const pack = offRec ? getOfficeMnemonicByOfficeId(offRec.id) : null;
-  const stories = Array.isArray(pack?.stories) ? pack.stories : [];
-  const foundIdx = stories.findIndex(
-    (s) =>
-      Array.isArray(s.item_ids) &&
-      s.item_ids.map(String).includes(String(recordId))
-  );
-  learnState.tricksFocusStoryIdx = foundIdx;
-  learnState.tricksRecallTest = false;
+  const applyJump = () => {
+    if (learnState.officeScope !== officeName) {
+      resetLearnFlashcardDeck();
+    }
+    learnState.officeScope = officeName;
+    learnState.categoryFilter = "all";
+    learnState.learnSubMode = "tricks";
 
-  renderLearnFilterChips();
-  syncLearnSubModeUI();
-  renderLearnTricksPanel();
+    const offRec =
+      typeof getDeliveryOfficeByName === "function"
+        ? getDeliveryOfficeByName(officeName)
+        : null;
+    const pack = offRec ? getOfficeMnemonicByOfficeId(offRec.id) : null;
+    const stories = Array.isArray(pack?.stories) ? pack.stories : [];
+    const foundIdx = stories.findIndex(
+      (s) =>
+        Array.isArray(s.item_ids) &&
+        s.item_ids.map(String).includes(String(recordId))
+    );
+    learnState.tricksFocusStoryIdx = foundIdx;
+    learnState.tricksRecallTest = false;
 
-  if (foundIdx >= 0) {
-    setTimeout(() => {
-      const card = document.getElementById(`mn-story-card-${foundIdx}`);
-      card?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 80);
+    if (learnState.activeTab !== "learn") {
+      switchLearnTab("learn");
+    } else {
+      renderLearnOverview();
+      renderLearnFilterChips();
+      syncLearnSubModeUI();
+      renderLearnTricksPanel();
+    }
+
+    if (foundIdx >= 0) {
+      setTimeout(() => {
+        const card = document.getElementById(`mn-story-card-${foundIdx}`);
+        card?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+    }
+  };
+
+  if (learnState.quiz.active && typeof confirmExitQuiz === "function") {
+    confirmExitQuiz(applyJump);
+    return;
   }
+  applyJump();
 }
 
 // --- RECALL TEST BLANKING HELPERS ---
@@ -6299,30 +6407,59 @@ function renderStoryTextHTML(rawText, linkedAddresses, recallTestMode) {
   const text = String(rawText || "");
   if (!text) return "";
 
-  const names = (Array.isArray(linkedAddresses) ? linkedAddresses : [])
-    .map((a) => String(a || "").trim())
-    .filter((a) => a.length >= 2)
-    .sort((a, b) => b.length - a.length);
+  const variantSet = new Set();
+  (Array.isArray(linkedAddresses) ? linkedAddresses : []).forEach((addr) => {
+    const full = String(addr || "").trim();
+    if (full.length >= 2) variantSet.add(full);
+    const base = stripBoSuffixForEnvelope(full);
+    if (base && base.length >= 3 && base.toLowerCase() !== full.toLowerCase()) {
+      variantSet.add(base);
+    }
+  });
 
+  const names = Array.from(variantSet).sort((a, b) => b.length - a.length);
   if (names.length === 0) return escapeHTML(text);
 
-  const rx = new RegExp(
-    `(${names.map(escapeRegExpForMnemonic).join("|")})`,
-    "gi"
-  );
+  const rx = new RegExp(names.map(escapeRegExpForMnemonic).join("|"), "gi");
+  const isAsciiAlnum = (ch) => Boolean(ch && /[A-Za-z0-9]/.test(ch));
 
-  const parts = text.split(rx);
-  return parts
-    .map((part, idx) => {
-      if (idx % 2 === 0) return escapeHTML(part);
-      if (recallTestMode) {
-        return `<button type="button" class="mn-blank-pill" data-reveal="${escapeHTML(
-          part
-        )}" onclick="revealMnemonicBlank(this)">Tap to reveal</button>`;
-      }
-      return `<strong class="mn-addr-highlight">${escapeHTML(part)}</strong>`;
-    })
-    .join("");
+  let out = "";
+  let lastPos = 0;
+  let match;
+  while ((match = rx.exec(text)) !== null) {
+    const matched = match[0];
+    const start = match.index;
+    const end = start + matched.length;
+    const prevCh = start > 0 ? text[start - 1] : "";
+    const nextCh = end < text.length ? text[end] : "";
+
+    if (
+      (isAsciiAlnum(matched[0]) && isAsciiAlnum(prevCh)) ||
+      (isAsciiAlnum(matched[matched.length - 1]) && isAsciiAlnum(nextCh))
+    ) {
+      rx.lastIndex = start + 1;
+      continue;
+    }
+
+    if (start > lastPos) {
+      out += escapeHTML(text.slice(lastPos, start));
+    }
+    if (recallTestMode) {
+      out += `<button type="button" class="mn-blank-pill" data-reveal="${escapeHTML(
+        matched
+      )}" onclick="revealMnemonicBlank(this)">Tap to reveal</button>`;
+    } else {
+      out += `<strong class="mn-addr-highlight">${escapeHTML(
+        matched
+      )}</strong>`;
+    }
+    lastPos = end;
+  }
+
+  if (lastPos < text.length) {
+    out += escapeHTML(text.slice(lastPos));
+  }
+  return out;
 }
 
 function revealMnemonicBlank(btnEl) {
@@ -6382,10 +6519,12 @@ function renderLearnTricksPanel() {
       );
 
     let readyCount = 0;
+    let eligibleOfficeCount = 0;
     const cardsHtml = offices
       .map((d) => {
         const eligible = getEligibleMnemonicRecordsForOffice(d.office_name);
         if (eligible.length === 0) return "";
+        eligibleOfficeCount++;
         const pack = getOfficeMnemonicByOfficeId(d.id);
         const hooks = pack?.item_hooks || {};
         const covered = eligible.filter((e) =>
@@ -6452,9 +6591,7 @@ function renderLearnTricksPanel() {
       <div class="mn-toolbar-row">
         <div class="mn-toolbar-title">
           <strong>🗺️ SO Mascots &amp; PIN Sheet</strong>
-          <span>${readyCount} / ${
-      offices.length
-    } offices ready • Tap any SO for stories</span>
+          <span>${readyCount} / ${eligibleOfficeCount} offices ready • Tap any SO for stories</span>
         </div>
         ${scriptToggleHtml}
       </div>
@@ -6564,6 +6701,20 @@ function renderLearnTricksPanel() {
             )}</span>`
         )
         .join("");
+      const storyBodyHtml = renderStoryTextHTML(body, linkedNames, recallOn);
+      const fallbackBlankChipsHtml =
+        recallOn &&
+        !storyBodyHtml.includes("mn-blank-pill") &&
+        linkedEntries.length > 0
+          ? `<div class="mn-story-chips">${linkedEntries
+              .map(
+                (e) =>
+                  `<button type="button" class="mn-blank-pill" data-reveal="${escapeHTML(
+                    e.record.Address
+                  )}" onclick="revealMnemonicBlank(this)">Tap to reveal</button>`
+              )
+              .join("")}</div>`
+          : "";
 
       return `
         <div id="mn-story-card-${idx}" class="dm-surface mn-story-card ${
@@ -6585,15 +6736,11 @@ function renderLearnTricksPanel() {
               aria-label="Listen to Scene ${idx + 1}"
             >🔊</button>
           </div>
-          <div class="mn-story-text">${renderStoryTextHTML(
-            body,
-            linkedNames,
-            recallOn
-          )}</div>
+          <div class="mn-story-text">${storyBodyHtml}</div>
           ${
             !recallOn && chipsHtml
               ? `<div class="mn-story-chips">${chipsHtml}</div>`
-              : ""
+              : fallbackBlankChipsHtml
           }
         </div>`;
     })
@@ -6862,14 +7009,26 @@ function onOfficeMnemonicsUpdated() {
   ) {
     if (learnState.learnSubMode === "tricks") {
       renderLearnTricksPanel();
-    } else if (learnState.fcCurrentRecord) {
-      const backBox = document.getElementById("learn-fc-back-mnemonic");
-      const mn = getMnemonicDisplayForRecord(learnState.fcCurrentRecord);
-      if (backBox && mn.hasAny) {
-        backBox.innerHTML = buildFlashcardBackMnemonicInnerHTML(
-          learnState.fcCurrentRecord,
-          mn
-        );
+    } else if (learnState.fcCurrentRecord && learnState.fcHistoryIndex >= 0) {
+      const curEntry = learnState.fcHistory[learnState.fcHistoryIndex];
+      if (curEntry) {
+        const wasFlipped = learnState.fcFlipped;
+        const prevHintStage = learnState.fcHintStage;
+        renderFlashcardEntry(curEntry, "none");
+        if (wasFlipped) {
+          learnState.fcFlipped = true;
+          document
+            .getElementById("learn-active-flashcard")
+            ?.classList.add("is-flipped");
+          updateFlashcardActionBars();
+        } else if (prevHintStage > 0) {
+          const mn = getMnemonicDisplayForRecord(learnState.fcCurrentRecord);
+          if (mn.hasFrontHint) {
+            learnState.fcHintStage =
+              prevHintStage === 2 && (mn.hookText || mn.mascotText) ? 2 : 1;
+            renderFlashcardFrontHintBox();
+          }
+        }
       }
     }
   }

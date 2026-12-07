@@ -1,0 +1,331 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function jsonRes(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+interface MnemonicInputItem {
+  id: string | number;
+  address: string;
+  tier?: string;
+}
+
+interface NearbyOffice {
+  office: string;
+  pin?: string;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  try {
+    // 1. Verify caller JWT
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) {
+      return jsonRes({ error: "Missing authorization." }, 401);
+    }
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+    const apiKey = Deno.env.get("GEMINI_API_KEY")?.trim() ?? "";
+
+    if (!supabaseUrl || !anonKey) {
+      return jsonRes({ error: "Server Supabase keys missing." }, 500);
+    }
+    if (!apiKey) {
+      return jsonRes(
+        { error: "GEMINI_API_KEY is not set in Supabase Secrets." },
+        500
+      );
+    }
+
+    const supabase = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser();
+
+    if (authErr || !user) {
+      return jsonRes({ error: "Session expired. Please sign in again." }, 401);
+    }
+
+    // 2. Superadmin-only gate (uses existing public.is_superadmin() RPC)
+    const { data: isSuper, error: superErr } = await supabase.rpc(
+      "is_superadmin"
+    );
+    if (superErr || !isSuper) {
+      return jsonRes(
+        { error: "Unauthorized: Superadmin access required." },
+        403
+      );
+    }
+
+    // 3. Parse & validate payload
+    const body = await req.json().catch(() => ({}));
+    const mode = body.mode === "missing_only" ? "missing_only" : "full";
+    const officeName = String(body.officeName || "").trim().slice(0, 80);
+    const pin = String(body.pin || "").trim().slice(0, 10);
+    const pinLast3 = /^\d{6}$/.test(pin) ? pin.slice(-3) : pin;
+
+    if (!officeName) {
+      return jsonRes({ error: "Missing officeName." }, 400);
+    }
+
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const validItems: MnemonicInputItem[] = rawItems
+      .map((it: Record<string, unknown>) => ({
+        id: String(it?.id ?? "").trim(),
+        address: String(it?.address ?? "").trim().slice(0, 80),
+        tier: String(it?.tier ?? "bo_only").trim(),
+      }))
+      .filter((it) => it.id && it.address);
+
+    const MAX_ITEMS = 65;
+    const truncatedCount = Math.max(0, validItems.length - MAX_ITEMS);
+    const items = validItems.slice(0, MAX_ITEMS);
+
+    if (items.length === 0) {
+      return jsonRes(
+        { error: "No eligible BO / Non-Delivery SO / Priority addresses." },
+        400
+      );
+    }
+
+    const nearbyOffices: NearbyOffice[] = (
+      Array.isArray(body.nearbyOffices) ? body.nearbyOffices : []
+    )
+      .slice(0, 6)
+      .map((n: Record<string, unknown>) => ({
+        office: String(n?.office ?? "").trim().slice(0, 60),
+        pin: String(n?.pin ?? "").trim().slice(0, 10),
+      }))
+      .filter((n) => n.office);
+
+    const existingMascotHi = String(body.existing?.mascot_hi || "")
+      .trim()
+      .slice(0, 240);
+    const existingMascotRom = String(body.existing?.mascot_rom || "")
+      .trim()
+      .slice(0, 240);
+
+    const itemsListText = items
+      .map(
+        (it, idx) =>
+          `${idx + 1}. id="${it.id}" | address="${it.address}" | tier="${it.tier}"`
+      )
+      .join("\n");
+
+    const nearbyText =
+      nearbyOffices.length > 0
+        ? nearbyOffices
+            .map((n) => `- ${n.office}${n.pin ? ` (PIN ${n.pin})` : ""}`)
+            .join("\n")
+        : "None provided.";
+
+    const modeInstruction =
+      mode === "missing_only" && (existingMascotHi || existingMascotRom)
+        ? `MODE: MISSING_ONLY.
+You MUST reuse this existing SO Mascot & PIN anchor (do NOT invent a new mascot):
+- mascot_hi: "${existingMascotHi}"
+- mascot_rom: "${existingMascotRom}"
+Generate ONLY new mini-stories (3 to 5 addresses per story) covering the newly added addresses listed below, and item_hooks for EVERY id listed below. Set border_trap_hi and border_trap_rom to null.`
+        : `MODE: FULL.
+Create a catchy SO Mascot + last-3-PIN anchor ("${pinLast3 || pin}"), chunked mini-stories (3 to 5 addresses per story, strictly respecting the input priority order: non_delivery_so -> priority_bo -> priority_only -> bo_only so highest-priority items appear in Scene 1), an optional border trap warning if any address name sounds similar to a nearby SO, and item_hooks for EVERY id listed below.`;
+
+    const prompt = `You are a creative Hindi memory coach helping India Post mail sorters memorize which Branch Offices (BO), Non-Delivery SOs, and Priority localities belong under a specific Delivery Post Office.
+
+Target Delivery Office: "${officeName}" (PIN: ${pin || "N/A"}, last 3 digits: "${pinLast3 || "N/A"}")
+
+Nearby Neighbor Delivery Offices (for checking confusing border names):
+${nearbyText}
+
+Addresses to memorize (ALREADY sorted in strict priority order: non_delivery_so -> priority_bo -> priority_only -> bo_only):
+${itemsListText}
+
+${modeInstruction}
+
+CRITICAL LANGUAGE & STYLE RULES:
+1. For ALL "_hi" fields (Devanagari Hindi):
+   - Write natural, funny, simple spoken Hindi in Devanagari script.
+   - IMPORTANT: Write ALL pure English words in Roman English script — NEVER transliterate English words into Devanagari!
+     * GOOD: "अदालत में case चल रहा है — 300-series का पहला office!", "ground में notice मिला", "ticket लेकर market गए"
+     * BAD: "केस", "सीरीज़", "ऑफिस", "ग्राउंड", "नोटिस", "टिकट", "मार्केट"
+   - Always include the exact English address name in parentheses next to its Hindi sound-alike (e.g., "खास भूल (Bhuelikhas BO)", "शेर (Sherwa BO)").
+2. For ALL "_rom" fields (Hinglish):
+   - Write the exact same meaning in clean, easy-to-read Roman Hinglish.
+   - Always include the exact English address name in parentheses next to its Hinglish sound-alike (e.g., "Adalat (Adalhat 302) mein Sher (Sherwa BO) jaisa judge hai.").
+3. Mini-Stories ("stories" array):
+   - Group 3 to 5 addresses per story (never cram 8+ into one story).
+   - Keep each story 2 to 3 crisp sentences max, visually funny and vivid, always featuring the SO mascot.
+   - Every item id from the list above MUST appear in at least one story's "item_ids" array (as strings matching the exact input id).
+4. Individual 1-Line Recall Hooks ("item_hooks" object, keyed by exact string id):
+   - "hi" & "rom": Short 8–16 word punchy recall hook linking that address directly to the SO mascot + last 3 PIN digits.
+   - "clue_hi" & "clue_rom": SPOILER-FREE 4–8 word cue for the FRONT of a flashcard. MUST NEVER mention the Delivery Office name ("${officeName}"), the SO mascot word, or the PIN code! Give only the address's own wordplay/scene trigger (e.g., "याद करो: 'खास भूल' वाला notice" / "Yaad karo: 'khas bhool' wala notice").
+5. Border Trap ("border_trap_hi" / "border_trap_rom"):
+   - Only include if an address genuinely sounds similar to one of the nearby SOs or could be easily confused; otherwise return null.
+6. Return ONLY valid JSON matching this exact schema (no markdown, no commentary):
+{
+  "mascot_hi": "string",
+  "mascot_rom": "string",
+  "border_trap_hi": "string or null",
+  "border_trap_rom": "string or null",
+  "stories": [
+    {
+      "title_hi": "short scene title",
+      "title_rom": "short scene title in Hinglish",
+      "text_hi": "2-3 sentence mini-story in Devanagari (pure English words in Roman)",
+      "text_rom": "matching 2-3 sentence mini-story in Hinglish",
+      "item_ids": ["123", "456"]
+    }
+  ],
+  "item_hooks": {
+    "123": {
+      "hi": "1-line hook in Devanagari (pure English words in Roman)",
+      "rom": "1-line hook in Hinglish",
+      "clue_hi": "spoiler-free front clue (NO SO name/mascot/PIN)",
+      "clue_rom": "spoiler-free front clue in Hinglish (NO SO name/mascot/PIN)"
+    }
+  }
+}`;
+
+    // 4. Call Gemini with creative-first model fallback
+    const models = [
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+      "gemini-flash-latest",
+    ];
+
+    let lastError = "AI Mnemonic Generation Error";
+
+    for (const model of models) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 40000);
+
+      let res: Response;
+      try {
+        const generationConfig: Record<string, unknown> = {
+          temperature: 0.6,
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json",
+        };
+        if (model.startsWith("gemini-2.5-")) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            apiKey
+          )}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig,
+            }),
+          }
+        );
+      } catch (fetchErr) {
+        lastError =
+          fetchErr instanceof DOMException && fetchErr.name === "AbortError"
+            ? `Model ${model} timed out.`
+            : fetchErr instanceof Error
+            ? fetchErr.message
+            : "Network error calling Gemini.";
+        continue;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        const candidate = data?.candidates?.[0];
+        const finishReason = String(candidate?.finishReason || "");
+        const parts = Array.isArray(candidate?.content?.parts)
+          ? candidate.content.parts
+          : [];
+        const rawText = parts
+          .filter((p: { thought?: boolean; text?: string }) => !p?.thought)
+          .map((p: { text?: string }) => p.text || "")
+          .join("")
+          .trim();
+
+        const cleaned = rawText
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/i, "")
+          .trim();
+
+        let parsed: Record<string, unknown> | null = null;
+        try {
+          parsed = JSON.parse(cleaned);
+        } catch {
+          const objMatch = cleaned.match(/\{[\s\S]*\}/);
+          if (objMatch) {
+            try {
+              parsed = JSON.parse(objMatch[0]);
+            } catch {
+              parsed = null;
+            }
+          }
+        }
+
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          lastError =
+            finishReason === "MAX_TOKENS"
+              ? "AI output was truncated before finishing JSON. Please retry."
+              : "AI returned malformed JSON output. Please retry.";
+          continue;
+        }
+
+        const hasValidStories =
+          Array.isArray(parsed.stories) && parsed.stories.length > 0;
+        const hasValidHooks =
+          Boolean(parsed.item_hooks) &&
+          typeof parsed.item_hooks === "object" &&
+          !Array.isArray(parsed.item_hooks) &&
+          Object.keys(parsed.item_hooks as Record<string, unknown>).length > 0;
+
+        if (!hasValidStories && !hasValidHooks) {
+          lastError = "AI returned incomplete mnemonic data. Please retry.";
+          continue;
+        }
+
+        return jsonRes(
+          {
+            ok: true,
+            data: parsed,
+            model,
+            ...(truncatedCount > 0 ? { truncatedCount } : {}),
+          },
+          200
+        );
+      }
+
+      const errData = await res.json().catch(() => ({}));
+      lastError = errData?.error?.message || `API Error (${res.status})`;
+    }
+
+    return jsonRes({ error: lastError }, 502);
+  } catch (err) {
+    return jsonRes(
+      { error: err instanceof Error ? err.message : "Unknown server error" },
+      500
+    );
+  }
+});

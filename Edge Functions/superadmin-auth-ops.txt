@@ -400,6 +400,10 @@ Deno.serve(async (req) => {
         .from("duplicate_resolutions")
         .update({ reviewed_by: null })
         .eq("reviewed_by", targetUserId);
+      await adminClient
+        .from("office_mnemonics")
+        .update({ updated_by: null })
+        .eq("updated_by", targetUserId);
 
       await adminClient
         .from("request_approvals")
