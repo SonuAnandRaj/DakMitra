@@ -2699,11 +2699,16 @@ function triggerLearnFeedbackFx(type, anchorEl = null, options = {}) {
 
   const frag = document.createDocumentFragment();
 
+  const spanLimit = Math.max(
+    120,
+    Math.min(260, Math.round(window.innerWidth * 0.42))
+  );
+
   const glow = document.createElement("span");
   glow.className = "learn-fx-glow";
   glow.style.setProperty(
     "--fx-glow-color",
-    isCorrect ? "rgba(16, 185, 129, 0.34)" : "rgba(239, 68, 68, 0.26)"
+    isCorrect ? "rgba(16, 185, 129, 0.52)" : "rgba(239, 68, 68, 0.4)"
   );
   frag.appendChild(glow);
 
@@ -2711,98 +2716,101 @@ function triggerLearnFeedbackFx(type, anchorEl = null, options = {}) {
   ring.className = "learn-fx-ring";
   ring.style.setProperty(
     "--fx-ring-color",
-    isCorrect ? "#10b981" : "rgba(239, 68, 68, 0.75)"
+    isCorrect ? "#10b981" : "rgba(239, 68, 68, 0.9)"
   );
   ring.style.setProperty(
     "--fx-ring-scale",
-    isCorrect ? (intense ? "5.2" : "4.2") : "3.6"
+    isCorrect ? (intense ? "11.5" : "9.2") : "8.0"
   );
   frag.appendChild(ring);
 
   if (isCorrect) {
     const palette = [
       "#10b981",
-      "#f59e0b",
+      "#fbbf24",
       "#6366f1",
       "#34d399",
-      "#fbbf24",
-      "#818cf8",
+      "#f59e0b",
+      "#ec4899",
+      "#38bdf8",
     ];
 
     if (intense) {
       const outerRing = document.createElement("span");
       outerRing.className = "learn-fx-ring is-outer";
-      outerRing.style.setProperty("--fx-ring-color", "#f59e0b");
-      outerRing.style.setProperty("--fx-ring-scale", "6.4");
+      outerRing.style.setProperty("--fx-ring-color", "#fbbf24");
+      outerRing.style.setProperty("--fx-ring-scale", "14.2");
       frag.appendChild(outerRing);
     }
 
-    const rayCount = intense ? 10 : 8;
+    const rayCount = intense ? 16 : 12;
     for (let i = 0; i < rayCount; i++) {
       const ray = document.createElement("span");
       ray.className = "learn-fx-ray";
       const angle = (360 / rayCount) * i + (Math.random() * 14 - 7);
-      const dist = (intense ? 54 : 42) + Math.random() * 22;
+      const dist = spanLimit * (intense ? 0.72 : 0.56) + Math.random() * 48;
       ray.style.setProperty("--fx-angle", `${angle.toFixed(1)}deg`);
       ray.style.setProperty("--fx-dist", `${dist.toFixed(1)}px`);
       ray.style.setProperty(
         "--fx-len",
-        `${(9 + Math.random() * 5).toFixed(1)}px`
+        `${(18 + Math.random() * 10).toFixed(1)}px`
       );
       ray.style.setProperty("--fx-color", palette[i % palette.length]);
       ray.style.setProperty(
         "--fx-dur",
-        `${(0.52 + Math.random() * 0.14).toFixed(2)}s`
+        `${(1.02 + Math.random() * 0.24).toFixed(2)}s`
       );
       ray.style.setProperty(
         "--fx-delay",
-        `${(Math.random() * 0.04).toFixed(2)}s`
+        `${(Math.random() * 0.08).toFixed(2)}s`
       );
       frag.appendChild(ray);
     }
 
-    const sparkCount = intense ? 8 : 5;
+    const sparkCount = intense ? 16 : 12;
     for (let i = 0; i < sparkCount; i++) {
       const spark = document.createElement("span");
       spark.className = "learn-fx-spark";
       const rad =
-        ((360 / sparkCount) * i + 18 + Math.random() * 18) * (Math.PI / 180);
-      const dist = (intense ? 46 : 34) + Math.random() * 28;
+        ((360 / sparkCount) * i + 14 + Math.random() * 18) * (Math.PI / 180);
+      const dist = spanLimit * (intense ? 0.68 : 0.52) + Math.random() * 56;
       spark.style.setProperty(
         "--fx-dx",
         `${(Math.cos(rad) * dist).toFixed(1)}px`
       );
       spark.style.setProperty(
         "--fx-dy",
-        `${(Math.sin(rad) * dist - 6).toFixed(1)}px`
+        `${(Math.sin(rad) * dist - 14).toFixed(1)}px`
       );
       spark.style.setProperty(
         "--fx-size",
-        `${(4 + Math.random() * 3).toFixed(1)}px`
+        `${(7 + Math.random() * 4.5).toFixed(1)}px`
       );
       spark.style.setProperty("--fx-color", palette[(i + 1) % palette.length]);
       spark.style.setProperty(
         "--fx-dur",
-        `${(0.56 + Math.random() * 0.16).toFixed(2)}s`
+        `${(1.08 + Math.random() * 0.28).toFixed(2)}s`
       );
       spark.style.setProperty(
         "--fx-delay",
-        `${(Math.random() * 0.05).toFixed(2)}s`
+        `${(Math.random() * 0.1).toFixed(2)}s`
       );
       frag.appendChild(spark);
     }
   } else {
     const wrongColors = ["#ef4444", "#f87171", "#fb7185", "#f97316"];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 12; i++) {
       const ember = document.createElement("span");
       ember.className = "learn-fx-ember";
-      const dx = (i - 3) * 14 + (Math.random() * 10 - 5);
-      const dy = 14 + Math.random() * 22;
+      const spreadX = Math.min(180, Math.round(window.innerWidth * 0.34));
+      const dx =
+        ((i + 0.5) / 12 - 0.5) * 2 * spreadX + (Math.random() * 16 - 8);
+      const dy = 38 + Math.random() * 56;
       ember.style.setProperty("--fx-dx", `${dx.toFixed(1)}px`);
       ember.style.setProperty("--fx-dy", `${dy.toFixed(1)}px`);
       ember.style.setProperty(
         "--fx-size",
-        `${(4 + Math.random() * 2.5).toFixed(1)}px`
+        `${(7 + Math.random() * 3.5).toFixed(1)}px`
       );
       ember.style.setProperty(
         "--fx-color",
@@ -2810,7 +2818,7 @@ function triggerLearnFeedbackFx(type, anchorEl = null, options = {}) {
       );
       ember.style.setProperty(
         "--fx-delay",
-        `${(Math.random() * 0.05).toFixed(2)}s`
+        `${(Math.random() * 0.08).toFixed(2)}s`
       );
       frag.appendChild(ember);
     }
@@ -2823,7 +2831,7 @@ function triggerLearnFeedbackFx(type, anchorEl = null, options = {}) {
     () => {
       burst.remove();
     },
-    isCorrect ? 820 : 640
+    isCorrect ? 1500 : 1200
   );
   learnFxTimers.push(cleanupId);
 }
