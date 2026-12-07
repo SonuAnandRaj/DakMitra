@@ -685,6 +685,7 @@ function switchDashboardView(viewId) {
     ) {
       syncSuperadminActiveTabIfNeeded();
     }
+    scheduleSyncPageResetButton();
     closeSidebar();
     return;
   }
@@ -968,6 +969,8 @@ function switchDashboardView(viewId) {
     restoreViewScrollPosition("profile");
   }
 
+  scheduleSyncPageResetButton();
+  setTimeout(scheduleSyncPageResetButton, 220);
   closeSidebar();
 }
 
@@ -3068,4 +3071,745 @@ function filterHelpGuide(resetScroll = false) {
       attributeFilter: ["class"],
     });
   });
+})();
+
+// --- CONTEXTUAL IN-PLACE PAGE RESET CONTROLLER ---
+let _pageResetSyncRaf = null;
+
+function getActiveResetViewId() {
+  return (
+    document.querySelector(".view-section.active")?.id?.replace(/^view-/, "") ||
+    "search"
+  );
+}
+
+function hasUnsavedUploadDraft() {
+  const rows = document.querySelectorAll(
+    "#manual-entries-container .manual-entry-row"
+  );
+  for (let i = 0; i < rows.length; i++) {
+    if (
+      rows[i].querySelector(".manual-address")?.value.trim() ||
+      rows[i].querySelector(".manual-office")?.value.trim()
+    ) {
+      return true;
+    }
+  }
+  if (
+    document.getElementById("bulk-office-input")?.value.trim() ||
+    document.getElementById("bulk-addresses-input")?.value.trim() ||
+    document.getElementById("bulk-batch-description")?.value.trim() ||
+    (typeof getBatchRefFile === "function" && Boolean(getBatchRefFile("bulk")))
+  ) {
+    return true;
+  }
+  if (
+    (document.getElementById("excel-file")?.files?.length || 0) > 0 ||
+    document.getElementById("excel-batch-description")?.value.trim() ||
+    (typeof getBatchRefFile === "function" && Boolean(getBatchRefFile("excel")))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function hasUnsavedFeedbackDraft() {
+  return Boolean(
+    document.getElementById("fb-title")?.value.trim() ||
+      document.getElementById("fb-description")?.value.trim() ||
+      (typeof feedbackFormState !== "undefined" && feedbackFormState?.fileBlob)
+  );
+}
+
+function isProfileEditFormDirty() {
+  let cached = {};
+  try {
+    cached = JSON.parse(localStorage.getItem("dakmitra_cached_profile")) || {};
+  } catch (_) {}
+
+  const origName =
+    cached.name ||
+    document.getElementById("profile-page-name")?.textContent?.trim() ||
+    "";
+  const origMobile = cached.mobile || "";
+  const origShowMobile = cached.show_mobile !== false;
+
+  const nameVal =
+    document.getElementById("edit-profile-name")?.value ?? origName;
+  const mobileVal =
+    document.getElementById("edit-profile-mobile")?.value ?? origMobile;
+  const showMobEl = document.getElementById("edit-profile-show-mobile");
+  const showMobVal = showMobEl ? showMobEl.checked : origShowMobile;
+
+  if (
+    nameVal !== origName ||
+    mobileVal !== origMobile ||
+    showMobVal !== origShowMobile
+  ) {
+    return true;
+  }
+
+  const st =
+    typeof profileOfficePickerState !== "undefined"
+      ? profileOfficePickerState["edit-profile"]
+      : null;
+  if (!st) return false;
+
+  const curDesig =
+    document.getElementById("edit-profile-designation")?.value || "";
+  const curType =
+    document.getElementById("edit-profile-office-type")?.value || "";
+  const curOffTyped =
+    document.getElementById("edit-profile-office-input")?.value.trim() || "";
+
+  return Boolean(
+    curDesig !== (st.origDesignation || "") ||
+      curType !== (st.origOfficeType || "") ||
+      (st.officeId ?? null) !== (st.origOfficeId ?? null) ||
+      (st.branchOfficeId ?? null) !== (st.origBranchOfficeId ?? null) ||
+      (!st.origOfficeId && curOffTyped.length > 0)
+  );
+}
+
+function hasUnsavedSuperadminCmsDraft() {
+  const titleEl = document.getElementById("sa-cms-title");
+  if (!titleEl) return false;
+
+  const banner = appConfig.announcement_banner || {};
+  const maint = appConfig.maintenance_mode || {};
+  const sup =
+    typeof getSupportContactConfig === "function"
+      ? getSupportContactConfig()
+      : {};
+
+  const voteVal = parseInt(
+    document.getElementById("sa-input-vote-threshold")?.value,
+    10
+  );
+  const voteDirty = !isNaN(voteVal) && voteVal !== getCommunityVoteThreshold();
+
+  return Boolean(
+    voteDirty ||
+      titleEl.value.trim() !== (appConfig.app_title || "DakMitra") ||
+      (document.getElementById("sa-cms-tagline")?.value.trim() || "") !==
+        (appConfig.app_tagline || "The Modern Postal Database") ||
+      Boolean(document.getElementById("sa-cms-banner-enabled")?.checked) !==
+        Boolean(banner.enabled) ||
+      (document.getElementById("sa-cms-banner-type")?.value || "info") !==
+        (banner.type || "info") ||
+      (document.getElementById("sa-cms-banner-text")?.value.trim() || "") !==
+        (banner.text || "") ||
+      Boolean(document.getElementById("sa-cms-maint-enabled")?.checked) !==
+        Boolean(maint.enabled) ||
+      (document.getElementById("sa-cms-maint-msg")?.value.trim() || "") !==
+        (maint.message ||
+          "DakMitra is undergoing maintenance. Please check back shortly.") ||
+      Boolean(
+        document.getElementById("sa-cms-support-email-enabled")?.checked
+      ) !== Boolean(sup.rawEmailEnabled) ||
+      (document.getElementById("sa-cms-support-email")?.value.trim() || "") !==
+        (sup.email || "") ||
+      Boolean(
+        document.getElementById("sa-cms-support-phone-enabled")?.checked
+      ) !== Boolean(sup.rawPhoneEnabled) ||
+      (document.getElementById("sa-cms-support-phone")?.value.trim() || "") !==
+        (sup.phone || "") ||
+      Boolean(document.getElementById("sa-cms-support-wa-enabled")?.checked) !==
+        Boolean(sup.rawWhatsappEnabled) ||
+      (document.getElementById("sa-cms-support-wa")?.value.trim() || "") !==
+        (sup.whatsapp || "") ||
+      (document.getElementById("sa-cms-support-note")?.value.trim() || "") !==
+        (sup.note || "")
+  );
+}
+
+const VIEW_RESETTERS = {
+  search: {
+    isDirty() {
+      const defaultView =
+        localStorage.getItem("dakmitra_default_view") || "list";
+      const filterVal =
+        document.querySelector('input[name="searchFilter"]:checked')?.value ||
+        "address";
+      const displayArea = document.getElementById("results-display-area");
+      const hasAi = Boolean(
+        document
+          .getElementById("force-ai-search-btn")
+          ?.classList.contains("loading") ||
+          displayArea?.querySelector(".ai-result-card, .ai-fallback-banner")
+      );
+      return Boolean(
+        document.getElementById("search-input")?.value.trim() ||
+          filterVal !== "address" ||
+          getLockedOfficeInputValue("filter-office") ||
+          document.getElementById("filter-office")?.value.trim() ||
+          document.getElementById("filter-pin")?.value.trim() ||
+          window.activeSmartOfficeFilter ||
+          (typeof hasActiveSearchUniversalFilter === "function" &&
+            hasActiveSearchUniversalFilter()) ||
+          viewMode !== defaultView ||
+          hasAi ||
+          !document
+            .getElementById("advanced-filters-panel")
+            ?.classList.contains("hidden") ||
+          !document
+            .getElementById("search-history-panel")
+            ?.classList.contains("hidden")
+      );
+    },
+    reset() {
+      if (typeof stopActiveVoiceSearch === "function") stopActiveVoiceSearch();
+      if (typeof aiSearchDebounceTimer !== "undefined") {
+        clearTimeout(aiSearchDebounceTimer);
+      }
+      if (typeof aiLatestRequestId !== "undefined") aiLatestRequestId++;
+      if (
+        typeof aiActiveAbortController !== "undefined" &&
+        aiActiveAbortController
+      ) {
+        aiActiveAbortController.abort();
+        aiActiveAbortController = null;
+      }
+      document
+        .getElementById("force-ai-search-btn")
+        ?.classList.remove("loading");
+
+      const searchInput = document.getElementById("search-input");
+      if (searchInput) searchInput.value = "";
+      document.getElementById("clear-search-btn")?.classList.add("hidden");
+
+      const defaultRadio = document.querySelector(
+        'input[name="searchFilter"][value="address"]'
+      );
+      if (defaultRadio) defaultRadio.checked = true;
+
+      setOfficeInputLocked(
+        document.getElementById("filter-office"),
+        false,
+        "",
+        document.getElementById("clear-office-btn")
+      );
+      const pinEl = document.getElementById("filter-pin");
+      if (pinEl) {
+        pinEl.value = "";
+        window.syncInputClearButton?.(pinEl);
+      }
+
+      window.activeSmartOfficeFilter = null;
+      window.activeCleanSearchQuery = "";
+      if (typeof resetSearchUniversalFilters === "function") {
+        resetSearchUniversalFilters(false);
+      }
+
+      const defaultView =
+        localStorage.getItem("dakmitra_default_view") || "list";
+      if (typeof setViewMode === "function") setViewMode(defaultView, false);
+
+      window.searchDisplayLimit = 10;
+      if (typeof triggerSearch === "function") {
+        triggerSearch(true, { isTyping: true });
+      }
+    },
+  },
+
+  directory: {
+    isDirty() {
+      if (typeof hasActiveDirectorySearch !== "function") return false;
+      return Boolean(
+        hasActiveDirectorySearch() ||
+          (typeof hasActiveDirectoryUniversalFilter === "function" &&
+            hasActiveDirectoryUniversalFilter()) ||
+          (typeof directoryViewMode !== "undefined" &&
+            directoryViewMode !== "cards") ||
+          !document
+            .getElementById("dir-advanced-filters-panel")
+            ?.classList.contains("hidden") ||
+          !document
+            .getElementById("dir-search-history-panel")
+            ?.classList.contains("hidden")
+      );
+    },
+    reset() {
+      if (typeof stopActiveVoiceSearch === "function") stopActiveVoiceSearch();
+      if (
+        typeof directoryViewMode !== "undefined" &&
+        directoryViewMode !== "cards" &&
+        typeof setDirectoryViewMode === "function"
+      ) {
+        setDirectoryViewMode("cards", false);
+      }
+      if (typeof resetAllDirectorySearchAndFilters === "function") {
+        resetAllDirectorySearchAndFilters();
+      }
+    },
+  },
+
+  approvals: {
+    isDirty() {
+      if (typeof hasActiveApprovalFilters !== "function") return false;
+      return Boolean(
+        currentApprovalTab !== "pending" ||
+          hasActiveApprovalFilters(currentApprovalTab) ||
+          !document
+            .getElementById("approvals-filters-panel")
+            ?.classList.contains("hidden")
+      );
+    },
+    reset() {
+      document
+        .getElementById("approvals-filters-panel")
+        ?.classList.add("hidden");
+      if (typeof resetApprovalsFiltersStateOnly === "function") {
+        resetApprovalsFiltersStateOnly();
+      }
+      if (currentApprovalTab !== "pending") {
+        if (typeof switchApprovalTab === "function") {
+          switchApprovalTab("pending", false);
+        }
+      } else if (typeof applyApprovalsFilters === "function") {
+        applyApprovalsFilters(true);
+      }
+    },
+  },
+
+  upload: {
+    isDirty() {
+      if (!document.getElementById("manual-entries-container")) return false;
+      const rowCount = document.querySelectorAll(
+        "#manual-entries-container .manual-entry-row"
+      ).length;
+      return Boolean(
+        hasUnsavedUploadDraft() ||
+          rowCount > 1 ||
+          (typeof currentUploadTab !== "undefined" &&
+            currentUploadTab !== "rows") ||
+          (typeof manualRowsPriority !== "undefined" &&
+            manualRowsPriority !== 0) ||
+          (typeof bulkAddPriority !== "undefined" && bulkAddPriority !== 0) ||
+          document.getElementById("excel-save-self-ref")?.checked ||
+          document.getElementById("excel-mark-verified")?.checked ||
+          !document
+            .getElementById("excel-format-guide")
+            ?.classList.contains("hidden")
+      );
+    },
+    needsConfirm: () => hasUnsavedUploadDraft(),
+    confirmTitle: "Clear Upload Form?",
+    confirmMessage:
+      "This will clear your unsaved addresses, notes, and attached files on the Upload page.",
+    reset() {
+      if (typeof setManualRowsPriority === "function") {
+        setManualRowsPriority(0, true);
+      }
+      const container = document.getElementById("manual-entries-container");
+      if (container && typeof getManualEntryRowHTML === "function") {
+        container.innerHTML = getManualEntryRowHTML(1);
+      }
+      if (typeof setBulkPriority === "function") setBulkPriority(0, true);
+      if (typeof clearBulkOffice === "function") clearBulkOffice(false);
+      if (typeof clearBulkAddresses === "function") clearBulkAddresses();
+      if (typeof clearBatchRefFile === "function") clearBatchRefFile("bulk");
+      const bulkDesc = document.getElementById("bulk-batch-description");
+      if (bulkDesc) {
+        bulkDesc.value = "";
+        window.syncInputClearButton?.(bulkDesc);
+      }
+
+      if (typeof clearExcelFileSelection === "function") {
+        clearExcelFileSelection();
+      }
+      if (typeof clearBatchRefFile === "function") clearBatchRefFile("excel");
+      const selfRefChk = document.getElementById("excel-save-self-ref");
+      if (selfRefChk) selfRefChk.checked = false;
+      if (typeof toggleExcelSelfReference === "function") {
+        toggleExcelSelfReference(false);
+      }
+      const markVerChk = document.getElementById("excel-mark-verified");
+      if (markVerChk) markVerChk.checked = false;
+      const excelDesc = document.getElementById("excel-batch-description");
+      if (excelDesc) {
+        excelDesc.value = "";
+        window.syncInputClearButton?.(excelDesc);
+      }
+      document.getElementById("excel-format-guide")?.classList.add("hidden");
+      document
+        .getElementById("excel-guide-toggle-btn")
+        ?.setAttribute("aria-expanded", "false");
+
+      if (typeof switchManualUploadTab === "function") {
+        switchManualUploadTab("rows", true);
+      }
+      if (typeof updateManualSubmitCount === "function") {
+        updateManualSubmitCount();
+      }
+      if (typeof updateBulkAddressPreview === "function") {
+        updateBulkAddressPreview();
+      }
+    },
+  },
+
+  members: {
+    isDirty() {
+      return Boolean(
+        document.getElementById("members-filter-input")?.value.trim() ||
+          (typeof activeMemberRoleFilter !== "undefined" &&
+            activeMemberRoleFilter !== "all")
+      );
+    },
+    reset() {
+      const input = document.getElementById("members-filter-input");
+      if (input) {
+        input.value = "";
+        window.syncInputClearButton?.(input);
+      }
+      if (typeof activeMemberRoleFilter !== "undefined") {
+        activeMemberRoleFilter = "all";
+      }
+      const chipsEl = document.getElementById("members-filter-chips");
+      if (chipsEl) chipsEl.scrollLeft = 0;
+      if (typeof renderMembersListUI === "function") renderMembersListUI();
+    },
+  },
+
+  help: {
+    isDirty() {
+      return Boolean(
+        activeHelpCategory !== "all" ||
+          document.getElementById("help-search-input")?.value.trim()
+      );
+    },
+    reset() {
+      resetHelpGuideFilters(true);
+    },
+  },
+
+  feedback: {
+    isDirty() {
+      if (typeof hasActiveFeedbackFilters !== "function") return false;
+      return Boolean(
+        (typeof feedbackCurrentTab !== "undefined" &&
+          feedbackCurrentTab !== "board") ||
+          hasActiveFeedbackFilters() ||
+          hasUnsavedFeedbackDraft()
+      );
+    },
+    needsConfirm: () => hasUnsavedFeedbackDraft(),
+    confirmTitle: "Discard Feedback Draft?",
+    confirmMessage:
+      "This will clear your unsaved report/suggestion text and attached screenshot.",
+    reset() {
+      if (typeof clearFeedbackDraft === "function") clearFeedbackDraft();
+      if (typeof clearFeedbackScreenshot === "function") {
+        clearFeedbackScreenshot();
+      }
+      const titleEl = document.getElementById("fb-title");
+      const descEl = document.getElementById("fb-description");
+      const countEl = document.getElementById("fb-desc-count");
+      const catEl = document.getElementById("fb-category");
+      const diagEl = document.getElementById("fb-include-diag");
+      if (titleEl) {
+        titleEl.value = "";
+        window.syncInputClearButton?.(titleEl);
+      }
+      if (descEl) descEl.value = "";
+      if (countEl) countEl.textContent = "0 / 2000";
+      if (catEl) catEl.value = "Search & Filters";
+      if (diagEl) diagEl.checked = true;
+      if (typeof setFeedbackFormType === "function") {
+        setFeedbackFormType("BUG", false);
+      }
+      if (typeof setFeedbackSeverity === "function") {
+        setFeedbackSeverity("MEDIUM", false);
+      }
+
+      const hadFilters =
+        typeof hasActiveFeedbackFilters === "function" &&
+        hasActiveFeedbackFilters();
+      if (typeof feedbackFilters !== "undefined") {
+        feedbackFilters.type = "ALL";
+        feedbackFilters.status = "ALL";
+        feedbackFilters.search = "";
+        feedbackFilters.onlyMine = false;
+        feedbackFilters.sort = "newest";
+      }
+      const fbSearch = document.getElementById("feedback-search-input");
+      if (fbSearch) {
+        fbSearch.value = "";
+        window.syncInputClearButton?.(fbSearch);
+      }
+      if (
+        typeof feedbackCurrentTab !== "undefined" &&
+        feedbackCurrentTab !== "board" &&
+        typeof switchFeedbackTab === "function"
+      ) {
+        switchFeedbackTab("board");
+      }
+      if (hadFilters && typeof applyFeedbackFilters === "function") {
+        applyFeedbackFilters();
+      } else if (typeof syncFeedbackFilterUI === "function") {
+        syncFeedbackFilterUI();
+      }
+    },
+  },
+
+  learn: {
+    isDirty() {
+      if (typeof learnState === "undefined") return false;
+      const sumOpen = Boolean(
+        document.getElementById("quiz-summary-view") &&
+          !document
+            .getElementById("quiz-summary-view")
+            .classList.contains("hidden")
+      );
+      return Boolean(
+        learnState.activeTab !== "learn" ||
+          learnState.officeScope !== "all" ||
+          learnState.categoryFilter !== "all" ||
+          learnState.quiz.active ||
+          sumOpen
+      );
+    },
+    reset() {
+      const doReset = () => {
+        if (typeof showQuizSetup === "function") showQuizSetup();
+        learnState.officeScope = "all";
+        learnState.categoryFilter = "all";
+        learnState.masterySortLowest = true;
+        learnState.masteryShowAllOffices = false;
+        if (typeof resetLearnFlashcardDeck === "function") {
+          resetLearnFlashcardDeck();
+        }
+        if (typeof switchLearnTab === "function") switchLearnTab("learn");
+        ["learn-filter-chips", "learn-category-chips"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.scrollLeft = 0;
+        });
+      };
+
+      if (learnState.quiz.active && typeof confirmExitQuiz === "function") {
+        confirmExitQuiz(() => {
+          doReset();
+          finalizeViewReset("learn");
+        });
+        return "DEFERRED";
+      }
+      doReset();
+    },
+  },
+
+  profile: {
+    isDirty: () => isProfileEditFormDirty(),
+    needsConfirm: () => isProfileEditFormDirty(),
+    confirmTitle: "Discard Profile Edits?",
+    confirmMessage:
+      "Revert unsaved changes in Edit Profile Details back to your saved profile?",
+    reset() {
+      let cached = {};
+      try {
+        cached =
+          JSON.parse(localStorage.getItem("dakmitra_cached_profile")) || {};
+      } catch (_) {}
+
+      const nameEl = document.getElementById("edit-profile-name");
+      const mobEl = document.getElementById("edit-profile-mobile");
+      const desigEl = document.getElementById("edit-profile-designation");
+      const showMobEl = document.getElementById("edit-profile-show-mobile");
+
+      if (nameEl) {
+        nameEl.value =
+          cached.name ||
+          document.getElementById("profile-page-name")?.textContent?.trim() ||
+          "";
+        window.syncInputClearButton?.(nameEl);
+      }
+      if (mobEl) {
+        mobEl.value = cached.mobile || "";
+        window.syncInputClearButton?.(mobEl);
+      }
+      if (desigEl) {
+        const rawDesig = cached.designation || "";
+        const hasOpt = Array.from(desigEl.options).some(
+          (o) => o.value === rawDesig && rawDesig !== ""
+        );
+        desigEl.value = hasOpt ? rawDesig : "";
+      }
+      if (showMobEl) showMobEl.checked = cached.show_mobile !== false;
+      if (typeof hydrateEditProfileOfficePicker === "function") {
+        hydrateEditProfileOfficePicker(cached);
+      }
+    },
+  },
+
+  superadmin: {
+    isDirty() {
+      if (typeof saState === "undefined") return false;
+      return Boolean(
+        saState.activeTab !== "controls" ||
+          saState.bulkMode ||
+          saState.expandedUserId !== null ||
+          saState.userFilter !== "all" ||
+          saState.alertFilter !== "open" ||
+          saState.dbPage > 0 ||
+          document.getElementById("sa-users-search")?.value.trim() ||
+          document.getElementById("sa-db-search")?.value.trim() ||
+          hasUnsavedSuperadminCmsDraft()
+      );
+    },
+    needsConfirm: () => hasUnsavedSuperadminCmsDraft(),
+    confirmTitle: "Discard Unsaved CMS Edits?",
+    confirmMessage:
+      "Revert unsaved Controls & CMS inputs back to the live saved settings?",
+    reset() {
+      if (saState.bulkMode && typeof toggleSuperadminBulkMode === "function") {
+        toggleSuperadminBulkMode(false);
+      }
+      saState.expandedUserId = null;
+      saState.userFilter = "all";
+      saState.alertFilter = "open";
+      saState.dbPage = 0;
+
+      ["sa-users-search", "sa-db-search"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.value = "";
+          window.syncInputClearButton?.(el);
+        }
+      });
+
+      document.querySelectorAll("[data-sa-ufilter]").forEach((btn) => {
+        btn.classList.toggle(
+          "active",
+          btn.getAttribute("data-sa-ufilter") === "all"
+        );
+      });
+      document.querySelectorAll("[data-sa-afilter]").forEach((btn) => {
+        btn.classList.toggle(
+          "active",
+          btn.getAttribute("data-sa-afilter") === "open"
+        );
+      });
+
+      if (typeof syncSuperadminControlsUI === "function") {
+        syncSuperadminControlsUI();
+      }
+      if (
+        saState.activeTab !== "controls" &&
+        typeof switchSuperadminTab === "function"
+      ) {
+        switchSuperadminTab("controls");
+      }
+    },
+  },
+};
+
+function syncPageResetButton() {
+  const btn = document.getElementById("top-reset-page-btn");
+  if (!btn) return;
+  const viewId = getActiveResetViewId();
+  const handler = VIEW_RESETTERS[viewId];
+  let dirty = false;
+  if (handler && typeof handler.isDirty === "function") {
+    try {
+      dirty = Boolean(handler.isDirty());
+    } catch (_) {
+      dirty = false;
+    }
+  }
+  btn.classList.toggle("hidden", !dirty);
+}
+
+function scheduleSyncPageResetButton() {
+  if (_pageResetSyncRaf !== null) return;
+  _pageResetSyncRaf = requestAnimationFrame(() => {
+    _pageResetSyncRaf = null;
+    syncPageResetButton();
+  });
+}
+
+window.syncPageResetButton = syncPageResetButton;
+window.scheduleSyncPageResetButton = scheduleSyncPageResetButton;
+
+function finalizeViewReset(viewId) {
+  delete viewScrollMemory[viewId];
+  const selectors = VIEW_SCROLL_CONTAINERS[viewId] || [];
+  selectors.forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (el) {
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+    }
+  });
+
+  const activeHero = getActiveHeroController();
+  activeHero?.setCollapsed(false, false, { fast: true });
+  activeHero?.syncScrollPosition?.();
+
+  const btn = document.getElementById("top-reset-page-btn");
+  if (btn) {
+    btn.classList.add("is-spinning");
+    setTimeout(() => {
+      btn.classList.remove("is-spinning");
+      syncPageResetButton();
+    }, 260);
+  } else {
+    syncPageResetButton();
+  }
+
+  if (navigator.vibrate) navigator.vibrate(18);
+  showToast("↺ Page reset to default", "info");
+}
+
+function resetCurrentView() {
+  const viewId = getActiveResetViewId();
+  const handler = VIEW_RESETTERS[viewId];
+  if (!handler || typeof handler.reset !== "function") return;
+
+  const runReset = () => {
+    if (typeof closeAllDirectoryActionTrays === "function") {
+      closeAllDirectoryActionTrays();
+    }
+    if (typeof closeAllDropdowns === "function") closeAllDropdowns();
+
+    const activeSection = document.getElementById("view-" + viewId);
+    activeSection
+      ?.querySelectorAll(".dm-has-admin-actions.is-actions-open")
+      .forEach((el) => el.classList.remove("is-actions-open"));
+
+    if (
+      document.activeElement &&
+      activeSection?.contains(document.activeElement) &&
+      typeof document.activeElement.blur === "function"
+    ) {
+      document.activeElement.blur();
+    }
+
+    const res = handler.reset();
+    if (res === "DEFERRED") return;
+    finalizeViewReset(viewId);
+  };
+
+  if (typeof handler.needsConfirm === "function" && handler.needsConfirm()) {
+    showCustomConfirm(
+      handler.confirmTitle || "Reset Page?",
+      handler.confirmMessage ||
+        "Discard unsaved changes and reset this page to default?",
+      "Reset Page",
+      runReset,
+      { tone: "danger" }
+    );
+    return;
+  }
+
+  runReset();
+}
+
+(function initPageResetAutoSync() {
+  const dashboardEl = document.getElementById("dashboard-view");
+  const onInteraction = () => {
+    if (!dashboardEl || dashboardEl.classList.contains("hidden")) return;
+    scheduleSyncPageResetButton();
+  };
+  document.addEventListener("input", onInteraction, true);
+  document.addEventListener("change", onInteraction, true);
+  document.addEventListener("click", onInteraction, false);
 })();

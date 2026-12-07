@@ -365,6 +365,54 @@ input[type="search"]::-webkit-search-results-decoration {
   }
 }
 
+/* --- CONTEXTUAL PAGE RESET BUTTON (APP BAR) --- */
+.page-reset-btn {
+  width: 36px;
+  height: 36px;
+  color: var(--primary);
+  background: rgba(79, 70, 229, 0.1);
+  border: 1px solid rgba(79, 70, 229, 0.22);
+  animation: resetBtnPopIn 0.26s var(--dm-ease-spring) both;
+}
+
+[data-theme="dark"] .page-reset-btn {
+  background: rgba(129, 140, 248, 0.15);
+  border-color: rgba(129, 140, 248, 0.28);
+}
+
+.page-reset-btn svg {
+  width: 19px;
+  height: 19px;
+  transition: transform 0.36s var(--dm-ease-smooth);
+}
+
+.page-reset-btn:hover {
+  background: rgba(79, 70, 229, 0.18);
+}
+
+[data-theme="dark"] .page-reset-btn:hover {
+  background: rgba(129, 140, 248, 0.24);
+}
+
+.page-reset-btn:active {
+  transform: scale(0.88) rotate(-20deg);
+}
+
+.page-reset-btn.is-spinning svg {
+  transform: rotate(-360deg);
+}
+
+@keyframes resetBtnPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-45deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
 /* --- SIDEBAR DRAWER --- */
 .sidebar-overlay {
   position: fixed;

@@ -219,6 +219,7 @@ function showToast(message, type = null) {
     toastRafId = null;
     toastEl.classList.add("show");
     toastTimer = setTimeout(hideToast, 3000);
+    window.scheduleSyncPageResetButton?.();
   });
 
   if (navigator.vibrate) {
