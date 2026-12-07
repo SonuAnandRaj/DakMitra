@@ -1377,11 +1377,41 @@ function findSameOfficeBos(officeName) {
   );
 }
 
+function getPhysicallyNearbyOffices(officeName, pin, limit = 4) {
+  const targetKey = String(officeName || "")
+    .trim()
+    .toLowerCase();
+  const targetCoord = findOfficeCoord(officeName, pin);
+  const others = getAllUniqueOffices().filter(
+    (o) => o.office.toLowerCase() !== targetKey
+  );
+
+  if (targetCoord) {
+    const byDist = others
+      .map((o) => {
+        const c = findOfficeCoord(o.office, o.pin);
+        const dist = c
+          ? learnHaversineKm(targetCoord.lat, targetCoord.lon, c.lat, c.lon)
+          : 9999;
+        return { office: o.office, pin: o.pin, dist };
+      })
+      .filter((o) => o.dist < 9000)
+      .sort((a, b) => a.dist - b.dist);
+
+    if (byDist.length > 0) {
+      return byDist.slice(0, limit);
+    }
+  }
+
+  return getSmartDistractorOffices(officeName, pin, limit);
+}
+
 function findSafeWrongNeighborBo(rec) {
   const targetPhon = postalPhoneticKey(rec.Address || "");
-  const neighbors = getSmartDistractorOffices(rec.Office, rec.Pin, 6);
+  const neighbors = getPhysicallyNearbyOffices(rec.Office, rec.Pin, 8);
   const allRows = getLearnEligibleRecords();
   const candidates = [];
+  let matchedOffices = 0;
 
   for (let i = 0; i < neighbors.length; i++) {
     const nOff = neighbors[i];
@@ -1402,6 +1432,9 @@ function findSafeWrongNeighborBo(rec) {
     }
 
     const nBos = nRows.filter((r) => detectOfficeType(r.Address) === "BO");
+    if (nBos.length === 0) continue;
+
+    matchedOffices++;
     for (let j = 0; j < nBos.length; j++) {
       candidates.push({
         boName: stripBoSuffixForEnvelope(nBos[j].Address),
@@ -1410,6 +1443,7 @@ function findSafeWrongNeighborBo(rec) {
         pin: nOff.pin,
       });
     }
+    if (matchedOffices >= 4) break;
   }
 
   return candidates.length > 0 ? rlPick(candidates) : null;
@@ -1467,6 +1501,7 @@ function generateRealLetterForRecord(rec, options = {}) {
   let trapType = "clean";
   let writtenBo = "";
   let wrongBoTrueOffice = "";
+  let wrongPinOffice = "";
   let writtenPin = truePin;
   let hasWrongBo = false;
   let hasWrongPin = false;
@@ -1475,26 +1510,36 @@ function generateRealLetterForRecord(rec, options = {}) {
   if (!shouldBeTrap) {
     trapType = "clean";
     writtenBo =
-      !isOfficeRec && cleanSameBo && Math.random() < 0.7 ? cleanSameBo : "";
+      !isOfficeRec && cleanSameBo && Math.random() < 0.35 ? cleanSameBo : "";
     writtenPin = truePin;
   } else {
     const weighted = [];
-    if (truePin && distInfo.hqPin && distInfo.hqPin !== truePin) {
-      weighted.push({ type: "hq_pin", w: 32 });
-    }
-    const neighborOffices = getSmartDistractorOffices(
-      trueOffice,
-      truePin,
-      5
-    ).filter((n) => /^\d{6}$/.test(n.pin) && n.pin !== truePin);
-    if (neighborOffices.length > 0) {
-      weighted.push({ type: "neighbor_pin", w: 28 });
-    }
+    const nearbyRaw = getPhysicallyNearbyOffices(trueOffice, truePin, 5).filter(
+      (n) => /^\d{6}$/.test(n.pin) && n.pin !== truePin
+    );
+    const nonHqNearby = nearbyRaw.filter((n) => n.pin !== distInfo.hqPin);
+    const neighborOffices = (
+      nonHqNearby.length > 0 ? nonHqNearby : nearbyRaw
+    ).slice(0, 4);
+
+    const canHqPin = Boolean(
+      truePin && distInfo.hqPin && distInfo.hqPin !== truePin
+    );
+    const canNearPin = Boolean(truePin && neighborOffices.length > 0);
     const wrongBoCandidate = !isOfficeRec ? findSafeWrongNeighborBo(rec) : null;
-    if (wrongBoCandidate) {
-      weighted.push({ type: "wrong_bo", w: 25 });
+
+    if (canHqPin && canNearPin) {
+      weighted.push({ type: "hq_pin", w: 42 });
+      weighted.push({ type: "neighbor_pin", w: 38 });
+    } else if (canHqPin) {
+      weighted.push({ type: "hq_pin", w: 80 });
+    } else if (canNearPin) {
+      weighted.push({ type: "neighbor_pin", w: 80 });
     }
-    weighted.push({ type: "missing_pin", w: 15 });
+    if (wrongBoCandidate) {
+      weighted.push({ type: "wrong_bo", w: 10 });
+    }
+    weighted.push({ type: "missing_pin", w: 10 });
 
     const totalW = weighted.reduce((s, x) => s + x.w, 0);
     let r = Math.random() * totalW;
@@ -1509,14 +1554,15 @@ function generateRealLetterForRecord(rec, options = {}) {
 
     if (trapType === "hq_pin") {
       writtenBo =
-        !isOfficeRec && cleanSameBo && Math.random() < 0.65 ? cleanSameBo : "";
+        !isOfficeRec && cleanSameBo && Math.random() < 0.3 ? cleanSameBo : "";
       writtenPin = distInfo.hqPin;
       hasWrongPin = true;
     } else if (trapType === "neighbor_pin") {
       const pickedNeighbor = rlPick(neighborOffices);
       writtenBo =
-        !isOfficeRec && cleanSameBo && Math.random() < 0.65 ? cleanSameBo : "";
+        !isOfficeRec && cleanSameBo && Math.random() < 0.3 ? cleanSameBo : "";
       writtenPin = pickedNeighbor.pin;
+      wrongPinOffice = pickedNeighbor.office || "";
       hasWrongPin = true;
     } else if (trapType === "wrong_bo" && wrongBoCandidate) {
       writtenBo = wrongBoCandidate.boName;
@@ -1545,7 +1591,7 @@ function generateRealLetterForRecord(rec, options = {}) {
     } else {
       trapType = "missing_pin";
       writtenBo =
-        !isOfficeRec && cleanSameBo && Math.random() < 0.6 ? cleanSameBo : "";
+        !isOfficeRec && cleanSameBo && Math.random() < 0.3 ? cleanSameBo : "";
       writtenPin = "";
       hasMissingPin = true;
     }
@@ -1577,7 +1623,8 @@ function generateRealLetterForRecord(rec, options = {}) {
   } else if (trapType === "hq_pin") {
     trapExplanation = `⚠️ HQ PIN Trap: ${distInfo.district} HQ PIN ${writtenPin} was written instead of ${truePin} (${trueOffice}).`;
   } else if (trapType === "neighbor_pin") {
-    trapExplanation = `⚠️ Wrong Neighbor PIN: ${writtenPin} was written instead of ${truePin} (${trueOffice}).`;
+    const nearOffTag = wrongPinOffice ? ` (${wrongPinOffice})` : "";
+    trapExplanation = `⚠️ Wrong Nearby PIN: ${writtenPin}${nearOffTag} was written instead of ${truePin} (${trueOffice}).`;
   } else if (trapType === "wrong_bo") {
     const pinPart = hasWrongPin
       ? ` & wrong PIN ${writtenPin}`
@@ -2582,6 +2629,205 @@ function goToPrevFlashcard(fromSwipe = false) {
   });
 }
 
+// --- LIGHTWEIGHT GPU FIREWORKS & WRONG-ANSWER FX ---
+let learnFxTimers = [];
+
+function getLearnFxLayer() {
+  let layer = document.getElementById("learn-fx-layer");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.id = "learn-fx-layer";
+    layer.className = "learn-fx-layer";
+    layer.setAttribute("aria-hidden", "true");
+    document.body.appendChild(layer);
+  }
+  return layer;
+}
+
+function clearLearnFeedbackFx() {
+  learnFxTimers.forEach((id) => clearTimeout(id));
+  learnFxTimers = [];
+  const layer = document.getElementById("learn-fx-layer");
+  if (layer) layer.innerHTML = "";
+}
+
+function triggerLearnFeedbackFx(type, anchorEl = null, options = {}) {
+  if (
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    return;
+  }
+
+  const isCorrect = type === "correct";
+  const intense = Boolean(options.intense);
+
+  if (anchorEl && !options.skipAnchorAnim) {
+    const animCls = isCorrect ? "learn-fx-pop" : "learn-fx-shake";
+    anchorEl.classList.remove("learn-fx-pop", "learn-fx-shake");
+    void anchorEl.offsetWidth;
+    anchorEl.classList.add(animCls);
+    setTimeout(() => anchorEl.classList.remove(animCls), 440);
+  }
+
+  let x = typeof options.x === "number" ? options.x : window.innerWidth / 2;
+  let y =
+    typeof options.y === "number"
+      ? options.y
+      : Math.round(window.innerHeight * 0.42);
+
+  if (
+    options.x === undefined &&
+    anchorEl &&
+    typeof anchorEl.getBoundingClientRect === "function"
+  ) {
+    const rect = anchorEl.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+  }
+
+  x = Math.max(24, Math.min(window.innerWidth - 24, Math.round(x)));
+  y = Math.max(72, Math.min(window.innerHeight - 24, Math.round(y)));
+
+  const layer = getLearnFxLayer();
+  const burst = document.createElement("div");
+  burst.className = `learn-fx-burst ${isCorrect ? "is-correct" : "is-wrong"}`;
+  burst.style.setProperty("--fx-x", `${x}px`);
+  burst.style.setProperty("--fx-y", `${y}px`);
+
+  const frag = document.createDocumentFragment();
+
+  const glow = document.createElement("span");
+  glow.className = "learn-fx-glow";
+  glow.style.setProperty(
+    "--fx-glow-color",
+    isCorrect ? "rgba(16, 185, 129, 0.34)" : "rgba(239, 68, 68, 0.26)"
+  );
+  frag.appendChild(glow);
+
+  const ring = document.createElement("span");
+  ring.className = "learn-fx-ring";
+  ring.style.setProperty(
+    "--fx-ring-color",
+    isCorrect ? "#10b981" : "rgba(239, 68, 68, 0.75)"
+  );
+  ring.style.setProperty(
+    "--fx-ring-scale",
+    isCorrect ? (intense ? "5.2" : "4.2") : "3.6"
+  );
+  frag.appendChild(ring);
+
+  if (isCorrect) {
+    const palette = [
+      "#10b981",
+      "#f59e0b",
+      "#6366f1",
+      "#34d399",
+      "#fbbf24",
+      "#818cf8",
+    ];
+
+    if (intense) {
+      const outerRing = document.createElement("span");
+      outerRing.className = "learn-fx-ring is-outer";
+      outerRing.style.setProperty("--fx-ring-color", "#f59e0b");
+      outerRing.style.setProperty("--fx-ring-scale", "6.4");
+      frag.appendChild(outerRing);
+    }
+
+    const rayCount = intense ? 10 : 8;
+    for (let i = 0; i < rayCount; i++) {
+      const ray = document.createElement("span");
+      ray.className = "learn-fx-ray";
+      const angle = (360 / rayCount) * i + (Math.random() * 14 - 7);
+      const dist = (intense ? 54 : 42) + Math.random() * 22;
+      ray.style.setProperty("--fx-angle", `${angle.toFixed(1)}deg`);
+      ray.style.setProperty("--fx-dist", `${dist.toFixed(1)}px`);
+      ray.style.setProperty(
+        "--fx-len",
+        `${(9 + Math.random() * 5).toFixed(1)}px`
+      );
+      ray.style.setProperty("--fx-color", palette[i % palette.length]);
+      ray.style.setProperty(
+        "--fx-dur",
+        `${(0.52 + Math.random() * 0.14).toFixed(2)}s`
+      );
+      ray.style.setProperty(
+        "--fx-delay",
+        `${(Math.random() * 0.04).toFixed(2)}s`
+      );
+      frag.appendChild(ray);
+    }
+
+    const sparkCount = intense ? 8 : 5;
+    for (let i = 0; i < sparkCount; i++) {
+      const spark = document.createElement("span");
+      spark.className = "learn-fx-spark";
+      const rad =
+        ((360 / sparkCount) * i + 18 + Math.random() * 18) * (Math.PI / 180);
+      const dist = (intense ? 46 : 34) + Math.random() * 28;
+      spark.style.setProperty(
+        "--fx-dx",
+        `${(Math.cos(rad) * dist).toFixed(1)}px`
+      );
+      spark.style.setProperty(
+        "--fx-dy",
+        `${(Math.sin(rad) * dist - 6).toFixed(1)}px`
+      );
+      spark.style.setProperty(
+        "--fx-size",
+        `${(4 + Math.random() * 3).toFixed(1)}px`
+      );
+      spark.style.setProperty("--fx-color", palette[(i + 1) % palette.length]);
+      spark.style.setProperty(
+        "--fx-dur",
+        `${(0.56 + Math.random() * 0.16).toFixed(2)}s`
+      );
+      spark.style.setProperty(
+        "--fx-delay",
+        `${(Math.random() * 0.05).toFixed(2)}s`
+      );
+      frag.appendChild(spark);
+    }
+  } else {
+    const wrongColors = ["#ef4444", "#f87171", "#fb7185", "#f97316"];
+    for (let i = 0; i < 7; i++) {
+      const ember = document.createElement("span");
+      ember.className = "learn-fx-ember";
+      const dx = (i - 3) * 14 + (Math.random() * 10 - 5);
+      const dy = 14 + Math.random() * 22;
+      ember.style.setProperty("--fx-dx", `${dx.toFixed(1)}px`);
+      ember.style.setProperty("--fx-dy", `${dy.toFixed(1)}px`);
+      ember.style.setProperty(
+        "--fx-size",
+        `${(4 + Math.random() * 2.5).toFixed(1)}px`
+      );
+      ember.style.setProperty(
+        "--fx-color",
+        wrongColors[i % wrongColors.length]
+      );
+      ember.style.setProperty(
+        "--fx-delay",
+        `${(Math.random() * 0.05).toFixed(2)}s`
+      );
+      frag.appendChild(ember);
+    }
+  }
+
+  burst.appendChild(frag);
+  layer.appendChild(burst);
+
+  const cleanupId = setTimeout(
+    () => {
+      burst.remove();
+    },
+    isCorrect ? 820 : 640
+  );
+  learnFxTimers.push(cleanupId);
+}
+
 function flipLearnCard() {
   const cardEl = document.getElementById("learn-active-flashcard");
   if (!cardEl || !learnState.fcCurrentRecord || learnState.fcIsTransitioning) {
@@ -2646,6 +2892,19 @@ function rateLearnCard(rating) {
       wasCorrect: rating === "good" || rating === "easy",
       dailyDate: getLearnLocalDateKey(),
     };
+  }
+
+  const rateBtn = document.querySelector(
+    `#learn-rating-bar .learn-rate-btn[data-rate="${CSS.escape(
+      String(rating)
+    )}"]`
+  );
+  if (rating === "again") {
+    triggerLearnFeedbackFx("wrong", rateBtn);
+  } else {
+    triggerLearnFeedbackFx("correct", rateBtn, {
+      intense: rating === "easy" || (outcome.hitDailyGoal && !isReRating),
+    });
   }
 
   if (navigator.vibrate) {
@@ -2805,6 +3064,7 @@ function pauseOrLeaveLearnView(forceAbort = false) {
   if ("speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
+  clearLearnFeedbackFx();
   const q = learnState.quiz;
 
   if (q.timerInterval) {
@@ -2985,6 +3245,7 @@ const LEARN_SO_COORDS = [
   { office: "Kakari Project SO", pin: "231224", lat: 24.1057, lon: 82.4657 },
   { office: "Anpara TPS SO", pin: "231225", lat: 24.2692, lon: 82.9035 },
   { office: "Wyndhamganj SO", pin: "231226", lat: 24.201, lon: 83.394 },
+  // Outside Mirzapur and Sonbhadra District
   { office: "Varanasi NSH", pin: "221002", lat: 25.336, lon: 82.9825 },
   { office: "Prayagraj NSH", pin: "211003", lat: 25.4449, lon: 81.8263 },
 ];
@@ -3535,6 +3796,7 @@ function buildIntruderQuestions(basePool, count) {
 
 // --- START, RENDER & MANAGE ACTIVE QUIZ ---
 function stopQuizTimers() {
+  clearLearnFeedbackFx();
   if (learnState.quiz.timerInterval) {
     clearInterval(learnState.quiz.timerInterval);
     learnState.quiz.timerInterval = null;
@@ -3826,10 +4088,12 @@ function handleStandardAnswer(selectedIdx) {
   const chosen = item.options[selectedIdx];
   const isCorrect = Boolean(chosen && chosen.isCorrect);
 
+  let selectedBtn = null;
   document
     .querySelectorAll("#quiz-answer-area .quiz-option-btn")
     .forEach((btn, idx) => {
       btn.disabled = true;
+      if (idx === selectedIdx) selectedBtn = btn;
       const opt = item.options[idx];
       const icon = btn.querySelector(".quiz-option-icon");
       if (opt.isCorrect) {
@@ -3849,7 +4113,7 @@ function handleStandardAnswer(selectedIdx) {
         item.record.Pin ? ` (${item.record.Pin})` : ""
       }`;
 
-  finishQuizAnswer(isCorrect, item.record, note);
+  finishQuizAnswer(isCorrect, item.record, note, selectedBtn);
 }
 
 function submitPinSniperAnswer() {
@@ -3879,7 +4143,9 @@ function submitPinSniperAnswer() {
     ? `✅ Bullseye! ${item.record.Office} PIN is ${item.fullPin}`
     : `❌ You entered ${item.pinPrefix}${typed}. Correct PIN is ${item.fullPin} (${item.record.Office})`;
 
-  finishQuizAnswer(isCorrect, item.record, note);
+  const pinBox =
+    document.querySelector("#quiz-answer-area .quiz-pin-box") || inputEl;
+  finishQuizAnswer(isCorrect, item.record, note, pinBox);
 }
 
 function handleIntruderAnswer(selectedIdx) {
@@ -3890,10 +4156,12 @@ function handleIntruderAnswer(selectedIdx) {
   const chosen = item.options[selectedIdx];
   const isCorrect = Boolean(chosen && chosen.isIntruder);
 
+  let selectedBtn = null;
   document
     .querySelectorAll("#quiz-answer-area .quiz-option-btn")
     .forEach((btn, idx) => {
       btn.disabled = true;
+      if (idx === selectedIdx) selectedBtn = btn;
       const opt = item.options[idx];
       const icon = btn.querySelector(".quiz-option-icon");
       if (opt.isIntruder) {
@@ -3934,13 +4202,16 @@ function handleIntruderAnswer(selectedIdx) {
     };
   }
 
-  finishQuizAnswer(isCorrect, intr, note);
+  finishQuizAnswer(isCorrect, intr, note, selectedBtn);
 }
 
 function handleQuizTimeout() {
   const q = learnState.quiz;
   if (!q.active || q.answered) return;
   const item = q.questions[q.index];
+  const parcelCard = document.querySelector(
+    "#quiz-active-view .quiz-parcel-card"
+  );
 
   if (item.type === "standard") {
     document
@@ -3956,7 +4227,8 @@ function handleQuizTimeout() {
     finishQuizAnswer(
       false,
       item.record,
-      `⏱ Time's up! ${item.record.Address} → ${item.record.Office}`
+      `⏱ Time's up! ${item.record.Address} → ${item.record.Office}`,
+      parcelCard
     );
   } else if (item.type === "pin") {
     const inputEl = document.getElementById("learn-pin-input");
@@ -3969,7 +4241,8 @@ function handleQuizTimeout() {
     finishQuizAnswer(
       false,
       item.record,
-      `⏱ Time's up! Correct PIN for ${item.record.Office} is ${item.fullPin}`
+      `⏱ Time's up! Correct PIN for ${item.record.Office} is ${item.fullPin}`,
+      document.querySelector("#quiz-answer-area .quiz-pin-box") || parcelCard
     );
   } else if (item.type === "intruder") {
     document
@@ -3985,12 +4258,13 @@ function handleQuizTimeout() {
     finishQuizAnswer(
       false,
       item.record,
-      `⏱ Time's up! Intruder was "${item.record.Address}" → ${item.record.Office}`
+      `⏱ Time's up! Intruder was "${item.record.Address}" → ${item.record.Office}`,
+      parcelCard
     );
   }
 }
 
-function finishQuizAnswer(isCorrect, targetRecord, noteText) {
+function finishQuizAnswer(isCorrect, targetRecord, noteText, anchorEl = null) {
   const q = learnState.quiz;
   stopQuizTimers();
   q.answered = true;
@@ -4011,6 +4285,7 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText) {
     q.streak += 1;
     if (q.streak > q.bestStreak) q.bestStreak = q.streak;
     if (navigator.vibrate) navigator.vibrate(28);
+    triggerLearnFeedbackFx("correct", anchorEl, { intense: q.streak >= 3 });
   } else {
     q.streak = 0;
     if (
@@ -4020,6 +4295,7 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText) {
       q.missedRecords.push(targetRecord);
     }
     if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
+    triggerLearnFeedbackFx("wrong", anchorEl);
   }
 
   const outcome = recordLearnCardOutcome(
@@ -4155,6 +4431,39 @@ function finishLearnQuiz() {
   } else {
     missedWrap?.classList.add("hidden");
     retryBtn?.classList.add("hidden");
+  }
+
+  // Celebratory summary FX
+  const scoreEl = document.getElementById("quiz-sum-score");
+  if (acc >= 75) {
+    const rect = scoreEl?.getBoundingClientRect();
+    const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+    const cy = rect ? rect.top + rect.height / 2 : window.innerHeight * 0.32;
+    triggerLearnFeedbackFx("correct", scoreEl, { intense: true });
+    learnFxTimers.push(
+      setTimeout(() => {
+        triggerLearnFeedbackFx("correct", null, {
+          x: cx - 64,
+          y: cy - 22,
+          intense: acc >= 90,
+        });
+      }, 180)
+    );
+    if (acc >= 90) {
+      learnFxTimers.push(
+        setTimeout(() => {
+          triggerLearnFeedbackFx("correct", null, {
+            x: cx + 64,
+            y: cy - 18,
+            intense: true,
+          });
+        }, 360)
+      );
+    }
+  } else if (acc >= 50) {
+    triggerLearnFeedbackFx("correct", scoreEl);
+  } else {
+    triggerLearnFeedbackFx("wrong", scoreEl, { skipAnchorAnim: true });
   }
 
   // Single background cloud write for the entire quiz session
