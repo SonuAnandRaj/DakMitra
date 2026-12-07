@@ -1533,6 +1533,12 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
       Number(prop.priority) >= 1
         ? `<span class="badge fb-pill-feature" style="padding: 4px 8px; font-size: 12px; margin-bottom: 8px;">⚡ Priority</span>`
         : "";
+    const isSeparatePhonetic =
+      prop.allow_phonetic_dup === true ||
+      String(prop.allow_phonetic_dup || "").toLowerCase() === "true";
+    const separateBadge = isSeparatePhonetic
+      ? `<span class="badge badge-primary" style="padding: 4px 8px; font-size: 12px; margin-bottom: 8px;" title="Submitted as a separate village despite a similar-sounding entry in the same office">✨ Separate Village</span>`
+      : "";
     const addOff = prop.Office || prop.office || "";
     const addPin = prop.Pin ?? prop.pin ?? "";
     const addOffLabel = String(addOff).trim() || "Unknown";
@@ -1585,7 +1591,7 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
         : "";
 
     changesHtml = `
-      <div>${badge}${prioBadge}${batchIdBadge}</div>
+        <div>${badge}${prioBadge}${separateBadge}${batchIdBadge}</div>
       <div style="margin-bottom: 4px;"><b>${highlightApprovalText(
         prop.Address || prop.address || "Unknown",
         searchQuery
@@ -2291,6 +2297,9 @@ function approveRequest(reqId) {
 
     if (actionType === "ADD") {
       const isPrio = Number(prop.priority) >= 1;
+      const isSeparatePhonetic =
+        prop.allow_phonetic_dup === true ||
+        String(prop.allow_phonetic_dup || "").toLowerCase() === "true";
       detailsHtml = `
         <div class="confirm-hero-box">
           <div class="confirm-hero-office">➕ ${escapeHTML(
@@ -2305,6 +2314,11 @@ function approveRequest(reqId) {
             ${
               isPrio
                 ? `<span class="confirm-pill is-priority">⚡ Priority</span>`
+                : ""
+            }
+            ${
+              isSeparatePhonetic
+                ? `<span class="confirm-pill is-regular">✨ Separate Village</span>`
                 : ""
             }
           </div>

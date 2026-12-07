@@ -2811,14 +2811,18 @@ async function submitQuickAddModal() {
     skippedSelfParentCount: rawAddresses.length - addresses.length,
     batchDesc,
     referenceFile,
-    onConfirm: (finalAddresses) => {
+    onConfirm: (finalAddresses, meta = {}) => {
       if (!finalAddresses || finalAddresses.length === 0) return;
+      const phoneticOverrideAddrs = (meta.finalItems || [])
+        .filter((it) => it.allowPhoneticDup)
+        .map((it) => it.address);
       executeQuickAddSubmit({
         officeRec,
         addresses: finalAddresses,
         priority: selectedPriority,
         batchDesc,
         referenceFile,
+        phoneticOverrideAddrs,
       });
     },
   });
@@ -2830,9 +2834,13 @@ async function executeQuickAddSubmit({
   priority,
   batchDesc,
   referenceFile = null,
+  phoneticOverrideAddrs = [],
 }) {
   const offDraft = { ...officeRec };
   const addrSnapshot = [...addresses];
+  const overrideSet = new Set(
+    (phoneticOverrideAddrs || []).map((a) => String(a || "").toLowerCase())
+  );
   const prioText = priority === 1 ? "Priority " : "";
   const addrWord = addrSnapshot.length === 1 ? "address" : "addresses";
   const pinStr = String(offDraft.pin ?? "");
@@ -2880,6 +2888,9 @@ async function executeQuickAddSubmit({
           priority,
           upload_method: "quick_add",
           batch_id: batch.id,
+          ...(overrideSet.has(String(addr || "").toLowerCase())
+            ? { allow_phonetic_dup: true }
+            : {}),
           ...(batch.description
             ? { batch_description: batch.description }
             : {}),

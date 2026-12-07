@@ -1686,29 +1686,46 @@ async function submitMultipleRecords() {
         : it.priority === 1
         ? "⚡ "
         : "";
-      const tip = it.isSameOfficeNearDup
+      const tip = it.isSameOfficeDup
+        ? ` title="${
+            it.isPhoneticSameOfficeDup ? "Phonetic match" : "Exact match"
+          }: ${escapeHTML(it.sameOfficeMatchName || it.address)}"`
+        : it.isSameOfficeNearDup
         ? ` title="Possible spelling variant of: ${escapeHTML(
             it.sameOfficeNearMatchName
           )}"`
         : "";
-      const label = isSingleOffice
+      const showConflict =
+        it.isSameOfficeDup &&
+        it.sameOfficeMatchName &&
+        it.sameOfficeMatchName.toLowerCase() !== it.address.toLowerCase();
+      const baseLabel = isSingleOffice
         ? it.address
         : `${it.address} (${it.office})`;
-      return `<span class="${cls}" data-confirm-dup="${
-        it.isSameOfficeDup ? "1" : "0"
-      }"${tip}>${icon}${escapeHTML(label)}</span>`;
+      const label = showConflict
+        ? `${baseLabel} ≈ ${it.sameOfficeMatchName}`
+        : baseLabel;
+      const dupAttr = it.isExactSameOfficeDup
+        ? "exact"
+        : it.isPhoneticSameOfficeDup
+        ? "phonetic"
+        : "0";
+      return `<span class="${cls}" data-confirm-dup="${dupAttr}"${tip}>${icon}${escapeHTML(
+        label
+      )}</span>`;
     })
     .join("");
 
   let skipDuplicates = defaultSkipDups;
+  let allowPhoneticDup = false;
   const isAllAdminItems = (list) =>
     list.length > 0 &&
     list.every(
       (it) =>
         typeof canAdminOffice === "function" && canAdminOffice(it.officeRec.id)
     );
-  const getActiveManualItems = (skip) => {
-    const list = skip ? analysis.newItems : analysis.items;
+  const getActiveManualItems = (skip, allowPhon = false) => {
+    const list = resolveConfirmUploadItems(analysis, skip, allowPhon);
     return list.length > 0 ? list : analysis.items;
   };
 
@@ -1746,8 +1763,10 @@ async function submitMultipleRecords() {
           )}</div>`
         : ""
     }
+    ${buildSameOfficeDupWarningHTML(analysis, !isSingleOffice)}
     ${buildSameOfficeVariantWarningHTML(analysis)}
     ${buildCrossOfficeWarningHTML(analysis)}
+    ${buildPhoneticOverrideToggleHTML(analysis)}
     ${skipToggleHtml}
 
     <div class="confirm-chips-section">
@@ -1764,7 +1783,9 @@ async function submitMultipleRecords() {
 
   const formatLabel = (count) => {
     if (count <= 0) return "0 New Records";
-    const actionVerb = isAllAdminItems(getActiveManualItems(skipDuplicates))
+    const actionVerb = isAllAdminItems(
+      getActiveManualItems(skipDuplicates, allowPhoneticDup)
+    )
       ? "Add"
       : "Submit";
     return `${actionVerb} ${count} ${count === 1 ? "Record" : "Records"}`;
@@ -1775,7 +1796,11 @@ async function submitMultipleRecords() {
     "Review the records and target offices before submitting.",
     formatLabel(skipDuplicates ? newCount : analysis.totalCount),
     () => {
-      const finalItems = skipDuplicates ? analysis.newItems : analysis.items;
+      const finalItems = resolveConfirmUploadItems(
+        analysis,
+        skipDuplicates,
+        allowPhoneticDup
+      );
       if (finalItems.length === 0) return;
       executeMultipleRecordsSubmit(finalItems, selectedPriority);
     },
@@ -1786,15 +1811,17 @@ async function submitMultipleRecords() {
         wireConfirmSkipDupsToggle({
           bodyEl,
           submitBtn,
+          analysis,
           newCount,
           totalCount: analysis.totalCount,
           formatLabel,
-          onToggle: (skip) => {
+          onToggle: (skip, allowPhon) => {
             skipDuplicates = skip;
+            allowPhoneticDup = allowPhon;
             const destWrap = bodyEl?.querySelector("#confirm-upload-dest-wrap");
             if (destWrap) {
               destWrap.innerHTML = buildUploadDestinationHTML(
-                isAllAdminItems(getActiveManualItems(skip))
+                isAllAdminItems(getActiveManualItems(skip, allowPhon))
               );
             }
           },
@@ -1845,6 +1872,7 @@ async function executeMultipleRecordsSubmit(finalItems, priority = 0) {
           Office: it.officeRec.office_name,
           Pin: it.officeRec.pin,
           priority: it.priority ?? normalizedPrio,
+          ...(it.allowPhoneticDup ? { allow_phonetic_dup: true } : {}),
         },
         requested_by: session.user.id,
       }));
@@ -2238,14 +2266,18 @@ async function submitBulkSameOffice() {
     skippedSelfParentCount: rawAddresses.length - addresses.length,
     batchDesc,
     referenceFile,
-    onConfirm: (finalAddresses) => {
+    onConfirm: (finalAddresses, meta = {}) => {
       if (!finalAddresses || finalAddresses.length === 0) return;
+      const phoneticOverrideAddrs = (meta.finalItems || [])
+        .filter((it) => it.allowPhoneticDup)
+        .map((it) => it.address);
       executeBulkSameOfficeSubmit({
         officeRec,
         addresses: finalAddresses,
         priority: selectedPriority,
         batchDesc,
         referenceFile,
+        phoneticOverrideAddrs,
       });
     },
   });
@@ -2257,11 +2289,15 @@ async function executeBulkSameOfficeSubmit({
   priority,
   batchDesc,
   referenceFile = null,
+  phoneticOverrideAddrs = [],
 }) {
   const office = officeRec.office_name;
   const prioText = priority === 1 ? "Priority " : "";
   const addrWord = addresses.length === 1 ? "address" : "addresses";
   const addressesSnapshot = [...addresses];
+  const overrideSet = new Set(
+    (phoneticOverrideAddrs || []).map((a) => String(a || "").toLowerCase())
+  );
 
   // Reset form & auto-switch to Search immediately
   setBulkPriority(0, true);
@@ -2306,6 +2342,9 @@ async function executeBulkSameOfficeSubmit({
           priority,
           upload_method: "bulk_same_office",
           batch_id: batch.id,
+          ...(overrideSet.has(String(addr || "").toLowerCase())
+            ? { allow_phonetic_dup: true }
+            : {}),
           ...(batch.description
             ? { batch_description: batch.description }
             : {}),
@@ -3172,18 +3211,34 @@ async function uploadExcel() {
             : it.priority === 1
             ? "⚡ "
             : "";
-          const tip = it.isSameOfficeNearDup
+          const tip = it.isSameOfficeDup
+            ? ` title="${
+                it.isPhoneticSameOfficeDup ? "Phonetic match" : "Exact match"
+              }: ${escapeHTML(it.sameOfficeMatchName || it.address)}"`
+            : it.isSameOfficeNearDup
             ? ` title="Possible spelling variant of: ${escapeHTML(
                 it.sameOfficeNearMatchName
               )}"`
             : "";
-          const label =
+          const showConflict =
+            it.isSameOfficeDup &&
+            it.sameOfficeMatchName &&
+            it.sameOfficeMatchName.toLowerCase() !== it.address.toLowerCase();
+          const baseLabel =
             officeBreakdownList.length === 1
               ? it.address
               : `${it.address} (${it.office})`;
-          return `<span class="${cls}" data-confirm-dup="${
-            it.isSameOfficeDup ? "1" : "0"
-          }"${tip}>${icon}${escapeHTML(label)}</span>`;
+          const label = showConflict
+            ? `${baseLabel} ≈ ${it.sameOfficeMatchName}`
+            : baseLabel;
+          const dupAttr = it.isExactSameOfficeDup
+            ? "exact"
+            : it.isPhoneticSameOfficeDup
+            ? "phonetic"
+            : "0";
+          return `<span class="${cls}" data-confirm-dup="${dupAttr}"${tip}>${icon}${escapeHTML(
+            label
+          )}</span>`;
         })
         .join("");
       const extraChipsHtml =
@@ -3287,8 +3342,13 @@ async function uploadExcel() {
             : ""
         }
         ${pinOverrideWarningHtml}
+        ${buildSameOfficeDupWarningHTML(
+          analysis,
+          officeBreakdownList.length > 1
+        )}
         ${buildSameOfficeVariantWarningHTML(analysis)}
         ${buildCrossOfficeWarningHTML(analysis)}
+        ${buildPhoneticOverrideToggleHTML(analysis)}
         ${skipToggleHtml}
         ${officeBreakdownHtml}
 
@@ -3303,6 +3363,7 @@ async function uploadExcel() {
       `;
 
       let skipDuplicates = defaultSkipDups;
+      let allowPhoneticDup = false;
       const formatLabel = (count) =>
         count <= 0
           ? "0 New Rows"
@@ -3313,9 +3374,11 @@ async function uploadExcel() {
         "Review offices, PIN routing, tiers, and addresses before importing.",
         formatLabel(skipDuplicates ? newCount : analysis.totalCount),
         () => {
-          const finalEntries = skipDuplicates
-            ? analysis.newItems
-            : analysis.items;
+          const finalEntries = resolveConfirmUploadItems(
+            analysis,
+            skipDuplicates,
+            allowPhoneticDup
+          );
           if (finalEntries.length === 0) return;
           executeExcelUpload({
             entries: finalEntries,
@@ -3331,11 +3394,13 @@ async function uploadExcel() {
             wireConfirmSkipDupsToggle({
               bodyEl,
               submitBtn,
+              analysis,
               newCount,
               totalCount: analysis.totalCount,
               formatLabel,
-              onToggle: (skip) => {
+              onToggle: (skip, allowPhon) => {
                 skipDuplicates = skip;
+                allowPhoneticDup = allowPhon;
               },
             });
           },
@@ -3400,38 +3465,84 @@ async function executeExcelUpload({
         referenceFile,
       });
 
-      const formattedData = entriesSnapshot.map((it) => ({
-        Address: it.address,
-        office_id: it.officeRec.id,
-        priority: it.priority,
-        user_id: session.user.id,
-        last_modified_by: session.user.id,
-        last_approved_by: session.user.id,
-        upload_method: "excel_bulk",
-        batch_id: batch.id,
-        is_deleted: false,
-      }));
+      const normalEntries = entriesSnapshot.filter(
+        (it) => !it.allowPhoneticDup
+      );
+      const overrideEntries = entriesSnapshot.filter((it) =>
+        Boolean(it.allowPhoneticDup)
+      );
 
       const CHUNK_SIZE = 500;
       let uploadedCount = 0;
-      for (let start = 0; start < formattedData.length; start += CHUNK_SIZE) {
-        const chunk = formattedData.slice(start, start + CHUNK_SIZE);
-        updateLabel(
-          `Uploading Excel ${Math.min(
-            start + chunk.length,
-            formattedData.length
-          )} / ${formattedData.length}...`
-        );
-        const { error } = await supabaseClient
-          .from("post_offices")
-          .insert(chunk);
-        if (error) {
-          if (uploadedCount > 0) await fetchAllPostOffices(true);
-          throw new Error(
-            `Upload failed after ${uploadedCount} rows: ${error.message}`
+
+      if (normalEntries.length > 0) {
+        const formattedData = normalEntries.map((it) => ({
+          Address: it.address,
+          office_id: it.officeRec.id,
+          priority: it.priority,
+          user_id: session.user.id,
+          last_modified_by: session.user.id,
+          last_approved_by: session.user.id,
+          upload_method: "excel_bulk",
+          batch_id: batch.id,
+          is_deleted: false,
+        }));
+
+        for (let start = 0; start < formattedData.length; start += CHUNK_SIZE) {
+          const chunk = formattedData.slice(start, start + CHUNK_SIZE);
+          updateLabel(
+            `Uploading Excel ${Math.min(
+              uploadedCount + chunk.length,
+              total
+            )} / ${total}...`
           );
+          const { error } = await supabaseClient
+            .from("post_offices")
+            .insert(chunk);
+          if (error) {
+            if (uploadedCount > 0) await fetchAllPostOffices(true);
+            throw new Error(
+              `Upload failed after ${uploadedCount} rows: ${error.message}`
+            );
+          }
+          uploadedCount += chunk.length;
         }
-        uploadedCount += chunk.length;
+      }
+
+      if (overrideEntries.length > 0) {
+        const OVERRIDE_CHUNK = 200;
+        const overridePayload = overrideEntries.map((it) => ({
+          Address: it.address,
+          office_id: it.officeRec.id,
+          priority: it.priority,
+          batch_id: batch.id,
+          allow_phonetic_dup: true,
+        }));
+
+        for (
+          let start = 0;
+          start < overridePayload.length;
+          start += OVERRIDE_CHUNK
+        ) {
+          const chunk = overridePayload.slice(start, start + OVERRIDE_CHUNK);
+          updateLabel(
+            `Uploading Excel ${Math.min(
+              uploadedCount + chunk.length,
+              total
+            )} / ${total}...`
+          );
+          const { error } = await supabaseClient.rpc(
+            "admin_excel_bulk_insert",
+            { p_rows: chunk }
+          );
+          if (error) {
+            if (uploadedCount > 0) await fetchAllPostOffices(true);
+            throw new Error(
+              `Upload failed after ${uploadedCount} rows: ${error.message}`
+            );
+          }
+          uploadedCount += chunk.length;
+        }
       }
 
       await fetchAllPostOffices(true);

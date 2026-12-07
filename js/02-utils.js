@@ -1727,7 +1727,7 @@ function renderBulkAddressPreview({
           .toLowerCase() === officeLower
       ) {
         const rawAddr = String(r.Address || "").trim();
-        existingExact.set(rawAddr.toLowerCase(), rawAddr);
+        existingExact.set(normalizeExactAddressKey(rawAddr), rawAddr);
         const pKey = postalPhoneticKey(rawAddr);
         if (pKey && !existingPhonetic.has(pKey)) {
           existingPhonetic.set(pKey, rawAddr);
@@ -1745,10 +1745,10 @@ function renderBulkAddressPreview({
   if (chipsEl) {
     chipsEl.innerHTML = addresses
       .map((addr, idx) => {
+        const exactName =
+          existingExact.get(normalizeExactAddressKey(addr)) || null;
         const matchedName =
-          existingExact.get(addr.toLowerCase()) ||
-          existingPhonetic.get(postalPhoneticKey(addr)) ||
-          null;
+          exactName || existingPhonetic.get(postalPhoneticKey(addr)) || null;
         const nearMatchName = !matchedName
           ? existingSkeleton.get(postalPhoneticSkeleton(addr)) || null
           : null;
@@ -1764,8 +1764,14 @@ function renderBulkAddressPreview({
           : priority === 1
           ? "⚡ "
           : "";
+        const conflictName = matchedName || nearMatchName || "";
+        const showInlineConflict =
+          Boolean(conflictName) &&
+          conflictName.toLowerCase() !== addr.toLowerCase();
         const tip = isDup
-          ? `Already in DB: ${escapeHTML(matchedName)}`
+          ? `${
+              exactName ? "Exact match" : "Phonetic match"
+            } in DB: ${escapeHTML(matchedName)}`
           : isNear
           ? `Possible spelling variant of: ${escapeHTML(nearMatchName)}`
           : "";
@@ -1773,7 +1779,13 @@ function renderBulkAddressPreview({
             <span class="bulk-chip ${
               isDup || isNear ? "is-duplicate" : ""
             }" title="${tip}">
-              ${prefix}${escapeHTML(addr)}
+              ${prefix}${escapeHTML(addr)}${
+          showInlineConflict
+            ? ` <span style="opacity:0.78; font-weight:500;">≈ ${escapeHTML(
+                conflictName
+              )}</span>`
+            : ""
+        }
               <button type="button" onclick="${removeFnName}(${idx})" title="Remove">✕</button>
             </span>`;
       })
@@ -1793,6 +1805,14 @@ function renderBulkAddressPreview({
 }
 
 // --- SHARED PRE-UPLOAD ANALYZER & RICH CONFIRMATION HELPERS ---
+function normalizeExactAddressKey(addr) {
+  return String(addr || "")
+    .replace(/\./g, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
 function countRawDelimitedEntries(rawText) {
   return String(rawText || "")
     .split(/[\n,]+| {2,}/)
@@ -1822,14 +1842,14 @@ function analyzeUploadEntries(entries, options = {}) {
     const offName = String(r.Office || "").trim();
     const offLower = offName.toLowerCase();
     const addrRaw = String(r.Address || "").trim();
-    const addrLower = addrRaw.toLowerCase();
-    if (!offLower || !addrLower) continue;
+    const addrExactKey = normalizeExactAddressKey(addrRaw);
+    if (!offLower || !addrExactKey) continue;
 
     byOfficeCount.set(offLower, (byOfficeCount.get(offLower) || 0) + 1);
 
     if (!byOfficeExact.has(offLower)) byOfficeExact.set(offLower, new Map());
-    if (!byOfficeExact.get(offLower).has(addrLower)) {
-      byOfficeExact.get(offLower).set(addrLower, r);
+    if (!byOfficeExact.get(offLower).has(addrExactKey)) {
+      byOfficeExact.get(offLower).set(addrExactKey, r);
     }
 
     const pKey = postalPhoneticKey(addrRaw);
@@ -1852,10 +1872,12 @@ function analyzeUploadEntries(entries, options = {}) {
       }
     }
 
-    if (!globalByExact.has(addrLower)) globalByExact.set(addrLower, new Map());
-    if (!globalByExact.get(addrLower).has(offLower)) {
+    if (!globalByExact.has(addrExactKey)) {
+      globalByExact.set(addrExactKey, new Map());
+    }
+    if (!globalByExact.get(addrExactKey).has(offLower)) {
       globalByExact
-        .get(addrLower)
+        .get(addrExactKey)
         .set(offLower, { office: offName, pin: r.Pin || "", address: addrRaw });
     }
 
@@ -1874,6 +1896,8 @@ function analyzeUploadEntries(entries, options = {}) {
   const items = [];
   const newItems = [];
   const sameOfficeDupItems = [];
+  const exactDupItems = [];
+  const phoneticDupItems = [];
   const sameOfficeNearDupItems = [];
   const verifyItems = [];
   const upgradeItems = [];
@@ -1887,7 +1911,7 @@ function analyzeUploadEntries(entries, options = {}) {
     const addr = String(entry.address || "").trim();
     const office = String(entry.office || "").trim();
     const offLower = office.toLowerCase();
-    const addrLower = addr.toLowerCase();
+    const addrExactKey = normalizeExactAddressKey(addr);
     const pKey = postalPhoneticKey(addr);
     const officeType = detectOfficeType(addr);
     if (officeType) boCount++;
@@ -1895,24 +1919,34 @@ function analyzeUploadEntries(entries, options = {}) {
     const rawPrio = Number(entry.priority ?? 0);
     const effectivePrio = rawPrio === -1 && officeType ? 0 : rawPrio;
 
-    const sameRow =
-      byOfficeExact.get(offLower)?.get(addrLower) ||
-      (pKey ? byOfficePhonetic.get(offLower)?.get(pKey) : null) ||
-      null;
+    const exactRow = byOfficeExact.get(offLower)?.get(addrExactKey) || null;
+    const phonRow =
+      !exactRow && pKey
+        ? byOfficePhonetic.get(offLower)?.get(pKey) || null
+        : null;
+    const sameRow = exactRow || phonRow || null;
 
     let isSameOfficeDup = false;
+    let isExactSameOfficeDup = false;
+    let isPhoneticSameOfficeDup = false;
+    let sameOfficeMatchType = null;
+    let sameOfficeMatchName = null;
+    let sameOfficeMatchRow = null;
     let isSameOfficeNearDup = false;
     let sameOfficeNearMatchName = null;
     let willVerify = false;
     let willUpgrade = false;
     let willUpgradePriority = false;
     let willUpgradeName = false;
-    let sameOfficeMatchName = null;
     const otherOffices = [];
 
     if (sameRow) {
       isSameOfficeDup = true;
+      isExactSameOfficeDup = Boolean(exactRow);
+      isPhoneticSameOfficeDup = Boolean(!exactRow && phonRow);
+      sameOfficeMatchType = exactRow ? "exact" : "phonetic";
       sameOfficeMatchName = sameRow.Address;
+      sameOfficeMatchRow = sameRow;
       const existingPrio = Number(sameRow.priority ?? 0);
       const existingIsOffice = Boolean(detectOfficeType(sameRow.Address));
       willVerify = existingPrio === -1 && effectivePrio >= 0;
@@ -1938,7 +1972,7 @@ function analyzeUploadEntries(entries, options = {}) {
           otherOffices.push(info);
         });
       };
-      collect(globalByExact.get(addrLower));
+      collect(globalByExact.get(addrExactKey));
       if (pKey) collect(globalByPhonetic.get(pKey));
 
       if (otherOffices.length > 0) {
@@ -1964,19 +1998,25 @@ function analyzeUploadEntries(entries, options = {}) {
       officeType,
       effectivePrio,
       isSameOfficeDup,
+      isExactSameOfficeDup,
+      isPhoneticSameOfficeDup,
+      sameOfficeMatchType,
+      sameOfficeMatchName,
+      sameOfficeMatchRow,
       isSameOfficeNearDup,
       sameOfficeNearMatchName,
       willVerify,
       willUpgrade,
       willUpgradePriority,
       willUpgradeName,
-      sameOfficeMatchName,
       otherOffices,
     };
 
     items.push(analyzed);
     if (isSameOfficeDup) {
       sameOfficeDupItems.push(analyzed);
+      if (isExactSameOfficeDup) exactDupItems.push(analyzed);
+      if (isPhoneticSameOfficeDup) phoneticDupItems.push(analyzed);
       if (willVerify) verifyItems.push(analyzed);
       if (willUpgrade) upgradeItems.push(analyzed);
       else pureDupItems.push(analyzed);
@@ -1996,6 +2036,8 @@ function analyzeUploadEntries(entries, options = {}) {
     totalCount: items.length,
     newItems,
     sameOfficeDupItems,
+    exactDupItems,
+    phoneticDupItems,
     sameOfficeNearDupItems,
     verifyItems,
     upgradeItems,
@@ -2006,6 +2048,104 @@ function analyzeUploadEntries(entries, options = {}) {
     crossOfficeGroups,
     byOfficeCount,
   };
+}
+
+function formatConflictMatchTier(row) {
+  if (!row) return "";
+  const ot = detectOfficeType(row.Address);
+  if (ot) return `📮 ${ot}`;
+  const p = Number(row.priority ?? 0);
+  if (p >= 1) return "⚡ Priority";
+  if (p === -1) return "⚠️ Unverified";
+  return "✓ Verified";
+}
+
+function buildSameOfficeDupWarningHTML(analysis, showOfficeName = true) {
+  if (!analysis || !analysis.sameOfficeDupItems?.length) return "";
+
+  const items = analysis.sameOfficeDupItems;
+  const maxLines = 8;
+  const lines = items
+    .slice(0, maxLines)
+    .map((it) => {
+      const isPhon = it.isPhoneticSameOfficeDup;
+      const sym = isPhon ? "≈" : "=";
+      const kindTag = isPhon ? "Phonetic" : "Exact";
+      const tierTag = formatConflictMatchTier(it.sameOfficeMatchRow);
+      const metaParts = [kindTag, tierTag].filter(Boolean).join(" • ");
+      const offSuffix =
+        showOfficeName && it.office
+          ? ` <span style="opacity:0.82;">in ${escapeHTML(it.office)}</span>`
+          : "";
+      return `<b>${escapeHTML(it.address)}</b> ${sym} <b>${escapeHTML(
+        it.sameOfficeMatchName || it.address
+      )}</b>${offSuffix} <span style="opacity:0.82; font-size:11px;">(${escapeHTML(
+        metaParts
+      )})</span>`;
+    })
+    .join("<br>");
+
+  const extra =
+    items.length > maxLines
+      ? `<br><span style="opacity:0.85;">+${items.length - maxLines} more ${
+          items.length - maxLines === 1 ? "conflict" : "conflicts"
+        }</span>`
+      : "";
+
+  const hasPhonetic = (analysis.phoneticDupItems?.length || 0) > 0;
+  const hint = hasPhonetic
+    ? `<div style="margin-top:4px; font-size:11.5px; opacity:0.88;">If a phonetic match is a <b>different village</b>, turn ON <b>Add as separate</b> below so it isn't merged.</div>`
+    : "";
+
+  return `
+    <div class="confirm-callout is-warning">
+      <strong>⚠️ Conflicts with Existing DB ${
+        items.length === 1 ? "Address" : `Addresses (${items.length})`
+      }</strong>
+      <div style="margin-top:4px;">${lines}${extra}</div>
+      ${hint}
+    </div>`;
+}
+
+function buildPhoneticOverrideToggleHTML(analysis) {
+  const count = analysis?.phoneticDupItems?.length || 0;
+  if (count === 0) return "";
+  return `
+    <div class="dm-toggle-row">
+      <div style="min-width:0;">
+        <strong style="display:block; font-size:12.5px; color:var(--text);">
+          Add ${count} similar-sounding ${
+    count === 1 ? "address" : "addresses"
+  } as separate
+        </strong>
+        <span style="display:block; font-size:11.5px; color:var(--text-light); margin-top:2px;">
+          Turn ON if ${
+            count === 1
+              ? "this is a different village"
+              : "these are different villages"
+          } (exact duplicates still stay blocked).
+        </span>
+      </div>
+      <label class="dm-toggle-switch" title="Insert phonetic matches as separate addresses">
+        <input type="checkbox" id="confirm-allow-phonetic-toggle" />
+        <span class="dm-toggle-slider"></span>
+      </label>
+    </div>`;
+}
+
+function resolveConfirmUploadItems(analysis, skipDups, allowPhonetic) {
+  if (!analysis || !Array.isArray(analysis.items)) return [];
+  return analysis.items
+    .filter((it) => {
+      if (!skipDups) return true;
+      if (!it.isSameOfficeDup) return true;
+      if (allowPhonetic && it.isPhoneticSameOfficeDup) return true;
+      return false;
+    })
+    .map((it) => ({
+      ...it,
+      allowPhoneticDup: Boolean(allowPhonetic && it.isPhoneticSameOfficeDup),
+    }));
 }
 
 function buildSameOfficeVariantWarningHTML(analysis) {
@@ -2133,29 +2273,51 @@ function buildConfirmAddressChipsSection(
 function wireConfirmSkipDupsToggle({
   bodyEl,
   submitBtn,
+  analysis = null,
   newCount,
   totalCount,
   formatLabel,
   onToggle,
 }) {
-  const toggle = bodyEl?.querySelector("#confirm-skip-dups-toggle");
+  const skipToggle = bodyEl?.querySelector("#confirm-skip-dups-toggle");
+  const phoneticToggle = bodyEl?.querySelector(
+    "#confirm-allow-phonetic-toggle"
+  );
   const countValEl = bodyEl?.querySelector("#confirm-upload-count-val");
 
   const syncState = () => {
-    const skip = Boolean(toggle?.checked);
-    if (typeof onToggle === "function") onToggle(skip);
-    const activeCount = skip ? newCount : totalCount;
+    const skip = Boolean(skipToggle?.checked);
+    const allowPhonetic = Boolean(phoneticToggle?.checked);
+    const resolvedItems = analysis
+      ? resolveConfirmUploadItems(analysis, skip, allowPhonetic)
+      : null;
+    const activeCount = resolvedItems
+      ? resolvedItems.length
+      : skip
+      ? newCount
+      : totalCount;
+
+    if (typeof onToggle === "function") {
+      onToggle(skip, allowPhonetic, activeCount);
+    }
     if (countValEl) countValEl.textContent = `${activeCount} ready`;
     if (submitBtn) {
       submitBtn.disabled = activeCount <= 0;
-      submitBtn.textContent = formatLabel(activeCount);
+      submitBtn.textContent = formatLabel(activeCount, { skip, allowPhonetic });
     }
-    bodyEl
-      ?.querySelectorAll('[data-confirm-dup="1"]')
-      .forEach((chip) => chip.classList.toggle("is-skipped", skip));
+    bodyEl?.querySelectorAll("[data-confirm-dup]").forEach((chip) => {
+      const dupKind = chip.getAttribute("data-confirm-dup");
+      const isSkipped =
+        skip &&
+        (dupKind === "1" ||
+          dupKind === "exact" ||
+          (dupKind === "phonetic" && !allowPhonetic));
+      chip.classList.toggle("is-skipped", isSkipped);
+    });
   };
 
-  if (toggle) toggle.addEventListener("change", syncState);
+  if (skipToggle) skipToggle.addEventListener("change", syncState);
+  if (phoneticToggle) phoneticToggle.addEventListener("change", syncState);
   syncState();
 }
 
@@ -2297,14 +2459,29 @@ function confirmBulkSameOfficeUpload({
         : isPriority
         ? "⚡ "
         : "";
-      const tip = it.isSameOfficeNearDup
+      const tip = it.isSameOfficeDup
+        ? ` title="${
+            it.isPhoneticSameOfficeDup ? "Phonetic match" : "Exact match"
+          }: ${escapeHTML(it.sameOfficeMatchName || it.address)}"`
+        : it.isSameOfficeNearDup
         ? ` title="Possible spelling variant of: ${escapeHTML(
             it.sameOfficeNearMatchName
           )}"`
         : "";
-      return `<span class="${cls}" data-confirm-dup="${
-        it.isSameOfficeDup ? "1" : "0"
-      }"${tip}>${icon}${escapeHTML(it.address)}</span>`;
+      const showConflict =
+        it.isSameOfficeDup &&
+        it.sameOfficeMatchName &&
+        it.sameOfficeMatchName.toLowerCase() !== it.address.toLowerCase();
+      const dupAttr = it.isExactSameOfficeDup
+        ? "exact"
+        : it.isPhoneticSameOfficeDup
+        ? "phonetic"
+        : "0";
+      return `<span class="${cls}" data-confirm-dup="${dupAttr}"${tip}>${icon}${escapeHTML(
+        it.address
+      )}${
+        showConflict ? ` ≈ ${escapeHTML(it.sameOfficeMatchName)}` : ""
+      }</span>`;
     })
     .join("");
   const extraChipsHtml =
@@ -2380,8 +2557,10 @@ function confirmBulkSameOfficeUpload({
           )}</div>`
         : ""
     }
+    ${buildSameOfficeDupWarningHTML(analysis, false)}
     ${buildSameOfficeVariantWarningHTML(analysis)}
     ${buildCrossOfficeWarningHTML(analysis)}
+    ${buildPhoneticOverrideToggleHTML(analysis)}
     ${skipToggleHtml}
 
     <div class="confirm-chips-section">
@@ -2400,6 +2579,7 @@ function confirmBulkSameOfficeUpload({
   `;
 
   let skipDuplicates = defaultSkipDups;
+  let allowPhoneticDup = false;
   const isEffBulkAdmin = Boolean(
     isCurrentUserAdmin ||
       (typeof getDeliveryOfficeByName === "function" &&
@@ -2421,11 +2601,19 @@ function confirmBulkSameOfficeUpload({
     "Review the target office, type, and address stats before proceeding.",
     formatSubmitLabel(initialCount),
     () => {
-      const finalAddresses = skipDuplicates
-        ? analysis.newItems.map((it) => it.address)
-        : analysis.items.map((it) => it.address);
+      const finalItems = resolveConfirmUploadItems(
+        analysis,
+        skipDuplicates,
+        allowPhoneticDup
+      );
+      const finalAddresses = finalItems.map((it) => it.address);
       if (typeof onConfirm === "function") {
-        onConfirm(finalAddresses, { skipDuplicates, analysis });
+        onConfirm(finalAddresses, {
+          skipDuplicates,
+          allowPhoneticDup,
+          finalItems,
+          analysis,
+        });
       }
     },
     {
@@ -2435,11 +2623,13 @@ function confirmBulkSameOfficeUpload({
         wireConfirmSkipDupsToggle({
           bodyEl,
           submitBtn,
+          analysis,
           newCount,
           totalCount: analysis.totalCount,
           formatLabel: formatSubmitLabel,
-          onToggle: (skip) => {
+          onToggle: (skip, allowPhon) => {
             skipDuplicates = skip;
+            allowPhoneticDup = allowPhon;
           },
         });
       },
