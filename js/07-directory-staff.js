@@ -2547,7 +2547,7 @@ function closeOfficeDetailsModal() {
 
 // --- DIRECTORY QUICK-ADD MULTIPLE ADDRESSES MODAL ---
 let activeQuickAddOffice = { office: "", pin: "" };
-let activeQuickAddPriority = 1;
+let activeQuickAddPriority = 0;
 
 function setQuickAddPriority(val, silent = false) {
   activeQuickAddPriority = Number(val) === 1 ? 1 : 0;
@@ -2576,10 +2576,11 @@ function canDirectAdminOfficeName(officeName) {
 function getQuickAddBtnDefaultHTML(count = 0) {
   const isEffAdmin = canDirectAdminOfficeName(activeQuickAddOffice.office);
   const baseLabel = isEffAdmin ? "Add" : "Submit";
+  const prioLabel = activeQuickAddPriority === 1 ? "Priority" : "Regular";
   const label =
     count > 0
-      ? `${baseLabel} ${count} ${count === 1 ? "Address" : "Addresses"}`
-      : `${baseLabel} Addresses`;
+      ? `${baseLabel} ${count} as ${prioLabel}`
+      : `${baseLabel} All as ${prioLabel}`;
 
   const iconSvg =
     activeQuickAddPriority === 1
@@ -2619,7 +2620,7 @@ function quickAddForOffice(officeName, pinNumber) {
   if (typeof clearBatchRefFile === "function") clearBatchRefFile("quick-add");
   saveBtn.classList.remove("is-loading", "is-success");
   saveBtn.disabled = false;
-  setQuickAddPriority(1, true);
+  setQuickAddPriority(0, true);
   saveBtnContent.innerHTML = getQuickAddBtnDefaultHTML(0);
 
   document.getElementById("quick-add-modal-overlay").classList.add("show");
@@ -2854,7 +2855,7 @@ async function executeQuickAddSubmit({
     const qaDescEl = document.getElementById("quick-add-batch-description");
     if (qaDescEl) qaDescEl.value = "";
     if (typeof clearBatchRefFile === "function") clearBatchRefFile("quick-add");
-    setQuickAddPriority(1, true);
+    setQuickAddPriority(0, true);
 
     setTimeout(() => {
       closeQuickAddModal();

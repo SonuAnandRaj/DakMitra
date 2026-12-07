@@ -1434,6 +1434,21 @@ const UPLOAD_ICON_UP_SVG = `<svg class="dm-icon-up" viewBox="0 0 24 24" fill="no
 
 const UPLOAD_ICON_BOLT_SVG = `<svg class="dm-icon-pop" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`;
 
+let manualRowsPriority = 0;
+
+function setManualRowsPriority(val, silent = false) {
+  manualRowsPriority = Number(val) === 1 ? 1 : 0;
+  document
+    .getElementById("manual-prio-regular")
+    ?.classList.toggle("active", manualRowsPriority === 0);
+  document
+    .getElementById("manual-prio-priority")
+    ?.classList.toggle("active", manualRowsPriority === 1);
+
+  if (!silent && navigator.vibrate) navigator.vibrate(15);
+  updateManualSubmitCount();
+}
+
 function updateManualSubmitCount() {
   const btn = document.getElementById("submit-multiple-btn");
   if (
@@ -1473,11 +1488,14 @@ function updateManualSubmitCount() {
 
   const isEffAdmin = isCurrentUserAdmin || (readyCount > 0 && allAdminRows);
   const actionVerb = isEffAdmin ? "Add" : "Submit";
+  const prioLabel = manualRowsPriority === 1 ? "Priority" : "Regular";
+  const iconSvg =
+    manualRowsPriority === 1 ? UPLOAD_ICON_BOLT_SVG : UPLOAD_ICON_UP_SVG;
   const label =
     readyCount > 0
-      ? `${actionVerb} ${readyCount} ${readyCount === 1 ? "Record" : "Records"}`
-      : `${actionVerb} All`;
-  btn.innerHTML = `${UPLOAD_ICON_UP_SVG}<span>${escapeHTML(label)}</span>`;
+      ? `${actionVerb} ${readyCount} as ${prioLabel}`
+      : `${actionVerb} All as ${prioLabel}`;
+  btn.innerHTML = `${iconSvg}<span>${escapeHTML(label)}</span>`;
 }
 
 function ensureManualEntriesInitialized() {
@@ -1508,6 +1526,7 @@ async function submitMultipleRecords() {
   }
 
   const rows = document.querySelectorAll(".manual-entry-row");
+  const selectedPriority = manualRowsPriority;
   const parsedEntries = [];
   const seenKeys = new Set();
   let skippedParentOffice = 0;
@@ -1556,7 +1575,7 @@ async function submitMultipleRecords() {
       office: officeRec.office_name,
       pin: String(officeRec.pin ?? ""),
       officeRec,
-      priority: 0,
+      priority: selectedPriority,
     });
   });
 
@@ -1677,6 +1696,8 @@ async function submitMultipleRecords() {
         ? "🔎 "
         : it.officeType
         ? "📮 "
+        : it.priority === 1
+        ? "⚡ "
         : "";
       const tip = it.isSameOfficeNearDup
         ? ` title="Possible spelling variant of: ${escapeHTML(
@@ -1719,7 +1740,11 @@ async function submitMultipleRecords() {
       </div>
       <div class="confirm-stat-tile">
         <span>Upload Type</span>
-        <div style="margin-top:2px;"><span class="confirm-pill is-regular">✓ Regular (Verified)</span></div>
+        <div style="margin-top:2px;">${
+          selectedPriority === 1
+            ? `<span class="confirm-pill is-priority">⚡ Priority</span>`
+            : `<span class="confirm-pill is-regular">✓ Regular (Verified)</span>`
+        }</div>
       </div>
       <div class="confirm-stat-tile is-full">
         <span>Duplicate Check</span>
@@ -1765,10 +1790,10 @@ async function submitMultipleRecords() {
     () => {
       const finalItems = skipDuplicates ? analysis.newItems : analysis.items;
       if (finalItems.length === 0) return;
-      executeMultipleRecordsSubmit(finalItems);
+      executeMultipleRecordsSubmit(finalItems, selectedPriority);
     },
     {
-      tone: "primary",
+      tone: selectedPriority === 1 ? "priority" : "primary",
       bodyHtml,
       onReady: ({ bodyEl, submitBtn }) => {
         wireConfirmSkipDupsToggle({
@@ -1792,7 +1817,7 @@ async function submitMultipleRecords() {
   );
 }
 
-async function executeMultipleRecordsSubmit(finalItems) {
+async function executeMultipleRecordsSubmit(finalItems, priority = 0) {
   if (!(await ensureOnline("Connect to internet to save changes."))) return;
 
   const {
@@ -1804,6 +1829,9 @@ async function executeMultipleRecordsSubmit(finalItems) {
     return alert("Your session has expired. Please sign in again.");
   }
 
+  const normalizedPrio = Number(priority) === 1 ? 1 : 0;
+  const prioText = normalizedPrio === 1 ? "Priority " : "";
+
   const payloads = finalItems.map((it) => ({
     action_type: "ADD",
     proposed_data: {
@@ -1811,6 +1839,7 @@ async function executeMultipleRecordsSubmit(finalItems) {
       office_id: it.officeRec.id,
       Office: it.officeRec.office_name,
       Pin: it.officeRec.pin,
+      priority: it.priority ?? normalizedPrio,
     },
     requested_by: session.user.id,
   }));
@@ -1833,7 +1862,7 @@ async function executeMultipleRecordsSubmit(finalItems) {
       });
       if (error) throw error;
       showToast(
-        `✅ Admin: Added ${payloads.length} ${
+        `✅ Admin: Added ${payloads.length} ${prioText}${
           payloads.length === 1 ? "record" : "records"
         } instantly!`
       );
@@ -1844,13 +1873,14 @@ async function executeMultipleRecordsSubmit(finalItems) {
         .insert(payloads);
       if (error) throw error;
       showToast(
-        `✅ ${payloads.length} ${
+        `✅ ${payloads.length} ${prioText}${
           payloads.length === 1 ? "request" : "requests"
         } submitted for approval!`
       );
     }
 
     invalidateApprovalsCache();
+    setManualRowsPriority(0, true);
     document.getElementById("manual-entries-container").innerHTML =
       getManualEntryRowHTML(1);
     switchDashboardView("search");
@@ -1970,7 +2000,7 @@ function toggleExcelSelfReference(enabled) {
 }
 
 // --- BULK SAME OFFICE UPLOAD TAB ---
-let bulkAddPriority = 1;
+let bulkAddPriority = 0;
 
 function setBulkPriority(val, silent = false) {
   bulkAddPriority = Number(val) === 1 ? 1 : 0;
@@ -2113,16 +2143,15 @@ function updateBulkAddressPreview() {
           canAdminOffice(bulkOffRec.id))
     );
     const actionVerb = isEffBulkAdmin ? "Add" : "Submit";
+    const prioLabel = bulkAddPriority === 1 ? "Priority" : "Regular";
     const iconSvg =
       bulkAddPriority === 1 ? UPLOAD_ICON_BOLT_SVG : UPLOAD_ICON_UP_SVG;
     const label =
       addresses.length === 0
-        ? bulkAddPriority === 1
-          ? `${actionVerb} All as Priority`
-          : `${actionVerb} All Addresses`
+        ? `${actionVerb} All as ${prioLabel}`
         : `${actionVerb} ${addresses.length} ${
             addresses.length === 1 ? "Address" : "Addresses"
-          }${bulkAddPriority === 1 ? " (Priority)" : ""}`;
+          } (${prioLabel})`;
     submitBtn.innerHTML = `${iconSvg}<span>${escapeHTML(label)}</span>`;
   }
 }
@@ -2291,7 +2320,7 @@ async function executeBulkSameOfficeSubmit({
     }
 
     invalidateApprovalsCache();
-    setBulkPriority(1, true);
+    setBulkPriority(0, true);
     clearBulkOffice(false);
     clearBulkAddresses();
     clearBatchRefFile("bulk");

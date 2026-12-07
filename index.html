@@ -3658,6 +3658,42 @@
                     </div>
                   </div>
 
+                  <!-- Add As (Regular / Priority Switch for All Rows) -->
+                  <div
+                    class="dir-filter-bar qd-filter-bar"
+                    style="flex-direction: row; align-items: center; gap: 10px"
+                  >
+                    <span class="appr-filter-label" style="white-space: nowrap">
+                      Add as:
+                    </span>
+                    <div
+                      class="dir-filter-chips"
+                      role="group"
+                      aria-label="Set priority for all manual rows"
+                    >
+                      <button
+                        type="button"
+                        id="manual-prio-regular"
+                        class="dir-filter-chip is-regular active"
+                        style="padding: 5px 12px"
+                        onpointerdown="event.preventDefault()"
+                        onclick="setManualRowsPriority(0)"
+                      >
+                        <span>Regular</span>
+                      </button>
+                      <button
+                        type="button"
+                        id="manual-prio-priority"
+                        class="dir-filter-chip is-priority"
+                        style="padding: 5px 12px"
+                        onpointerdown="event.preventDefault()"
+                        onclick="setManualRowsPriority(1)"
+                      >
+                        <span>⚡ Priority</span>
+                      </button>
+                    </div>
+                  </div>
+
                   <div id="manual-entries-container"></div>
 
                   <div class="upload-actions-row">
@@ -3703,7 +3739,7 @@
                         <polyline points="17 8 12 3 7 8"></polyline>
                         <line x1="12" y1="3" x2="12" y2="15"></line>
                       </svg>
-                      <span>Submit All</span>
+                      <span>Submit All as Regular</span>
                     </button>
                   </div>
                 </div>
@@ -3859,23 +3895,23 @@
                     >
                       <button
                         type="button"
-                        id="bulk-prio-priority"
-                        class="dir-filter-chip is-priority active"
-                        style="padding: 5px 12px"
-                        onpointerdown="event.preventDefault()"
-                        onclick="setBulkPriority(1)"
-                      >
-                        <span>⚡ Priority</span>
-                      </button>
-                      <button
-                        type="button"
                         id="bulk-prio-regular"
-                        class="dir-filter-chip is-regular"
+                        class="dir-filter-chip is-regular active"
                         style="padding: 5px 12px"
                         onpointerdown="event.preventDefault()"
                         onclick="setBulkPriority(0)"
                       >
                         <span>Regular</span>
+                      </button>
+                      <button
+                        type="button"
+                        id="bulk-prio-priority"
+                        class="dir-filter-chip is-priority"
+                        style="padding: 5px 12px"
+                        onpointerdown="event.preventDefault()"
+                        onclick="setBulkPriority(1)"
+                      >
+                        <span>⚡ Priority</span>
                       </button>
                     </div>
                   </div>
@@ -4013,19 +4049,21 @@
                       onclick="submitBulkSameOffice()"
                     >
                       <svg
-                        class="dm-icon-pop"
+                        class="dm-icon-up"
                         viewBox="0 0 24 24"
-                        fill="currentColor"
+                        fill="none"
                         stroke="currentColor"
-                        stroke-width="1.8"
+                        stroke-width="2.2"
                         stroke-linecap="round"
                         stroke-linejoin="round"
                       >
-                        <polygon
-                          points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
-                        ></polygon>
+                        <path
+                          d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"
+                        ></path>
+                        <polyline points="17 8 12 3 7 8"></polyline>
+                        <line x1="12" y1="3" x2="12" y2="15"></line>
                       </svg>
-                      <span>Submit All as Priority</span>
+                      <span>Submit All as Regular</span>
                     </button>
                   </div>
                 </div>
@@ -7762,23 +7800,23 @@
             >
               <button
                 type="button"
-                id="qa-prio-priority"
-                class="dir-filter-chip is-priority active"
-                style="padding: 5px 12px"
-                onpointerdown="event.preventDefault()"
-                onclick="setQuickAddPriority(1)"
-              >
-                <span>⚡ Priority</span>
-              </button>
-              <button
-                type="button"
                 id="qa-prio-regular"
-                class="dir-filter-chip is-regular"
+                class="dir-filter-chip is-regular active"
                 style="padding: 5px 12px"
                 onpointerdown="event.preventDefault()"
                 onclick="setQuickAddPriority(0)"
               >
                 <span>Regular</span>
+              </button>
+              <button
+                type="button"
+                id="qa-prio-priority"
+                class="dir-filter-chip is-priority"
+                style="padding: 5px 12px"
+                onpointerdown="event.preventDefault()"
+                onclick="setQuickAddPriority(1)"
+              >
+                <span>⚡ Priority</span>
               </button>
             </div>
           </div>
@@ -7936,7 +7974,7 @@
                   <polyline points="17 21 17 13 7 13 7 21"></polyline>
                   <polyline points="7 3 7 8 15 8"></polyline>
                 </svg>
-                <span>Add Addresses</span>
+                <span>Submit All as Regular</span>
               </span>
             </button>
           </div>
