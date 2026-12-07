@@ -2744,7 +2744,9 @@ function filterHelpGuide(resetScroll = false) {
       currentInput.id === "help-search-input" ||
       currentInput.id === "dup-search-input" ||
       currentInput.id === "past-batches-search" ||
-      currentInput.id === "bsum-search-input"
+      currentInput.id === "bsum-search-input" ||
+      currentInput.id === "learn-office-filter" ||
+      currentInput.id === "quiz-office-filter"
     ) {
       currentInput.blur();
       if (
@@ -2829,6 +2831,8 @@ function filterHelpGuide(resetScroll = false) {
       input.id === "dup-search-input" ||
       input.id === "past-batches-search" ||
       input.id === "bsum-search-input" ||
+      input.id === "learn-office-filter" ||
+      input.id === "quiz-office-filter" ||
       input.id === "refv-find-input" ||
       input.id === "refv-batch-filter"
     ) {
@@ -3565,6 +3569,8 @@ const VIEW_RESETTERS = {
         learnState.activeTab !== "learn" ||
           learnState.officeScope !== "all" ||
           learnState.categoryFilter !== "all" ||
+          learnState.officePickerOpenScope ||
+          learnState.officePickerSort !== "az" ||
           learnState.quiz.active ||
           sumOpen
       );
@@ -3574,13 +3580,17 @@ const VIEW_RESETTERS = {
         if (typeof showQuizSetup === "function") showQuizSetup();
         learnState.officeScope = "all";
         learnState.categoryFilter = "all";
+        learnState.officePickerSort = "az";
         learnState.masterySortLowest = true;
         learnState.masteryShowAllOffices = false;
+        if (typeof closeLearnOfficePanels === "function") {
+          closeLearnOfficePanels();
+        }
         if (typeof resetLearnFlashcardDeck === "function") {
           resetLearnFlashcardDeck();
         }
         if (typeof switchLearnTab === "function") switchLearnTab("learn");
-        ["learn-filter-chips", "learn-category-chips"].forEach((id) => {
+        ["learn-category-chips", "quiz-category-chips"].forEach((id) => {
           const el = document.getElementById(id);
           if (el) el.scrollLeft = 0;
         });

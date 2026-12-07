@@ -1340,47 +1340,129 @@ body.keyboard-open #view-learn.active {
   transform: scale(0.92);
 }
 
-/* --- DYNAMIC OFFICE SCOPE HEADER, SMART MIX BAR & TRAP PILL --- */
-.learn-overview-scope-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 10px;
-  margin-bottom: 12px;
-  border-bottom: 1px dashed var(--border);
+/* --- SEARCHABLE OFFICE PICKER, SMART MIX BAR & TRAP PILL --- */
+.learn-office-picker-btn {
+  height: 42px;
+  background: var(--card-bg);
+  border-color: var(--dm-border-tint);
+  box-shadow: var(--shadow-sm);
 }
 
-.learn-scope-pill {
-  font-size: 12.5px;
-  font-weight: 800;
+.learn-office-panel {
+  margin-top: 2px;
+  margin-bottom: 2px;
+  background: var(--card-bg);
+  box-shadow: var(--shadow-sm);
+}
+
+.quiz-setup-section .learn-office-panel {
+  margin-top: 8px;
+  background: var(--bg);
+  box-shadow: none;
+}
+
+.learn-office-panel-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.learn-office-panel-top .dup-office-panel-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.learn-office-sort-btn {
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease,
+    transform 0.15s ease;
+}
+
+.learn-office-sort-btn:hover,
+.learn-office-sort-btn.is-mastery {
+  border-color: var(--primary);
   color: var(--primary);
+  background: rgba(79, 70, 229, 0.1);
+}
+
+[data-theme="dark"] .learn-office-sort-btn.is-mastery {
+  background: rgba(129, 140, 248, 0.16);
+}
+
+.learn-office-sort-btn:active {
+  transform: scale(0.94);
+}
+
+.learn-office-list {
+  max-height: 230px;
+}
+
+body.keyboard-open .learn-office-list {
+  max-height: 155px;
+}
+
+.learn-office-option-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.learn-office-option-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-light);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.learn-scope-reset-btn {
-  background: var(--input-bg);
-  color: var(--text-light);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11.5px;
-  font-weight: 700;
-  cursor: pointer;
+.learn-office-option-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex-shrink: 0;
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease,
-    transform 0.15s ease;
 }
 
-.learn-scope-reset-btn:hover {
-  border-color: var(--primary);
+.learn-office-mastery-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(79, 70, 229, 0.1);
   color: var(--primary);
 }
 
-.learn-scope-reset-btn:active {
-  transform: scale(0.94);
+[data-theme="dark"] .learn-office-mastery-pill {
+  background: rgba(129, 140, 248, 0.16);
+}
+
+.learn-office-mastery-pill.is-high {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.dup-office-option.is-selected .learn-office-mastery-pill {
+  background: rgba(79, 70, 229, 0.18);
+  color: var(--primary);
+}
+
+.learn-office-divider {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--border);
+  flex-shrink: 0;
 }
 
 .learn-smart-mix-bar {

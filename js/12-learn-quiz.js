@@ -71,6 +71,8 @@ const learnState = {
     elapsedBeforePauseMs: 0,
     customPool: null,
   },
+  officePickerOpenScope: null, // null | 'learn' | 'quiz'
+  officePickerSort: "az", // 'az' | 'mastery'
   masterySortLowest: true,
   masteryShowAllOffices: false,
 };
@@ -677,65 +679,297 @@ function syncSmartMixTogglesUI() {
   if (quizChk) quizChk.checked = isOn;
 }
 
-function renderLearnFilterChips() {
-  const officeContainers = [
-    document.getElementById("learn-filter-chips"),
-    document.getElementById("quiz-filter-chips"),
-  ].filter(Boolean);
+function getLearnOfficeCatalog() {
+  const allRecords = getLearnEligibleRecords();
+  const prog = getLearnProgress();
+  const map = new Map();
 
+  const myOfficeRec =
+    typeof currentUserOfficeId !== "undefined" &&
+    currentUserOfficeId &&
+    typeof getDeliveryOfficeById === "function"
+      ? getDeliveryOfficeById(currentUserOfficeId)
+      : null;
+  const myOfficeLower = myOfficeRec?.office_name
+    ? String(myOfficeRec.office_name).trim().toLowerCase()
+    : "";
+
+  let totalMastered = 0;
+
+  for (let i = 0; i < allRecords.length; i++) {
+    const r = allRecords[i];
+    const off = String(r.Office || "").trim();
+    if (!off) continue;
+    const key = off.toLowerCase();
+
+    let entry = map.get(key);
+    if (!entry) {
+      entry = {
+        office: off,
+        pin: r.Pin ? String(r.Pin).trim() : "",
+        count: 0,
+        mastered: 0,
+        isMyOffice: Boolean(
+          (myOfficeLower && key === myOfficeLower) ||
+            (currentUserOfficeId &&
+              r.office_id &&
+              Number(r.office_id) === Number(currentUserOfficeId))
+        ),
+      };
+      map.set(key, entry);
+    }
+
+    entry.count += 1;
+    if (!entry.pin && r.Pin) entry.pin = String(r.Pin).trim();
+
+    const card = prog.cards[String(r.id)];
+    if (card && card.box >= 4) {
+      entry.mastered += 1;
+      totalMastered += 1;
+    }
+  }
+
+  const offices = Array.from(map.values()).map((o) => ({
+    ...o,
+    pct: o.count > 0 ? Math.round((o.mastered / o.count) * 100) : 0,
+  }));
+
+  const totalCount = allRecords.length;
+  const totalPct =
+    totalCount > 0 ? Math.round((totalMastered / totalCount) * 100) : 0;
+
+  return { offices, totalCount, totalPct };
+}
+
+function buildLearnOfficeOptionHTML(
+  item,
+  isSelected,
+  isPinnedMyOffice = false
+) {
+  const safeOffice = escapeHTML(item.office);
+  const safeOfficeJs = escapeForOnclick(item.office);
+  const icon = isPinnedMyOffice || item.isMyOffice ? "🏠" : "🏢";
+  const subParts = [];
+  if (isPinnedMyOffice) subParts.push("My Office");
+  if (item.pin) subParts.push(`PIN ${item.pin}`);
+  const subHtml =
+    subParts.length > 0
+      ? `<span class="learn-office-option-sub">${escapeHTML(
+          subParts.join(" • ")
+        )}</span>`
+      : "";
+  const pctCls = item.pct >= 80 ? "is-high" : "";
+
+  return `
+    <button
+      type="button"
+      class="dup-office-option ${isSelected ? "is-selected" : ""}"
+      onclick="setLearnOfficeScope('${safeOfficeJs}')"
+    >
+      <span class="learn-office-option-info">
+        <span class="dup-office-option-name">${icon} ${safeOffice}</span>
+        ${subHtml}
+      </span>
+      <span class="learn-office-option-meta">
+        <span class="learn-office-mastery-pill ${pctCls}">${item.pct}%</span>
+        <span class="dup-office-option-count">${item.count}</span>
+      </span>
+    </button>`;
+}
+
+function renderLearnOfficeList(scope, catalogOverride = null) {
+  const listEl = document.getElementById(`${scope}-office-list`);
+  if (!listEl) return;
+
+  const { offices, totalCount, totalPct } =
+    catalogOverride || getLearnOfficeCatalog();
+  const rawQ = (
+    document.getElementById(`${scope}-office-filter`)?.value || ""
+  ).trim();
+  const q = rawQ.toLowerCase();
+  const qPhon = q.length >= 2 && /[a-z]/i.test(q) ? postalPhoneticKey(q) : "";
+
+  const activeLower = isSingleOfficeLearnScope()
+    ? String(learnState.officeScope).trim().toLowerCase()
+    : "";
+
+  let matched = offices.filter((o) => {
+    if (!q) return true;
+    if (o.office.toLowerCase().includes(q)) return true;
+    if (o.pin && o.pin.includes(q)) return true;
+    if (qPhon && postalPhoneticKey(o.office).includes(qPhon)) return true;
+    return false;
+  });
+
+  if (learnState.officePickerSort === "mastery") {
+    matched.sort(
+      (a, b) =>
+        a.pct - b.pct || b.count - a.count || a.office.localeCompare(b.office)
+    );
+  } else {
+    matched.sort((a, b) => a.office.localeCompare(b.office));
+  }
+
+  if (matched.length === 0) {
+    listEl.innerHTML = `<div style="text-align: center; padding: 12px 8px; font-size: 12.5px; color: var(--text-light);">No matching offices found.</div>`;
+    return;
+  }
+
+  let pinnedHtml = "";
+  let listItems = matched;
+
+  if (!q) {
+    const allPctCls = totalPct >= 80 ? "is-high" : "";
+    pinnedHtml += `
+      <button
+        type="button"
+        class="dup-office-option ${!activeLower ? "is-selected" : ""}"
+        onclick="setLearnOfficeScope('all')"
+      >
+        <span class="learn-office-option-info">
+          <span class="dup-office-option-name">🌐 All Offices</span>
+          <span class="learn-office-option-sub">${
+            offices.length
+          } delivery offices</span>
+        </span>
+        <span class="learn-office-option-meta">
+          <span class="learn-office-mastery-pill ${allPctCls}">${totalPct}%</span>
+          <span class="dup-office-option-count">${totalCount}</span>
+        </span>
+      </button>`;
+
+    const myOff = matched.find((o) => o.isMyOffice);
+    if (myOff) {
+      pinnedHtml += buildLearnOfficeOptionHTML(
+        myOff,
+        myOff.office.toLowerCase() === activeLower,
+        true
+      );
+      listItems = matched.filter((o) => o !== myOff);
+    }
+
+    if (listItems.length > 0) {
+      pinnedHtml += `<div class="learn-office-divider" aria-hidden="true"></div>`;
+    }
+  }
+
+  const rowsHtml = listItems
+    .map((o) =>
+      buildLearnOfficeOptionHTML(
+        o,
+        o.office.toLowerCase() === activeLower,
+        false
+      )
+    )
+    .join("");
+
+  listEl.innerHTML = pinnedHtml + rowsHtml;
+}
+
+function syncLearnOfficePickerUI(catalogOverride = null) {
+  const catalog = catalogOverride || getLearnOfficeCatalog();
+  const isSingle = isSingleOfficeLearnScope();
+  const activeLower = isSingle
+    ? String(learnState.officeScope).trim().toLowerCase()
+    : "";
+  const activeEntry = isSingle
+    ? catalog.offices.find((o) => o.office.toLowerCase() === activeLower)
+    : null;
+
+  const labelText = isSingle
+    ? activeEntry
+      ? `${activeEntry.office}${
+          activeEntry.pin ? ` • ${activeEntry.pin}` : ""
+        } (${activeEntry.count})`
+      : learnState.officeScope
+    : catalog.offices.length > 0
+    ? `All Offices (${catalog.offices.length})`
+    : "All Offices";
+
+  const isMasterySort = learnState.officePickerSort === "mastery";
+
+  ["learn", "quiz"].forEach((scope) => {
+    const isOpen = learnState.officePickerOpenScope === scope;
+    const pickerBtn = document.getElementById(`${scope}-office-picker-btn`);
+    const triggerBtn = pickerBtn?.querySelector(".dup-office-picker-main");
+    const labelEl = document.getElementById(`${scope}-office-picker-label`);
+    const clearBtn = document.getElementById(`clear-${scope}-office-btn`);
+    const panelEl = document.getElementById(`${scope}-office-panel`);
+    const sortBtn = document.getElementById(`${scope}-office-sort-btn`);
+
+    if (labelEl) labelEl.textContent = labelText;
+    pickerBtn?.classList.toggle("has-filter", isSingle);
+    pickerBtn?.classList.toggle("is-open", isOpen);
+    triggerBtn?.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    clearBtn?.classList.toggle("hidden", !isSingle);
+    panelEl?.classList.toggle("hidden", !isOpen);
+
+    if (sortBtn) {
+      sortBtn.textContent = isMasterySort ? "↕ Mastery" : "↕ A–Z";
+      sortBtn.classList.toggle("is-mastery", isMasterySort);
+    }
+
+    if (isOpen) {
+      renderLearnOfficeList(scope, catalog);
+    }
+  });
+}
+
+function toggleLearnOfficePanel(scope) {
+  const nextScope = learnState.officePickerOpenScope === scope ? null : scope;
+  learnState.officePickerOpenScope = nextScope;
+
+  if (nextScope) {
+    const filterInput = document.getElementById(`${nextScope}-office-filter`);
+    if (filterInput) {
+      filterInput.value = "";
+      window.syncInputClearButton?.(filterInput);
+    }
+  }
+
+  if (navigator.vibrate) navigator.vibrate(14);
+  syncLearnOfficePickerUI();
+
+  if (nextScope) {
+    const filterInput = document.getElementById(`${nextScope}-office-filter`);
+    if (filterInput) setTimeout(() => filterInput.focus(), 60);
+  }
+}
+
+function closeLearnOfficePanels() {
+  const wasOpen = Boolean(learnState.officePickerOpenScope);
+  learnState.officePickerOpenScope = null;
+  ["learn-office-filter", "quiz-office-filter"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.value = "";
+      window.syncInputClearButton?.(el);
+    }
+  });
+  if (wasOpen) syncLearnOfficePickerUI();
+}
+
+function handleLearnOfficeFilterInput(scope) {
+  renderLearnOfficeList(scope);
+}
+
+function toggleLearnOfficePickerSort() {
+  learnState.officePickerSort =
+    learnState.officePickerSort === "az" ? "mastery" : "az";
+  if (navigator.vibrate) navigator.vibrate(14);
+  syncLearnOfficePickerUI();
+}
+
+function renderLearnFilterChips() {
   const categoryContainers = [
     document.getElementById("learn-category-chips"),
     document.getElementById("quiz-category-chips"),
   ].filter(Boolean);
 
-  const allRecords = getLearnEligibleRecords();
   const prog = getLearnProgress();
 
-  // Row 1: All Offices + every Delivery Office sorted A-Z
-  const officeCounts = new Map();
-  for (let i = 0; i < allRecords.length; i++) {
-    const off = String(allRecords[i].Office || "").trim();
-    if (off) officeCounts.set(off, (officeCounts.get(off) || 0) + 1);
-  }
-
-  const officeChips = [
-    { key: "all", label: "All Offices", count: allRecords.length, cls: "" },
-  ];
-  Array.from(officeCounts.keys())
-    .sort((a, b) => a.localeCompare(b))
-    .forEach((offName) => {
-      officeChips.push({
-        key: offName,
-        label: offName,
-        count: officeCounts.get(offName),
-        cls: "is-office",
-      });
-    });
-
-  const officeHtml = officeChips
-    .map((ch) => {
-      const isActive =
-        ch.key === "all"
-          ? !isSingleOfficeLearnScope()
-          : String(learnState.officeScope).toLowerCase() ===
-            ch.key.toLowerCase();
-      return `
-        <button
-          type="button"
-          class="dir-filter-chip ${ch.cls} ${isActive ? "active" : ""}"
-          onclick="setLearnOfficeScope('${escapeForOnclick(ch.key)}')"
-        >
-          <span>${escapeHTML(ch.label)}</span>
-          <span class="dir-chip-count">${ch.count}</span>
-        </button>`;
-    })
-    .join("");
-
-  officeContainers.forEach((el) => {
-    const prevLeft = el.scrollLeft;
-    el.innerHTML = officeHtml;
-    el.scrollLeft = prevLeft;
-  });
+  // Row 1: Synced inline searchable Delivery Office picker
+  syncLearnOfficePickerUI();
 
   // Row 2: Directory-style categories calculated strictly for the selected office
   const officeRecords = getLearnOfficeRecords();
@@ -817,33 +1051,24 @@ function resetLearnFlashcardDeck() {
   learnState.fcConsecutiveTraps = 0;
 }
 
-function scrollActiveLearnOfficeChipIntoView() {
-  requestAnimationFrame(() => {
-    ["learn-filter-chips", "quiz-filter-chips"].forEach((id) => {
-      const container = document.getElementById(id);
-      const activeChip = container?.querySelector(".dir-filter-chip.active");
-      if (activeChip && container.offsetParent !== null) {
-        activeChip.scrollIntoView({
-          behavior: "smooth",
-          inline: "center",
-          block: "nearest",
-        });
-      }
-    });
-  });
-}
-
 function setLearnOfficeScope(newOffice) {
   const nextOffice = !newOffice || newOffice === "all" ? "all" : newOffice;
   learnState.officeScope = nextOffice;
   // Reset category to All when switching offices so you never land on an empty tab
   learnState.categoryFilter = "all";
+  learnState.officePickerOpenScope = null;
+  ["learn-office-filter", "quiz-office-filter"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.value = "";
+      window.syncInputClearButton?.(el);
+    }
+  });
   resetLearnFlashcardDeck();
 
   if (navigator.vibrate) navigator.vibrate(18);
   renderLearnOverview();
   renderLearnFilterChips();
-  scrollActiveLearnOfficeChipIntoView();
   if (learnState.activeTab === "learn") {
     loadNextFlashcard("none");
   }
@@ -885,17 +1110,6 @@ function toggleLearnSmartMix(enabled) {
 function renderLearnOverview() {
   const scopedRows = getLearnOfficeRecords();
   const m = computeLearnSummaryMetrics(null, scopedRows);
-
-  const scopeRow = document.getElementById("learn-overview-scope-row");
-  const scopeLabel = document.getElementById("learn-overview-scope-label");
-  if (scopeRow && scopeLabel) {
-    if (isSingleOfficeLearnScope()) {
-      scopeLabel.textContent = `🏢 ${learnState.officeScope}`;
-      scopeRow.classList.remove("hidden");
-    } else {
-      scopeRow.classList.add("hidden");
-    }
-  }
 
   const ringEl = document.getElementById("learn-ring-progress");
   if (ringEl) {
@@ -1638,14 +1852,14 @@ function switchLearnTab(tab) {
     .getElementById("learn-panel-mastery")
     ?.classList.toggle("hidden", learnState.activeTab !== "mastery");
 
+  closeLearnOfficePanels();
+
   if (learnState.activeTab === "learn") {
     renderLearnOverview();
     renderLearnFilterChips();
-    scrollActiveLearnOfficeChipIntoView();
     if (!learnState.fcCurrentRecord) loadNextFlashcard();
   } else if (learnState.activeTab === "quiz") {
     renderLearnFilterChips();
-    scrollActiveLearnOfficeChipIntoView();
     if (typeof renderQuizSetupView === "function") {
       renderQuizSetupView();
     }
@@ -1795,6 +2009,11 @@ function handleLearnBackNavigation() {
   const viewEl = document.getElementById("view-learn");
   if (!viewEl || !viewEl.classList.contains("active")) return false;
 
+  if (learnState.officePickerOpenScope) {
+    closeLearnOfficePanels();
+    return true;
+  }
+
   if (learnState.quiz.active) {
     if (typeof confirmExitQuiz === "function") {
       confirmExitQuiz();
@@ -1852,6 +2071,8 @@ function resetLearnMemoryState() {
   learnState.cloudLoadedForUser = null;
   learnState.officeScope = "all";
   learnState.categoryFilter = "all";
+  learnState.officePickerOpenScope = null;
+  learnState.officePickerSort = "az";
   learnState.activeTab = "learn";
   resetLearnFlashcardDeck();
   learnLeaderboardMemCache = { ts: 0, rows: null };

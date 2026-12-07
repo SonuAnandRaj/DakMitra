@@ -5844,25 +5844,6 @@
             <div id="learn-panel-cards" class="learn-tab-panel">
               <!-- Mastery Overview Card -->
               <div class="dm-surface learn-overview-card">
-                <div
-                  id="learn-overview-scope-row"
-                  class="learn-overview-scope-row hidden"
-                >
-                  <span
-                    id="learn-overview-scope-label"
-                    class="learn-scope-pill"
-                  >
-                    🏢 All Offices
-                  </span>
-                  <button
-                    type="button"
-                    class="learn-scope-reset-btn"
-                    onclick="setLearnOfficeScope('all')"
-                  >
-                    All Offices
-                  </button>
-                </div>
-
                 <div class="learn-overview-top">
                   <div class="learn-ring-wrap">
                     <svg class="learn-ring-svg" viewBox="0 0 100 100">
@@ -5933,14 +5914,71 @@
                 </div>
               </div>
 
-              <!-- 2-Tier Filter Bar: Row 1 (Offices) + Row 2 (Categories) + Row 3 (Smart Mix) -->
+              <!-- 2-Tier Filter Bar: Row 1 (Searchable Office Picker) + Row 2 (Categories) + Row 3 (Smart Mix) -->
               <div class="dir-filter-bar learn-filter-bar">
                 <div
-                  id="learn-filter-chips"
-                  class="dir-filter-chips"
-                  role="group"
-                  aria-label="Select Delivery Office"
-                ></div>
+                  class="dup-office-picker-btn learn-office-picker-btn"
+                  id="learn-office-picker-btn"
+                >
+                  <button
+                    type="button"
+                    class="dup-office-picker-main"
+                    onclick="toggleLearnOfficePanel('learn')"
+                    aria-expanded="false"
+                  >
+                    <span>🏢</span>
+                    <span
+                      id="learn-office-picker-label"
+                      class="dup-office-picker-text"
+                      >All Offices</span
+                    >
+                    <span class="dup-office-caret" aria-hidden="true">▾</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="clear-learn-office-btn"
+                    class="dup-office-clear-btn hidden"
+                    onclick="event.stopPropagation(); setLearnOfficeScope('all')"
+                    title="Show All Offices"
+                    aria-label="Show All Offices"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div
+                  id="learn-office-panel"
+                  class="dup-office-panel learn-office-panel hidden"
+                >
+                  <div class="learn-office-panel-top">
+                    <div
+                      class="search-input-wrapper filter-wrapper dup-office-panel-search"
+                    >
+                      <span class="filter-icon">🔍</span>
+                      <input
+                        type="search"
+                        id="learn-office-filter"
+                        placeholder="Search office or PIN (e.g. 226)..."
+                        oninput="handleLearnOfficeFilterInput('learn')"
+                        autocomplete="off"
+                        aria-label="Search delivery office by name or PIN"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      id="learn-office-sort-btn"
+                      class="learn-office-sort-btn"
+                      onclick="toggleLearnOfficePickerSort()"
+                      title="Toggle sort between A–Z and Lowest Mastery"
+                    >
+                      ↕ A–Z
+                    </button>
+                  </div>
+                  <div
+                    id="learn-office-list"
+                    class="dup-office-list learn-office-list"
+                  ></div>
+                </div>
 
                 <div
                   id="learn-category-chips"
@@ -6106,15 +6144,74 @@
                     </div>
                   </div>
 
-                  <!-- Deck Scope Chips (Synced with Learn: Offices + Categories) -->
+                  <!-- Deck Scope Picker (Synced with Learn: Offices + Categories) -->
                   <div class="quiz-setup-section">
                     <span class="appr-filter-label">Delivery Office</span>
                     <div
-                      id="quiz-filter-chips"
-                      class="dir-filter-chips"
-                      role="group"
-                      aria-label="Quiz office scope"
-                    ></div>
+                      class="dup-office-picker-btn"
+                      id="quiz-office-picker-btn"
+                    >
+                      <button
+                        type="button"
+                        class="dup-office-picker-main"
+                        onclick="toggleLearnOfficePanel('quiz')"
+                        aria-expanded="false"
+                      >
+                        <span>🏢</span>
+                        <span
+                          id="quiz-office-picker-label"
+                          class="dup-office-picker-text"
+                          >All Offices</span
+                        >
+                        <span class="dup-office-caret" aria-hidden="true"
+                          >▾</span
+                        >
+                      </button>
+                      <button
+                        type="button"
+                        id="clear-quiz-office-btn"
+                        class="dup-office-clear-btn hidden"
+                        onclick="event.stopPropagation(); setLearnOfficeScope('all')"
+                        title="Show All Offices"
+                        aria-label="Show All Offices"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    <div
+                      id="quiz-office-panel"
+                      class="dup-office-panel learn-office-panel hidden"
+                    >
+                      <div class="learn-office-panel-top">
+                        <div
+                          class="search-input-wrapper filter-wrapper dup-office-panel-search"
+                        >
+                          <span class="filter-icon">🔍</span>
+                          <input
+                            type="search"
+                            id="quiz-office-filter"
+                            placeholder="Search office or PIN (e.g. 226)..."
+                            oninput="handleLearnOfficeFilterInput('quiz')"
+                            autocomplete="off"
+                            aria-label="Search quiz delivery office by name or PIN"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          id="quiz-office-sort-btn"
+                          class="learn-office-sort-btn"
+                          onclick="toggleLearnOfficePickerSort()"
+                          title="Toggle sort between A–Z and Lowest Mastery"
+                        >
+                          ↕ A–Z
+                        </button>
+                      </div>
+                      <div
+                        id="quiz-office-list"
+                        class="dup-office-list learn-office-list"
+                      ></div>
+                    </div>
 
                     <span class="appr-filter-label" style="margin-top: 10px">
                       Address Category
