@@ -2737,6 +2737,41 @@ function filterHelpGuide(resetScroll = false) {
       return;
     }
 
+    const openAcDropdown = currentInput
+      .closest(".autocomplete-wrapper")
+      ?.querySelector(".autocomplete-dropdown.show");
+    if (openAcDropdown) {
+      if (
+        typeof isOfficeInputLocked === "function" &&
+        isOfficeInputLocked(currentInput)
+      ) {
+        closeAllDropdowns();
+      } else {
+        const firstOption = openAcDropdown.querySelector(
+          ".autocomplete-item[onclick]"
+        );
+        if (firstOption) {
+          firstOption.click();
+          if (document.activeElement === currentInput) currentInput.blur();
+          return;
+        }
+      }
+    }
+
+    const openOfficePanel = currentInput.closest(
+      ".dup-office-panel:not(.hidden)"
+    );
+    if (openOfficePanel) {
+      const firstOption = openOfficePanel.querySelector(
+        ".dup-office-option[onclick]"
+      );
+      if (firstOption) {
+        firstOption.click();
+        if (document.activeElement === currentInput) currentInput.blur();
+        return;
+      }
+    }
+
     if (
       currentInput.id === "members-filter-input" ||
       currentInput.id === "approvals-search-input" ||
@@ -2744,9 +2779,7 @@ function filterHelpGuide(resetScroll = false) {
       currentInput.id === "help-search-input" ||
       currentInput.id === "dup-search-input" ||
       currentInput.id === "past-batches-search" ||
-      currentInput.id === "bsum-search-input" ||
-      currentInput.id === "learn-office-filter" ||
-      currentInput.id === "quiz-office-filter"
+      currentInput.id === "bsum-search-input"
     ) {
       currentInput.blur();
       if (
@@ -2761,19 +2794,6 @@ function filterHelpGuide(resetScroll = false) {
         applyFeedbackFilters();
       }
       return;
-    }
-
-    const openAcDropdown = currentInput
-      .closest(".autocomplete-wrapper")
-      ?.querySelector(".autocomplete-dropdown.show");
-    if (openAcDropdown) {
-      const firstOption = openAcDropdown.querySelector(
-        ".autocomplete-item[onclick]"
-      );
-      if (firstOption) {
-        firstOption.click();
-        return;
-      }
     }
 
     if (typeof closeAllDropdowns === "function") {
@@ -2831,12 +2851,18 @@ function filterHelpGuide(resetScroll = false) {
       input.id === "dup-search-input" ||
       input.id === "past-batches-search" ||
       input.id === "bsum-search-input" ||
-      input.id === "learn-office-filter" ||
-      input.id === "quiz-office-filter" ||
       input.id === "refv-find-input" ||
       input.id === "refv-batch-filter"
     ) {
       input.setAttribute("enterkeyhint", "search");
+      return;
+    }
+
+    if (
+      input.closest(".autocomplete-wrapper") ||
+      input.closest(".dup-office-panel")
+    ) {
+      input.setAttribute("enterkeyhint", "done");
       return;
     }
 

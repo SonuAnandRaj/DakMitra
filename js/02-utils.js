@@ -496,6 +496,55 @@ function scheduleOfficeBlurCleanup(inputEl, clearBtnOrId = null, delay = 220) {
   }, delay);
 }
 
+// Shared smart ranker for ALL office dropdowns (0 = best match, -1 = no match).
+// Ensures 3-digit PIN suffixes (e.g. "312" -> Chilh SO 231312, "313" -> Jigna RS SO 231313)
+// always rank #1 ahead of mid-PIN substring hits (like 2[312]05 or 2[313]02).
+function rankOfficeDropdownMatch(officeName, pin, rawQuery, extraText = "") {
+  const q = String(rawQuery || "")
+    .trim()
+    .toLowerCase();
+  if (!q) return 0;
+
+  const off = String(officeName || "")
+    .trim()
+    .toLowerCase();
+  const pinStr = String(pin || "")
+    .trim()
+    .toLowerCase();
+  const extra = String(extraText || "")
+    .trim()
+    .toLowerCase();
+
+  if (/^\d+$/.test(q)) {
+    if (pinStr === q) return 0;
+    if (q.length === 3 && pinStr.endsWith(q)) return 1;
+    if (pinStr.endsWith(q)) return 2;
+    if (pinStr.startsWith(q)) return 3;
+    if (pinStr.includes(q)) return 4;
+    if (off.includes(q) || (extra && extra.includes(q))) return 5;
+    return -1;
+  }
+
+  if (off === q) return 0;
+  if (off.startsWith(q)) return 1;
+  if (off.includes(" " + q)) return 2;
+  if (off.includes(q)) return 3;
+  if (pinStr && pinStr.includes(q)) return 4;
+  if (extra && extra.includes(q)) return 5;
+
+  if (q.length >= 2 && typeof postalPhoneticKey === "function") {
+    const qPhon = postalPhoneticKey(q);
+    const offPhon = postalPhoneticKey(off);
+    if (qPhon && offPhon) {
+      if (offPhon === qPhon) return 2;
+      if (offPhon.startsWith(qPhon)) return 3;
+      if (offPhon.includes(qPhon)) return 4;
+    }
+  }
+
+  return -1;
+}
+
 // --- SHARED TAP-TO-REVEAL ADMIN ACTIONS DRAWER (Approvals, History & Duplicates) ---
 function toggleCardAdminActions(cardEl, event) {
   if (!cardEl) return;

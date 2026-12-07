@@ -459,19 +459,32 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
     return o.office_type === oType;
   });
 
-  const q = isLocked ? "" : rawVal.trim().toLowerCase();
+  const q = isLocked ? "" : rawVal.trim();
   if (q) {
-    pool = pool.filter((o) => {
-      const hay = `${o.office_name || ""} ${o.pin || ""} ${
-        o.parent_office_name || ""
-      }`.toLowerCase();
-      return hay.includes(q);
-    });
+    pool = pool
+      .map((o) => ({
+        item: o,
+        rank: rankOfficeDropdownMatch(
+          o.office_name,
+          o.pin,
+          q,
+          o.parent_office_name || ""
+        ),
+      }))
+      .filter((x) => x.rank >= 0)
+      .sort(
+        (a, b) =>
+          a.rank - b.rank ||
+          String(a.item.office_name || "").localeCompare(
+            String(b.item.office_name || "")
+          )
+      )
+      .map((x) => x.item);
+  } else {
+    pool.sort((a, b) =>
+      String(a.office_name || "").localeCompare(String(b.office_name || ""))
+    );
   }
-
-  pool.sort((a, b) =>
-    String(a.office_name || "").localeCompare(String(b.office_name || ""))
-  );
 
   if (pool.length === 0) {
     dropdown.innerHTML = `<div class="autocomplete-item" style="cursor:default; color:var(--text-light); font-size:13px;">No matching ${escapeHTML(
@@ -481,8 +494,9 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
     return;
   }
 
+  dropdown.scrollTop = 0;
   dropdown.innerHTML = pool
-    .map((o) => {
+    .map((o, idx) => {
       const boArg = o.branch_office_id ? String(o.branch_office_id) : "";
       const tagText = o.is_non_delivery
         ? `ND • ${o.parent_office_name || o.pin || ""}`
@@ -490,12 +504,13 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
         ? String(o.pin)
         : o.office_type;
       const isSelected = Boolean(
-        isLocked &&
+        (isLocked &&
           st.officeId &&
           Number(o.id) === Number(st.officeId) &&
           Boolean(o.is_non_delivery) === Boolean(st.isNonDeliverySo) &&
           (!o.is_non_delivery ||
-            Number(o.branch_office_id) === Number(st.branchOfficeId))
+            Number(o.branch_office_id) === Number(st.branchOfficeId))) ||
+          (q && idx === 0)
       );
 
       return `<div class="autocomplete-item${
@@ -587,13 +602,22 @@ async function handleProfileBoSearchInput(scope, inputEl) {
   let bos = await ensureSignupBosLoaded(st.officeId);
   if (inputEl._officeSearchSeq !== reqSeq || inputEl._officeBlurTimer) return;
 
-  const q = isLocked ? "" : rawVal.trim().toLowerCase();
+  const q = isLocked ? "" : rawVal.trim();
   if (q) {
-    bos = bos.filter((b) =>
-      String(b.office_name || "")
-        .toLowerCase()
-        .includes(q)
-    );
+    bos = bos
+      .map((b) => ({
+        item: b,
+        rank: rankOfficeDropdownMatch(b.office_name, "", q),
+      }))
+      .filter((x) => x.rank >= 0)
+      .sort(
+        (a, b) =>
+          a.rank - b.rank ||
+          String(a.item.office_name || "").localeCompare(
+            String(b.item.office_name || "")
+          )
+      )
+      .map((x) => x.item);
   }
 
   if (bos.length === 0) {
@@ -604,12 +628,14 @@ async function handleProfileBoSearchInput(scope, inputEl) {
     return;
   }
 
+  dropdown.scrollTop = 0;
   dropdown.innerHTML = bos
-    .map((b) => {
+    .map((b, idx) => {
       const isSelected = Boolean(
-        isLocked &&
+        (isLocked &&
           st.branchOfficeId &&
-          Number(b.id) === Number(st.branchOfficeId)
+          Number(b.id) === Number(st.branchOfficeId)) ||
+          (q && idx === 0)
       );
       return `<div class="autocomplete-item${
         isSelected ? " is-selected" : ""

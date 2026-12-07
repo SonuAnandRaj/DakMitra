@@ -799,14 +799,15 @@ async function handleApprovalsUserInput(inputEl) {
     return;
   }
 
+  dropdown.scrollTop = 0;
   dropdown.innerHTML = matches
-    .map((m) => {
+    .map((m, idx) => {
       const mName = m.name || "DakMitra User";
       const empId = m.employee_id || "No ID";
       const initial = mName.trim().charAt(0).toUpperCase() || "U";
       return `
         <div
-          class="autocomplete-item"
+          class="autocomplete-item${q && idx === 0 ? " is-selected" : ""}"
           onpointerdown="event.preventDefault()"
           onclick="selectApprovalsUser('${escapeForOnclick(
             m.id

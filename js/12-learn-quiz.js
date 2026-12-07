@@ -787,27 +787,37 @@ function renderLearnOfficeList(scope, catalogOverride = null) {
     document.getElementById(`${scope}-office-filter`)?.value || ""
   ).trim();
   const q = rawQ.toLowerCase();
-  const qPhon = q.length >= 2 && /[a-z]/i.test(q) ? postalPhoneticKey(q) : "";
 
   const activeLower = isSingleOfficeLearnScope()
     ? String(learnState.officeScope).trim().toLowerCase()
     : "";
 
-  let matched = offices.filter((o) => {
-    if (!q) return true;
-    if (o.office.toLowerCase().includes(q)) return true;
-    if (o.pin && o.pin.includes(q)) return true;
-    if (qPhon && postalPhoneticKey(o.office).includes(qPhon)) return true;
-    return false;
-  });
-
-  if (learnState.officePickerSort === "mastery") {
-    matched.sort(
+  let matched;
+  if (rawQ) {
+    matched = offices
+      .map((o) => ({
+        item: o,
+        rank: rankOfficeDropdownMatch(o.office, o.pin, rawQ),
+      }))
+      .filter((x) => x.rank >= 0)
+      .sort((a, b) => {
+        if (a.rank !== b.rank) return a.rank - b.rank;
+        if (learnState.officePickerSort === "mastery") {
+          const pctDiff = a.item.pct - b.item.pct;
+          if (pctDiff !== 0) return pctDiff;
+          const cntDiff = b.item.count - a.item.count;
+          if (cntDiff !== 0) return cntDiff;
+        }
+        return a.item.office.localeCompare(b.item.office);
+      })
+      .map((x) => x.item);
+  } else if (learnState.officePickerSort === "mastery") {
+    matched = [...offices].sort(
       (a, b) =>
         a.pct - b.pct || b.count - a.count || a.office.localeCompare(b.office)
     );
   } else {
-    matched.sort((a, b) => a.office.localeCompare(b.office));
+    matched = [...offices].sort((a, b) => a.office.localeCompare(b.office));
   }
 
   if (matched.length === 0) {
@@ -854,16 +864,17 @@ function renderLearnOfficeList(scope, catalogOverride = null) {
   }
 
   const rowsHtml = listItems
-    .map((o) =>
+    .map((o, idx) =>
       buildLearnOfficeOptionHTML(
         o,
-        o.office.toLowerCase() === activeLower,
+        Boolean(o.office.toLowerCase() === activeLower || (rawQ && idx === 0)),
         false
       )
     )
     .join("");
 
   listEl.innerHTML = pinnedHtml + rowsHtml;
+  if (rawQ) listEl.scrollTop = 0;
 }
 
 function syncLearnOfficePickerUI(catalogOverride = null) {

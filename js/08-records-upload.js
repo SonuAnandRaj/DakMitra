@@ -2472,30 +2472,39 @@ function renderOfficeAutocomplete({
   const officeMap = getOfficePinMap();
 
   if (dropdownEl) {
+    const q = isLocked ? "" : val.trim();
     let matchedOffices = Array.from(officeMap.keys());
-    const q = isLocked ? "" : val.trim().toLowerCase();
     if (q) {
-      matchedOffices = matchedOffices.filter((o) => {
-        const pin = String(officeMap.get(o) || "").toLowerCase();
-        return o.toLowerCase().includes(q) || pin.includes(q);
-      });
+      matchedOffices = matchedOffices
+        .map((o) => ({
+          office: o,
+          rank: rankOfficeDropdownMatch(o, officeMap.get(o), q),
+        }))
+        .filter((x) => x.rank >= 0)
+        .sort((a, b) => a.rank - b.rank || a.office.localeCompare(b.office))
+        .map((x) => x.office);
+    } else {
+      matchedOffices.sort((a, b) => a.localeCompare(b));
     }
-    matchedOffices.sort();
 
     if (matchedOffices.length === 0) {
       dropdownEl.innerHTML = `<div class="autocomplete-item" style="cursor:default; color:var(--text-light); font-size:13px;">No matching office found</div>`;
       dropdownEl.classList.add("show");
     } else {
       dropdownEl.innerHTML = matchedOffices
-        .map((office) =>
+        .map((office, idx) =>
           buildOfficeOptionHTML(
             office,
             officeMap.get(office),
             mode,
-            Boolean(selectedLower && office.toLowerCase() === selectedLower)
+            Boolean(
+              (selectedLower && office.toLowerCase() === selectedLower) ||
+                (q && idx === 0)
+            )
           )
         )
         .join("");
+      dropdownEl.scrollTop = 0;
       dropdownEl.classList.add("show");
     }
   }

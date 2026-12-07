@@ -5010,22 +5010,39 @@ function renderDuplicatesOfficeList() {
   const listEl = document.getElementById("dup-office-list");
   if (!listEl) return;
 
-  const q = (document.getElementById("dup-office-filter")?.value || "")
-    .trim()
-    .toLowerCase();
+  const rawQ = (
+    document.getElementById("dup-office-filter")?.value || ""
+  ).trim();
   const officeCounts = getDuplicatesOfficeCountsMap();
   const activeLower = dupModalState.officeFilter.toLowerCase();
 
-  const matched = Array.from(officeCounts.entries())
-    .filter(([off]) => !q || off.toLowerCase().includes(q))
-    .sort((a, b) => a[0].localeCompare(b[0]));
+  let matched = Array.from(officeCounts.entries()).map(([off, cnt]) => {
+    const pin =
+      typeof getDeliveryOfficeByName === "function"
+        ? String(getDeliveryOfficeByName(off)?.pin || "")
+        : "";
+    return {
+      off,
+      cnt,
+      pin,
+      rank: rawQ ? rankOfficeDropdownMatch(off, pin, rawQ) : 0,
+    };
+  });
+
+  if (rawQ) {
+    matched = matched
+      .filter((x) => x.rank >= 0)
+      .sort((a, b) => a.rank - b.rank || a.off.localeCompare(b.off));
+  } else {
+    matched.sort((a, b) => a.off.localeCompare(b.off));
+  }
 
   if (matched.length === 0) {
     listEl.innerHTML = `<div style="text-align: center; padding: 12px 8px; font-size: 12.5px; color: var(--text-light);">No matching offices found.</div>`;
     return;
   }
 
-  const allBtnHtml = !q
+  const allBtnHtml = !rawQ
     ? `<button
          type="button"
          class="dup-office-option ${!activeLower ? "is-selected" : ""}"
@@ -5037,21 +5054,26 @@ function renderDuplicatesOfficeList() {
     : "";
 
   const itemsHtml = matched
-    .map(([off, cnt]) => {
-      const isSel = off.toLowerCase() === activeLower;
+    .map(({ off, cnt, pin }, idx) => {
+      const isSel = Boolean(
+        off.toLowerCase() === activeLower || (rawQ && idx === 0)
+      );
       return `
         <button
           type="button"
           class="dup-office-option ${isSel ? "is-selected" : ""}"
           onclick="selectDuplicatesOffice('${escapeForOnclick(off)}')"
         >
-          <span class="dup-office-option-name">🏢 ${escapeHTML(off)}</span>
+          <span class="dup-office-option-name">🏢 ${escapeHTML(off)}${
+        pin ? ` • ${escapeHTML(pin)}` : ""
+      }</span>
           <span class="dup-office-option-count">${cnt}</span>
         </button>`;
     })
     .join("");
 
   listEl.innerHTML = allBtnHtml + itemsHtml;
+  if (rawQ) listEl.scrollTop = 0;
 }
 
 function syncDuplicatesOfficeFilterUI() {
