@@ -66,6 +66,9 @@ const learnState = {
     timerInterval: null,
     timeLeft: 10,
     autoNextTimer: null,
+    paused: false,
+    pausedAutoNext: false,
+    elapsedBeforePauseMs: 0,
     customPool: null,
   },
   masterySortLowest: true,
@@ -1653,11 +1656,70 @@ function switchLearnTab(tab) {
   }
 }
 
+function startQuizQuestionTimer() {
+  const q = learnState.quiz;
+  if (q.timerInterval) {
+    clearInterval(q.timerInterval);
+    q.timerInterval = null;
+  }
+  const timerPill = document.getElementById("quiz-timer-pill");
+  if (!q.timerEnabled) {
+    timerPill?.classList.add("hidden");
+    return;
+  }
+  if (timerPill) {
+    timerPill.classList.remove("hidden");
+    timerPill.classList.toggle("is-urgent", q.timeLeft <= 3);
+    timerPill.textContent = `⏱ ${Math.max(0, q.timeLeft)}s`;
+  }
+  if (!q.active || q.answered || q.paused || q.timeLeft <= 0) return;
+
+  q.timerInterval = setInterval(() => {
+    if (!q.active || q.answered || q.paused) {
+      clearInterval(q.timerInterval);
+      q.timerInterval = null;
+      return;
+    }
+    q.timeLeft--;
+    if (timerPill) {
+      timerPill.textContent = `⏱ ${Math.max(0, q.timeLeft)}s`;
+      timerPill.classList.toggle("is-urgent", q.timeLeft <= 3);
+    }
+    if (q.timeLeft <= 0) {
+      handleQuizTimeout();
+    }
+  }, 1000);
+}
+
+function resumeLearnView() {
+  const q = learnState.quiz;
+  if (!q.active || !q.paused) return;
+
+  q.paused = false;
+  if (!q.answered) {
+    q.questionStartMs = performance.now();
+    if (q.timerEnabled) {
+      if (q.timeLeft <= 0) handleQuizTimeout();
+      else startQuizQuestionTimer();
+    }
+  } else if (q.pausedAutoNext) {
+    q.pausedAutoNext = false;
+    q.autoNextTimer = setTimeout(() => {
+      advanceQuizQuestion();
+    }, 1000);
+  }
+}
+
 function renderLearnView() {
   pruneDeletedLearnCards();
   renderLearnOverview();
   renderLearnFilterChips();
-  switchLearnTab(learnState.activeTab);
+
+  if (learnState.quiz.active) {
+    resumeLearnView();
+  } else {
+    switchLearnTab(learnState.activeTab);
+  }
 
   if (
     navigator.onLine &&
@@ -1668,29 +1730,66 @@ function renderLearnView() {
   }
 }
 
-function pauseOrLeaveLearnView() {
+function pauseOrLeaveLearnView(forceAbort = false) {
   if ("speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
-  if (learnState.quiz.timerInterval) {
-    clearInterval(learnState.quiz.timerInterval);
-    learnState.quiz.timerInterval = null;
+  const q = learnState.quiz;
+
+  if (q.timerInterval) {
+    clearInterval(q.timerInterval);
+    q.timerInterval = null;
   }
-  if (learnState.quiz.autoNextTimer) {
-    clearTimeout(learnState.quiz.autoNextTimer);
-    learnState.quiz.autoNextTimer = null;
+
+  const hadAutoNext = Boolean(q.autoNextTimer);
+  if (q.autoNextTimer) {
+    clearTimeout(q.autoNextTimer);
+    q.autoNextTimer = null;
   }
-  if (learnState.quiz.active) {
-    const hadAnswers = learnState.quiz.index > 0 || learnState.quiz.answered;
-    learnState.quiz.active = false;
-    learnState.quiz.customPool = null;
+
+  if (!q.active) return;
+
+  if (forceAbort) {
+    const hadAnswers = q.index > 0 || q.answered;
+    q.active = false;
+    q.paused = false;
+    q.pausedAutoNext = false;
+    q.elapsedBeforePauseMs = 0;
+    q.customPool = null;
     if (hadAnswers) scheduleLearnCloudSync(400);
     document.getElementById("learn-top-controls")?.classList.remove("hidden");
     document.getElementById("quiz-active-view")?.classList.add("hidden");
     document.getElementById("quiz-summary-view")?.classList.add("hidden");
     document.getElementById("quiz-setup-view")?.classList.remove("hidden");
+    return;
+  }
+
+  // Pause in-place so returning to Learn resumes the exact question & timer
+  if (!q.paused) {
+    q.paused = true;
+    if (!q.answered && q.questionStartMs > 0) {
+      q.elapsedBeforePauseMs += Math.max(
+        0,
+        performance.now() - q.questionStartMs
+      );
+    }
+    if (q.answered && hadAutoNext) {
+      q.pausedAutoNext = true;
+    }
   }
 }
+
+document.addEventListener("visibilitychange", () => {
+  const learnActive = Boolean(
+    document.getElementById("view-learn")?.classList.contains("active")
+  );
+  if (!learnActive || !learnState.quiz.active) return;
+  if (document.visibilityState === "hidden") {
+    pauseOrLeaveLearnView(false);
+  } else {
+    resumeLearnView();
+  }
+});
 
 function handleLearnBackNavigation() {
   const viewEl = document.getElementById("view-learn");
@@ -1716,22 +1815,37 @@ function handleLearnBackNavigation() {
 function onLearnDatabaseUpdated() {
   pruneDeletedLearnCards();
   updateSidebarLearnBadge();
-  if (document.getElementById("view-learn")?.classList.contains("active")) {
-    renderLearnOverview();
-    renderLearnFilterChips();
-    if (learnState.activeTab === "learn") {
+  const isLearnActive = Boolean(
+    document.getElementById("view-learn")?.classList.contains("active")
+  );
+  if (!isLearnActive) {
+    window.markViewDirty?.("learn");
+    return;
+  }
+
+  renderLearnOverview();
+  renderLearnFilterChips();
+
+  if (learnState.activeTab === "learn") {
+    const cur = learnState.fcCurrentRecord;
+    const stillValid =
+      cur &&
+      cachedPostOffices.some(
+        (r) => String(r.id) === String(cur.id) && !isUnverifiedRecord(r)
+      );
+    if (!stillValid) {
       loadNextFlashcard();
-    } else if (
-      learnState.activeTab === "mastery" &&
-      typeof renderMasteryTab === "function"
-    ) {
-      renderMasteryTab();
     }
+  } else if (
+    learnState.activeTab === "mastery" &&
+    typeof renderMasteryTab === "function"
+  ) {
+    renderMasteryTab();
   }
 }
 
 function resetLearnMemoryState() {
-  pauseOrLeaveLearnView();
+  pauseOrLeaveLearnView(true);
   clearTimeout(learnState.syncTimer);
   learnState.progress = null;
   learnState.loadedForUserId = null;
@@ -2423,6 +2537,9 @@ function renderQuizQuestion() {
   const q = learnState.quiz;
   stopQuizTimers();
   q.answered = false;
+  q.paused = false;
+  q.pausedAutoNext = false;
+  q.elapsedBeforePauseMs = 0;
   q.questionStartMs = performance.now();
 
   const item = q.questions[q.index];
@@ -2555,26 +2672,8 @@ function renderQuizQuestion() {
   }
 
   // Start Rapid-Fire Timer if enabled
-  const timerPill = document.getElementById("quiz-timer-pill");
-  if (q.timerEnabled) {
-    q.timeLeft = 10;
-    if (timerPill) {
-      timerPill.classList.remove("hidden", "is-urgent");
-      timerPill.textContent = `⏱ ${q.timeLeft}s`;
-    }
-    q.timerInterval = setInterval(() => {
-      q.timeLeft--;
-      if (timerPill) {
-        timerPill.textContent = `⏱ ${Math.max(0, q.timeLeft)}s`;
-        timerPill.classList.toggle("is-urgent", q.timeLeft <= 3);
-      }
-      if (q.timeLeft <= 0) {
-        handleQuizTimeout();
-      }
-    }, 1000);
-  } else if (timerPill) {
-    timerPill.classList.add("hidden");
-  }
+  q.timeLeft = 10;
+  startQuizQuestionTimer();
 
   const viewEl = document.getElementById("view-learn");
   if (viewEl) viewEl.scrollTop = 0;
@@ -2774,8 +2873,13 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText) {
 
   const elapsedMs = Math.max(
     200,
-    Math.round(performance.now() - q.questionStartMs)
+    Math.round(
+      (q.elapsedBeforePauseMs || 0) + (performance.now() - q.questionStartMs)
+    )
   );
+  q.elapsedBeforePauseMs = 0;
+  q.paused = false;
+  q.pausedAutoNext = false;
   q.totalMs += elapsedMs;
 
   if (isCorrect) {

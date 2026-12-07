@@ -1,4 +1,4 @@
-const CACHE_NAME = "po-directory-v91";
+const CACHE_NAME = "po-directory-v92";
 const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
 const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v3";
 
@@ -43,8 +43,14 @@ const CDN_ASSETS = [
 const GOOGLE_FONT_CSS_URL =
   "https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap";
 
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener("install", (event) => {
-  self.skipWaiting();
+  if (IS_LOCAL_DEV) self.skipWaiting();
   event.waitUntil(
     Promise.all([
       caches.open(CACHE_NAME).then((cache) =>
@@ -209,82 +215,4 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(responsePromise);
   event.waitUntil(responsePromise.then(() => pendingCacheWrite));
-});
-
-self.addEventListener("push", (event) => {
-  let payload = {};
-  try {
-    payload = event.data ? event.data.json() : {};
-  } catch (_) {
-    payload = { body: event.data ? event.data.text() : "" };
-  }
-
-  const title = String(payload.title || "DakMitra Admin Alert");
-  const body = String(
-    payload.body || "New Superadmin update requires attention."
-  );
-  const badgeCount = Math.max(0, Number(payload.badgeCount ?? 1) || 0);
-  const targetTab = payload.targetTab === "users" ? "users" : "alerts";
-  const tag = String(payload.tag || "dakmitra-superadmin-badge");
-
-  const tasks = [];
-
-  if (typeof self.registration?.showNotification === "function") {
-    tasks.push(
-      self.registration.showNotification(title, {
-        body,
-        icon: "./icon-192.png",
-        badge: "./icon-192.png",
-        tag,
-        renotify: true,
-        data: { targetTab, badgeCount },
-      })
-    );
-  }
-
-  if (typeof self.navigator?.setAppBadge === "function") {
-    const badgeTask =
-      badgeCount > 0
-        ? self.navigator.setAppBadge(badgeCount)
-        : self.navigator.clearAppBadge();
-    tasks.push(Promise.resolve(badgeTask).catch(() => {}));
-  }
-
-  if (tasks.length > 0) {
-    event.waitUntil(Promise.allSettled(tasks));
-  }
-});
-
-self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const targetTab =
-    event.notification?.data?.targetTab === "users" ? "users" : "alerts";
-
-  event.waitUntil(
-    (async () => {
-      const allClients = await self.clients.matchAll({
-        type: "window",
-        includeUncontrolled: true,
-      });
-
-      for (const client of allClients) {
-        if (client.url.startsWith(self.location.origin)) {
-          client.postMessage({
-            type: "DAKMITRA_OPEN_SUPERADMIN_TAB",
-            tab: targetTab,
-          });
-          if (typeof client.focus === "function") {
-            await client.focus();
-          }
-          return;
-        }
-      }
-
-      if (typeof self.clients.openWindow === "function") {
-        await self.clients.openWindow(
-          `./?saTab=${encodeURIComponent(targetTab)}`
-        );
-      }
-    })()
-  );
 });

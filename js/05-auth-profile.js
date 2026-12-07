@@ -237,7 +237,7 @@ function formatProfileOfficeDisplay(profileData) {
 function syncEditProfileAdminPauseNote() {
   const noteEl = document.getElementById("edit-profile-admin-pause-note");
   if (!noteEl) return;
-  if (isCurrentUserSuperadmin) {
+  if (isCurrentUserSuperadmin || isCurrentUserAdmin) {
     noteEl.classList.add("hidden");
     return;
   }
@@ -1973,6 +1973,11 @@ function clearSessionCachesAndState() {
   membersDirectoryLoaded = false;
   if (typeof userProfileCache !== "undefined") userProfileCache.clear();
 
+  if (typeof resetAllViewRenderState === "function") {
+    resetAllViewRenderState();
+  }
+  lastRenderedProfileSig = "";
+  lastMembersRenderedSig = "";
   document.getElementById("maintenance-overlay")?.classList.remove("show");
   if (typeof closeAllDirectoryActionTrays === "function") {
     closeAllDirectoryActionTrays();
@@ -2236,6 +2241,8 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // --- PROFILE RENDER & EDIT ---
+let lastRenderedProfileSig = "";
+
 function renderUserProfileUI(profileData, userEmail) {
   const name = profileData?.name || userEmail.split("@")[0] || "User";
   const designation = profileData?.designation || "Employee";
@@ -2243,6 +2250,30 @@ function renderUserProfileUI(profileData, userEmail) {
   const mobile = profileData?.mobile || "Not Set";
   const avatarUrl = profileData?.avatar_url || null;
   const initial = name.charAt(0).toUpperCase();
+  const officeDisplay = formatProfileOfficeDisplay(profileData);
+
+  const profileSig = [
+    name,
+    designation,
+    empId,
+    mobile,
+    userEmail,
+    avatarUrl || "",
+    profileData?.show_mobile !== false ? "1" : "0",
+    profileData?.office_type || "",
+    profileData?.office_id || "",
+    profileData?.branch_office_id || "",
+    officeDisplay.primary || "",
+    officeDisplay.secondary || "",
+    profileData?.office_admin_verified ? "1" : "0",
+    isCurrentUserAdmin ? "1" : "0",
+  ].join("|");
+
+  if (profileSig === lastRenderedProfileSig) {
+    pingUserLastSeen(false);
+    return;
+  }
+  lastRenderedProfileSig = profileSig;
 
   document.getElementById("user-name-display").textContent = name;
   document.getElementById("user-designation-display").textContent = designation;
@@ -2254,7 +2285,6 @@ function renderUserProfileUI(profileData, userEmail) {
   document.getElementById("profile-page-mobile").textContent = mobile;
   document.getElementById("profile-page-email").textContent = userEmail;
 
-  const officeDisplay = formatProfileOfficeDisplay(profileData);
   const officePageEl = document.getElementById("profile-page-office");
   const officeSubEl = document.getElementById("profile-page-office-sub");
   if (officePageEl) {
@@ -2281,39 +2311,50 @@ function renderUserProfileUI(profileData, userEmail) {
     officeSubEl.classList.toggle("hidden", subParts.length === 0);
   }
 
-  const nameInput = document.getElementById("edit-profile-name");
-  const mobileInput = document.getElementById("edit-profile-mobile");
-  const desigSelect = document.getElementById("edit-profile-designation");
-  if (nameInput) nameInput.value = name;
-  if (mobileInput) mobileInput.value = profileData?.mobile || "";
-  if (desigSelect) {
-    const rawDesig = profileData?.designation || "";
-    const hasOption = Array.from(desigSelect.options).some(
-      (opt) => opt.value === rawDesig && rawDesig !== ""
+  // Avoid clobbering the Edit Profile form while the user is actively typing in it
+  const editCard = document.querySelector("#view-profile .profile-edit-card");
+  const isEditingForm = Boolean(
+    editCard &&
+      document.activeElement &&
+      editCard.contains(document.activeElement)
+  );
+  if (!isEditingForm) {
+    const nameInput = document.getElementById("edit-profile-name");
+    const mobileInput = document.getElementById("edit-profile-mobile");
+    const desigSelect = document.getElementById("edit-profile-designation");
+    if (nameInput) nameInput.value = name;
+    if (mobileInput) mobileInput.value = profileData?.mobile || "";
+    if (desigSelect) {
+      const rawDesig = profileData?.designation || "";
+      const hasOption = Array.from(desigSelect.options).some(
+        (opt) => opt.value === rawDesig && rawDesig !== ""
+      );
+      desigSelect.value = hasOption ? rawDesig : "";
+    }
+    hydrateEditProfileOfficePicker(profileData);
+
+    const showMobileToggle = document.getElementById(
+      "edit-profile-show-mobile"
     );
-    desigSelect.value = hasOption ? rawDesig : "";
-  }
-  hydrateEditProfileOfficePicker(profileData);
-
-  const showMobileToggle = document.getElementById("edit-profile-show-mobile");
-  if (showMobileToggle) {
-    showMobileToggle.checked = profileData?.show_mobile !== false;
+    if (showMobileToggle) {
+      showMobileToggle.checked = profileData?.show_mobile !== false;
+    }
   }
 
-  const topAvatar = document.getElementById("top-profile-btn");
-  const sidebarAvatar = document.getElementById("avatar-letter");
-  const pageAvatar = document.getElementById("profile-page-avatar");
-
-  if (avatarUrl) {
-    const imgTag = `<img src="${escapeHTML(avatarUrl)}" alt="Profile" />`;
-    if (topAvatar) topAvatar.innerHTML = imgTag;
-    sidebarAvatar.innerHTML = imgTag;
-    pageAvatar.innerHTML = imgTag;
-  } else {
-    if (topAvatar) topAvatar.textContent = initial;
-    sidebarAvatar.textContent = initial;
-    pageAvatar.textContent = initial;
-  }
+  const avatarKey = avatarUrl ? `img:${avatarUrl}` : `txt:${initial}`;
+  [
+    document.getElementById("top-profile-btn"),
+    document.getElementById("avatar-letter"),
+    document.getElementById("profile-page-avatar"),
+  ].forEach((el) => {
+    if (!el || el.dataset.renderedAvatar === avatarKey) return;
+    el.dataset.renderedAvatar = avatarKey;
+    if (avatarUrl) {
+      el.innerHTML = `<img src="${escapeHTML(avatarUrl)}" alt="Profile" />`;
+    } else {
+      el.textContent = initial;
+    }
+  });
 
   pingUserLastSeen(false);
 }
@@ -2367,6 +2408,17 @@ async function saveProfileDetails() {
 
   if (session) {
     const prevWasOfficeAdmin = Boolean(currentUserOfficeAdminId);
+    const editPickerState = profileOfficePickerState["edit-profile"];
+    const officeOrRoleChanged = Boolean(
+      editPickerState &&
+        (newDesignation !== (editPickerState.origDesignation || "") ||
+          (officeCheck.office_type || "") !==
+            (editPickerState.origOfficeType || "") ||
+          (officeCheck.office_id ?? null) !==
+            (editPickerState.origOfficeId ?? null) ||
+          (officeCheck.branch_office_id ?? null) !==
+            (editPickerState.origBranchOfficeId ?? null))
+    );
     const { data: updatedProf, error } = await supabaseClient
       .from("profiles")
       .update({
@@ -2443,6 +2495,20 @@ async function saveProfileDetails() {
     }
 
     renderUserProfileUI(cachedProfile, session.user.email);
+    if (editPickerState) {
+      editPickerState.origDesignation = newDesignation;
+      editPickerState.origOfficeType = updatedProf?.office_type || "";
+      editPickerState.origOfficeId = updatedProf?.office_id
+        ? Number(updatedProf.office_id)
+        : null;
+      editPickerState.origBranchOfficeId = updatedProf?.branch_office_id
+        ? Number(updatedProf.branch_office_id)
+        : null;
+      editPickerState.origOfficeAdminVerified = Boolean(
+        updatedProf?.office_admin_verified
+      );
+      syncEditProfileAdminPauseNote();
+    }
     if (typeof applyAdminUI === "function") applyAdminUI();
 
     btn.classList.remove("is-loading");
@@ -2456,8 +2522,10 @@ async function saveProfileDetails() {
 
     const wasPaused =
       !isCurrentUserSuperadmin &&
-      ((prevWasOfficeAdmin && !nextOfficeAdminId) ||
-        (isEligibleNow && !updatedProf?.office_admin_verified));
+      !isCurrentUserAdmin &&
+      isEligibleNow &&
+      !updatedProf?.office_admin_verified &&
+      (officeOrRoleChanged || prevWasOfficeAdmin);
     showToast(
       wasPaused
         ? "⏳ Profile saved! Office Admin rights are paused pending verification."
@@ -3284,16 +3352,20 @@ async function renderMembersDirectory(forceRefresh = false) {
     const { data, error } = await supabaseClient.rpc("get_members_directory");
     if (error) throw error;
 
-    membersDirectoryData = Array.isArray(data) ? data : [];
-    membersDirectoryLoaded = true;
-    try {
-      localStorage.setItem(
-        MEMBERS_CACHE_KEY,
-        JSON.stringify(membersDirectoryData)
-      );
-    } catch (_) {}
+    const nextRows = Array.isArray(data) ? data : [];
+    const nextJson = JSON.stringify(nextRows);
+    const prevJson = localStorage.getItem(MEMBERS_CACHE_KEY);
 
-    renderMembersListUI();
+    membersDirectoryData = nextRows;
+    membersDirectoryLoaded = true;
+    if (nextJson !== prevJson) {
+      try {
+        localStorage.setItem(MEMBERS_CACHE_KEY, nextJson);
+      } catch (_) {}
+      renderMembersListUI();
+    } else if (!document.getElementById("members-content")?.children.length) {
+      renderMembersListUI();
+    }
   } catch (err) {
     if (isNetworkError(err)) {
       handleOfflineEmployees();
@@ -3317,14 +3389,36 @@ function filterMembersDirectory() {
   renderMembersListUI();
 }
 
+let lastMembersRenderedSig = "";
+
 function renderMembersListUI() {
   const contentEl = document.getElementById("members-content");
   const chipsEl = document.getElementById("members-filter-chips");
+  const displayArea = document.getElementById("members-display-area");
   if (!contentEl) return;
 
   const q = (document.getElementById("members-filter-input")?.value || "")
     .trim()
     .toLowerCase();
+
+  const renderSig = `${activeMemberRoleFilter}|${q}|${currentUserId || ""}|${
+    membersDirectoryData.length
+  }|${membersDirectoryData
+    .map(
+      (m) =>
+        `${m.id}:${m.name || ""}:${m.designation || ""}:${
+          m.employee_id || ""
+        }:${m.office_id || ""}:${m.branch_office_id || ""}:${
+          m.is_admin ? 1 : 0
+        }:${m.is_office_admin ? 1 : 0}`
+    )
+    .join(";")}`;
+
+  if (renderSig === lastMembersRenderedSig && contentEl.children.length > 0) {
+    return;
+  }
+  const prevScroll = displayArea ? displayArea.scrollTop : 0;
+  lastMembersRenderedSig = renderSig;
 
   const textMatched = q
     ? membersDirectoryData.filter((m) => {
@@ -3427,9 +3521,11 @@ function renderMembersListUI() {
           <svg class="member-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="9 18 15 12 9 6"></polyline>
           </svg>
-        </button>`;
+          </button>`;
     })
     .join("");
+
+  if (displayArea) displayArea.scrollTop = prevScroll;
 }
 
 function closeUserProfileModal() {

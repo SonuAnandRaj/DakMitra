@@ -560,13 +560,516 @@ function fillDirectoryViewportIfNeeded() {
   }
 }
 
+const directoryDomPatchState = {
+  mode: null, // "cards" | "table" | "empty"
+  emptySig: "",
+  cardOrder: [],
+  cardSigs: new Map(),
+};
+
+function ensureDirectoryShellMounted() {
+  const displayArea = document.getElementById("directory-display-area");
+  if (!displayArea) return null;
+
+  let contentDiv = document.getElementById("directory-content");
+  if (!contentDiv) {
+    displayArea.innerHTML = `
+      <div id="directory-content" style="padding: 4px;"></div>
+      <div id="directory-sentinel" style="height: 40px; text-align: center; color: var(--text-light); font-size: 13px; padding: 10px;"></div>
+    `;
+    directoryDomPatchState.mode = null;
+    directoryDomPatchState.emptySig = "";
+    directoryDomPatchState.cardOrder = [];
+    directoryDomPatchState.cardSigs.clear();
+    setupDirectoryObserver();
+    contentDiv = document.getElementById("directory-content");
+  }
+  return contentDiv;
+}
+
+function parseDirectoryNode(html, isTableRow) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = isTableRow ? `<table><tbody>${html}</tbody></table>` : html;
+  return isTableRow
+    ? tpl.content.querySelector("tr")
+    : tpl.content.firstElementChild;
+}
+
+function captureDirectoryScrollAnchor(displayArea) {
+  if (!displayArea || displayArea.scrollTop <= 0) return null;
+  const areaTop = displayArea.getBoundingClientRect().top;
+  const items = displayArea.querySelectorAll(
+    ".directory-card[data-office-key], tr.dir-table-row[data-office-key]"
+  );
+  for (let i = 0; i < items.length; i++) {
+    const rect = items[i].getBoundingClientRect();
+    if (rect.bottom > areaTop + 2) {
+      return {
+        officeKey: items[i].getAttribute("data-office-key"),
+        offsetTop: rect.top - areaTop,
+        scrollTop: displayArea.scrollTop,
+      };
+    }
+  }
+  return { officeKey: null, offsetTop: 0, scrollTop: displayArea.scrollTop };
+}
+
+function restoreDirectoryScrollAnchor(displayArea, anchor) {
+  if (!displayArea || !anchor) return;
+  if (anchor.officeKey) {
+    const el = displayArea.querySelector(
+      `[data-office-key="${CSS.escape(anchor.officeKey)}"]`
+    );
+    if (el) {
+      const areaTop = displayArea.getBoundingClientRect().top;
+      const delta = el.getBoundingClientRect().top - areaTop - anchor.offsetTop;
+      if (Math.abs(delta) > 0.5) {
+        displayArea.scrollTop = Math.max(0, displayArea.scrollTop + delta);
+      }
+      if (typeof directoryHeroController !== "undefined") {
+        directoryHeroController.syncScrollPosition?.();
+      }
+      return;
+    }
+  }
+  displayArea.scrollTop = anchor.scrollTop;
+  if (typeof directoryHeroController !== "undefined") {
+    directoryHeroController.syncScrollPosition?.();
+  }
+}
+
+function getDirectoryCardSignature(data, activeQuery, smartSuffix, mode) {
+  const addressList = Array.isArray(data.addresses) ? data.addresses : [];
+  const totalCount =
+    typeof data.totalAddresses === "number"
+      ? data.totalAddresses
+      : addressList.length;
+  const offMatch = data.officeMatches?.length ? 1 : 0;
+  const pinMatch = data.pinMatches?.length ? 1 : 0;
+
+  if (mode === "table") {
+    return `T|${data.office}|${data.pin || ""}|${
+      addressList.length
+    }/${totalCount}|${offMatch}|${pinMatch}|${activeQuery}|${smartSuffix}`;
+  }
+
+  const parentStaffCount = getOfficeStaffCount(data.office);
+  const canonicalGroup =
+    typeof directoryGroupByKeyMap !== "undefined"
+      ? directoryGroupByKeyMap.get(data.office.toLowerCase())
+      : null;
+  const allOfficeItems = canonicalGroup?.addresses || addressList;
+  let unverifiedCount = 0;
+  for (let i = 0; i < allOfficeItems.length; i++) {
+    if (getDirectoryItemFlags(allOfficeItems[i]).isUnverified) {
+      unverifiedCount++;
+    }
+  }
+
+  let addrSig = "";
+  for (let i = 0; i < addressList.length; i++) {
+    const it = addressList[i];
+    if (typeof it === "object") {
+      addrSig += `${it.id}:${it.Address}:${Number(it.priority ?? 0)}:${
+        it.officeType || ""
+      }:${it.matches?.length ? 1 : 0};`;
+    } else {
+      addrSig += `${it};`;
+    }
+  }
+
+  return `C|${data.office}|${
+    data.pin || ""
+  }|${totalCount}|${parentStaffCount}|${unverifiedCount}|${offMatch}|${pinMatch}|${activeQuery}|${smartSuffix}|${addrSig}`;
+}
+
+function buildDirectoryTableRowHTML(data, activeQuery, smartSuffix) {
+  const safeId = "dir-office-" + data.office.replace(/\W/g, "-");
+  const officeKey = data.office.toLowerCase();
+  const addressList = Array.isArray(data.addresses) ? data.addresses : [];
+  const shownCount = addressList.length;
+  const totalCount =
+    typeof data.totalAddresses === "number" ? data.totalAddresses : shownCount;
+  const countLabel =
+    shownCount < totalCount ? `${shownCount}/${totalCount}` : `${shownCount}`;
+
+  const officeTitleHtml =
+    activeQuery && data.officeMatches?.length
+      ? highlightText(data.office, data.officeMatches, "Office", activeQuery)
+      : escapeHTML(data.office);
+
+  const pinDisplayHtml =
+    activeQuery && data.pinMatches?.length
+      ? highlightText(data.pin, data.pinMatches, "Pin", activeQuery)
+      : smartSuffix && String(data.pin || "").endsWith(smartSuffix)
+      ? `${escapeHTML(
+          String(data.pin).slice(0, -smartSuffix.length)
+        )}<span class="highlight-text">${escapeHTML(smartSuffix)}</span>`
+      : escapeHTML(data.pin);
+
+  return `
+    <tr id="${safeId}"
+        class="dir-table-row"
+        data-office-key="${escapeHTML(officeKey)}"
+        onclick="openDirectoryOfficeActions(this)"
+        ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+          data.office
+        )}')"
+        title="Tap for actions • Double-tap to view addresses"
+        data-office="${escapeHTML(data.office)}"
+        data-pin="${escapeHTML(data.pin || "")}">
+      <td>🏢 ${officeTitleHtml}</td>
+      <td>📍 ${pinDisplayHtml}</td>
+      <td><span class="dir-office-count-pill">${countLabel}</span></td>
+    </tr>`;
+}
+
+function buildDirectoryCardHTML(data, activeQuery, smartSuffix) {
+  const safeId = "dir-office-" + data.office.replace(/\W/g, "-");
+  const officeKey = data.office.toLowerCase();
+  const addressList = Array.isArray(data.addresses) ? data.addresses : [];
+  const shownCount = addressList.length;
+  const totalCount =
+    typeof data.totalAddresses === "number" ? data.totalAddresses : shownCount;
+
+  const countBadgeText =
+    shownCount < totalCount ? `${shownCount}/${totalCount}` : `${shownCount}`;
+
+  const officeTitleHtml =
+    activeQuery && data.officeMatches?.length
+      ? highlightText(data.office, data.officeMatches, "Office", activeQuery)
+      : escapeHTML(data.office);
+
+  const pinDisplayHtml =
+    activeQuery && data.pinMatches?.length
+      ? highlightText(data.pin, data.pinMatches, "Pin", activeQuery)
+      : smartSuffix && String(data.pin || "").endsWith(smartSuffix)
+      ? `${escapeHTML(
+          String(data.pin).slice(0, -smartSuffix.length)
+        )}<span class="highlight-text">${escapeHTML(smartSuffix)}</span>`
+      : escapeHTML(data.pin);
+
+  const parentStaffCount = getOfficeStaffCount(data.office);
+  const staffBtnTitle =
+    parentStaffCount > 0
+      ? `Office Staff Details (${parentStaffCount} saved)`
+      : `Add Staff Details for ${escapeHTML(data.office)}`;
+
+  const canonicalGroup =
+    typeof directoryGroupByKeyMap !== "undefined"
+      ? directoryGroupByKeyMap.get(officeKey)
+      : null;
+  const allOfficeItems = canonicalGroup?.addresses || addressList;
+  const unverifiedCount = allOfficeItems.filter(
+    (item) => getDirectoryItemFlags(item).isUnverified
+  ).length;
+  const verifyBtnTitle =
+    unverifiedCount > 0
+      ? `Verify ${unverifiedCount} unverified ${
+          unverifiedCount === 1 ? "address" : "addresses"
+        } in ${escapeHTML(data.office)}`
+      : `All verified in ${escapeHTML(
+          data.office
+        )} — tap to manage or undo verification`;
+
+  let html = `
+      <div class="directory-card" id="${safeId}" data-office-key="${escapeHTML(
+    officeKey
+  )}">
+        <div class="directory-card-header">
+          <div class="directory-header-top">
+            <div class="directory-office-title">
+              <span>🏢</span>
+              <span class="directory-office-name">${officeTitleHtml}</span>
+              <span class="dir-office-count-pill" title="${shownCount} ${
+    shownCount === 1 ? "Address" : "Addresses"
+  }">${countBadgeText}</span>
+            </div>
+            <span class="directory-office-pin">📍 ${pinDisplayHtml}</span>
+          </div>
+
+          <div class="directory-header-actions">
+            <button
+              type="button"
+              class="dir-quick-staff-btn ${
+                parentStaffCount > 0 ? "has-staff" : ""
+              }"
+              onclick="showParentOfficeDetailsModal('${escapeForOnclick(
+                data.office
+              )}', '${escapeForOnclick(data.pin)}')"
+              title="${staffBtnTitle}"
+              aria-label="${staffBtnTitle}"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="dir-quick-practice-btn"
+              onclick="practiceOfficeFromDirectory('${escapeForOnclick(
+                data.office
+              )}')"
+              title="Practice ${escapeHTML(data.office)} in Learn &amp; Quiz"
+              aria-label="Practice this office"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+                <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"></path>
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="dir-quick-priority-btn"
+              onclick="quickPriorityForOffice('${escapeForOnclick(
+                data.office
+              )}', '${escapeForOnclick(data.pin)}')"
+              title="Mark priority addresses in ${escapeHTML(data.office)}"
+              aria-label="Manage priority addresses"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="dir-quick-verify-btn ${
+                unverifiedCount === 0 ? "is-all-verified" : ""
+              }"
+              onclick="quickVerifyForOffice('${escapeForOnclick(
+                data.office
+              )}', '${escapeForOnclick(data.pin)}')"
+              title="${verifyBtnTitle}"
+              aria-label="${verifyBtnTitle}"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="dir-quick-add-btn"
+              onclick="quickAddForOffice('${escapeForOnclick(
+                data.office
+              )}', '${escapeForOnclick(data.pin)}')"
+              title="Add multiple addresses to ${escapeHTML(data.office)}"
+              aria-label="Add addresses"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="dir-quick-delete-btn"
+              onclick="quickDeleteForOffice('${escapeForOnclick(
+                data.office
+              )}', '${escapeForOnclick(data.pin)}')"
+              title="Delete multiple addresses from ${escapeHTML(data.office)}"
+              aria-label="Delete addresses"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                <path d="M10 11v6"></path>
+                <path d="M14 11v6"></path>
+                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="directory-address-list">
+    `;
+
+  addressList.forEach((item) => {
+    const addressText = typeof item === "object" ? item.Address : item;
+    const recordId = typeof item === "object" ? item.id : "";
+    const officeName = typeof item === "object" ? item.Office : data.office;
+    const pinVal = typeof item === "object" ? item.Pin : data.pin;
+    const isPriority = typeof item === "object" && Number(item.priority) >= 1;
+    const officeType =
+      typeof item === "object" && item.officeType !== undefined
+        ? item.officeType
+        : detectOfficeType(addressText);
+
+    const addressDisplayHtml =
+      activeQuery && item?.matches?.length
+        ? highlightText(addressText, item.matches, "Address", activeQuery)
+        : escapeHTML(addressText);
+
+    if (officeType) {
+      html += `<span class="directory-address-chip clickable-office-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
+        recordId
+      )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
+        officeName
+      )}" data-pin="${escapeHTML(
+        pinVal || ""
+      )}" title="Tap for options">📮 ${addressDisplayHtml}${
+        isPriority ? " ⚡" : ""
+      }</span>`;
+    } else if (isPriority) {
+      html += `<span class="directory-address-chip priority-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
+        recordId
+      )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
+        officeName
+      )}" data-pin="${escapeHTML(
+        pinVal || ""
+      )}" title="Priority Address (Shared) • Tap for options">⚡ ${addressDisplayHtml}</span>`;
+    } else if (typeof item === "object" && Number(item.priority) === -1) {
+      html += `<span class="directory-address-chip unverified-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
+        recordId
+      )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
+        officeName
+      )}" data-pin="${escapeHTML(
+        pinVal || ""
+      )}" title="Unverified bulk entry • Tap to verify or edit">${addressDisplayHtml}</span>`;
+    } else {
+      html += `<span class="directory-address-chip verified-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
+        recordId
+      )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
+        officeName
+      )}" data-pin="${escapeHTML(
+        pinVal || ""
+      )}" title="Verified Address • Tap for options">${addressDisplayHtml}</span>`;
+    }
+  });
+
+  html += `
+        </div>
+      </div>
+    `;
+  return html;
+}
+
+function reconcileDirectoryContainer(
+  containerEl,
+  items,
+  isTable,
+  activeQuery,
+  smartSuffix
+) {
+  const mode = isTable ? "table" : "cards";
+  const nextOrder = new Array(items.length);
+  const nextSigs = new Array(items.length);
+  const nextSigMap = new Map();
+
+  for (let i = 0; i < items.length; i++) {
+    const key = items[i].office.toLowerCase();
+    const sig = getDirectoryCardSignature(
+      items[i],
+      activeQuery,
+      smartSuffix,
+      mode
+    );
+    nextOrder[i] = key;
+    nextSigs[i] = sig;
+    nextSigMap.set(key, sig);
+  }
+
+  const prevOrder = directoryDomPatchState.cardOrder;
+  const prevSigs = directoryDomPatchState.cardSigs;
+  const buildHtml = isTable
+    ? buildDirectoryTableRowHTML
+    : buildDirectoryCardHTML;
+
+  let isSameOrder = nextOrder.length === prevOrder.length;
+  if (isSameOrder) {
+    for (let i = 0; i < nextOrder.length; i++) {
+      if (nextOrder[i] !== prevOrder[i]) {
+        isSameOrder = false;
+        break;
+      }
+    }
+  }
+
+  if (isSameOrder && containerEl.children.length === nextOrder.length) {
+    for (let i = 0; i < nextOrder.length; i++) {
+      const key = nextOrder[i];
+      if (prevSigs.get(key) === nextSigs[i]) continue;
+      const oldEl = containerEl.children[i];
+      const newEl = parseDirectoryNode(
+        buildHtml(items[i], activeQuery, smartSuffix),
+        isTable
+      );
+      if (oldEl && newEl) {
+        if (isTable && oldEl.classList.contains("selected-chip")) {
+          newEl.classList.add("selected-chip");
+        }
+        oldEl.replaceWith(newEl);
+      }
+    }
+  } else {
+    const existingNodes = new Map();
+    const children = containerEl.children;
+    for (let i = 0; i < children.length; i++) {
+      const k = children[i].getAttribute("data-office-key");
+      if (k && !existingNodes.has(k)) existingNodes.set(k, children[i]);
+    }
+
+    let cursor = containerEl.firstElementChild;
+    for (let i = 0; i < items.length; i++) {
+      const key = nextOrder[i];
+      const sig = nextSigs[i];
+      let node = existingNodes.get(key);
+
+      if (node) {
+        existingNodes.delete(key);
+        if (prevSigs.get(key) !== sig) {
+          const replacement = parseDirectoryNode(
+            buildHtml(items[i], activeQuery, smartSuffix),
+            isTable
+          );
+          if (replacement) {
+            if (isTable && node.classList.contains("selected-chip")) {
+              replacement.classList.add("selected-chip");
+            }
+            node.replaceWith(replacement);
+            if (cursor === node) cursor = replacement;
+            node = replacement;
+          }
+        }
+      } else {
+        node = parseDirectoryNode(
+          buildHtml(items[i], activeQuery, smartSuffix),
+          isTable
+        );
+      }
+
+      if (!node) continue;
+      if (node !== cursor) {
+        containerEl.insertBefore(node, cursor);
+      } else {
+        cursor = cursor.nextElementSibling;
+      }
+    }
+
+    existingNodes.forEach((stale) => stale.remove());
+  }
+
+  directoryDomPatchState.mode = mode;
+  directoryDomPatchState.emptySig = "";
+  directoryDomPatchState.cardOrder = nextOrder;
+  directoryDomPatchState.cardSigs = nextSigMap;
+}
+
 function applyDirectoryFilters(options = {}) {
   const preserveScroll = Boolean(options?.preserveScroll);
   const minPages = Math.max(1, Number(options?.minPages) || 1);
   const shouldSaveHistory = Boolean(options?.saveHistory);
 
   const displayArea = document.getElementById("directory-display-area");
-  const prevScroll = preserveScroll && displayArea ? displayArea.scrollTop : 0;
+  const scrollAnchor = preserveScroll
+    ? captureDirectoryScrollAnchor(displayArea)
+    : null;
 
   const { rawInput, filterVal, filterOffice, filterPin } =
     getDirectorySearchState();
@@ -632,24 +1135,169 @@ function applyDirectoryFilters(options = {}) {
 
   updateDirectoryFilterUI(searchMatchedOffices, directoryFilteredData);
 
-  directoryCurrentPage = 0;
-  const contentDiv = document.getElementById("directory-content");
-  if (contentDiv) contentDiv.innerHTML = "";
+  const contentDiv = ensureDirectoryShellMounted();
+  const sentinel = document.getElementById("directory-sentinel");
+  if (!contentDiv) return;
 
   const batchSize = getDirectoryBatchSize();
-  for (let i = 0; i < minPages; i++) {
+  const activeQuery = directoryActiveCleanQuery;
+  const smartSuffix = directoryActiveSmartOfficeFilter?.suffix || "";
+
+  // Empty state
+  if (directoryFilteredData.length === 0) {
+    const isSearchFiltered = hasActiveDirectorySearch();
+    const emptySig = `${isUniversalFiltered}|${isSearchFiltered}`;
     if (
-      directoryCurrentPage * batchSize < directoryFilteredData.length ||
-      i === 0
+      !(
+        preserveScroll &&
+        directoryDomPatchState.mode === "empty" &&
+        directoryDomPatchState.emptySig === emptySig
+      )
     ) {
-      renderDirectoryBatch();
+      const emptyMsg = isUniversalFiltered
+        ? "No addresses match your active filters."
+        : "No matching offices or addresses found.";
+      const resetAction = isUniversalFiltered
+        ? "resetDirectoryUniversalFilters()"
+        : "resetAllDirectorySearchAndFilters()";
+      const resetLabel = isUniversalFiltered ? "Reset Filters" : "Clear Search";
+
+      contentDiv.innerHTML = `
+        <div class="list-empty" style="gap: 10px;">
+          <span>${emptyMsg}</span>
+          ${
+            isUniversalFiltered || isSearchFiltered
+              ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="${resetAction}">${resetLabel}</button>`
+              : ""
+          }
+        </div>`;
+      directoryDomPatchState.mode = "empty";
+      directoryDomPatchState.emptySig = emptySig;
+      directoryDomPatchState.cardOrder = [];
+      directoryDomPatchState.cardSigs.clear();
     }
+    directoryCurrentPage = 0;
+    if (sentinel) sentinel.style.display = "none";
+    if (!preserveScroll && displayArea) displayArea.scrollTop = 0;
+    return;
   }
 
-  fillDirectoryViewportIfNeeded();
+  // Table Mode (surgical tbody reconciliation)
+  if (directoryViewMode === "table") {
+    const existingTbody = contentDiv.querySelector("table.dir-table tbody");
+    if (directoryDomPatchState.mode === "table" && existingTbody) {
+      reconcileDirectoryContainer(
+        existingTbody,
+        directoryFilteredData,
+        true,
+        activeQuery,
+        smartSuffix
+      );
+    } else {
+      const nextOrder = [];
+      const nextSigMap = new Map();
+      const rowsHtml = directoryFilteredData
+        .map((data) => {
+          const key = data.office.toLowerCase();
+          nextOrder.push(key);
+          nextSigMap.set(
+            key,
+            getDirectoryCardSignature(data, activeQuery, smartSuffix, "table")
+          );
+          return buildDirectoryTableRowHTML(data, activeQuery, smartSuffix);
+        })
+        .join("");
+
+      contentDiv.innerHTML = `
+        <table class="data-table dir-table">
+          <thead>
+            <tr>
+              <th>Office</th>
+              <th>PIN</th>
+              <th>Addresses</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>`;
+
+      directoryDomPatchState.mode = "table";
+      directoryDomPatchState.emptySig = "";
+      directoryDomPatchState.cardOrder = nextOrder;
+      directoryDomPatchState.cardSigs = nextSigMap;
+    }
+
+    directoryCurrentPage = Math.max(
+      1,
+      Math.ceil(directoryFilteredData.length / batchSize)
+    );
+    if (sentinel) {
+      sentinel.style.display = "block";
+      sentinel.textContent = "End of directory";
+    }
+  } else {
+    // Cards Mode (surgical single-card patching)
+    const targetCount = Math.min(
+      directoryFilteredData.length,
+      minPages * batchSize
+    );
+    const visibleSlice = directoryFilteredData.slice(0, targetCount);
+
+    if (
+      preserveScroll &&
+      directoryDomPatchState.mode === "cards" &&
+      contentDiv.children.length > 0
+    ) {
+      reconcileDirectoryContainer(
+        contentDiv,
+        visibleSlice,
+        false,
+        activeQuery,
+        smartSuffix
+      );
+    } else {
+      const nextOrder = [];
+      const nextSigMap = new Map();
+      const cardsHtml = visibleSlice
+        .map((data) => {
+          const key = data.office.toLowerCase();
+          nextOrder.push(key);
+          nextSigMap.set(
+            key,
+            getDirectoryCardSignature(data, activeQuery, smartSuffix, "cards")
+          );
+          return buildDirectoryCardHTML(data, activeQuery, smartSuffix);
+        })
+        .join("");
+
+      contentDiv.innerHTML = cardsHtml;
+      directoryDomPatchState.mode = "cards";
+      directoryDomPatchState.emptySig = "";
+      directoryDomPatchState.cardOrder = nextOrder;
+      directoryDomPatchState.cardSigs = nextSigMap;
+    }
+
+    directoryCurrentPage = Math.ceil(visibleSlice.length / batchSize);
+
+    if (sentinel) {
+      sentinel.style.display = "block";
+      sentinel.textContent =
+        visibleSlice.length >= directoryFilteredData.length
+          ? "End of directory"
+          : "Loading more...";
+    }
+
+    fillDirectoryViewportIfNeeded();
+  }
 
   if (displayArea) {
-    displayArea.scrollTop = preserveScroll ? prevScroll : 0;
+    if (preserveScroll) {
+      restoreDirectoryScrollAnchor(displayArea, scrollAnchor);
+    } else {
+      displayArea.scrollTop = 0;
+      if (typeof directoryHeroController !== "undefined") {
+        directoryHeroController.syncScrollPosition?.();
+      }
+    }
   }
 
   if (
@@ -684,34 +1332,12 @@ function resetDirectoryUniversalFilters() {
 
 function renderDirectory() {
   const displayArea = document.getElementById("directory-display-area");
-
-  // Auto-reset universal chips, search query & search options on view open
-  clearTimeout(directorySearchDebounceTimer);
-  if (
-    typeof stopActiveVoiceSearch === "function" &&
-    document.getElementById("dir-mic-btn")?.classList.contains("listening")
-  ) {
-    stopActiveVoiceSearch();
-  }
-
-  directoryActiveFilters.clear();
-  directoryRefOnly = false;
-  directoryActiveCleanQuery = "";
-  directoryActiveSmartOfficeFilter = null;
-
-  const filterInput = document.getElementById("directory-filter-input");
-  const clearBtn = document.getElementById("clear-dir-filter-btn");
-  if (filterInput) filterInput.value = "";
-  if (clearBtn) clearBtn.classList.add("hidden");
-
-  clearAllDirectorySearchFilters(false);
-  document
-    .getElementById("dir-advanced-filters-panel")
-    ?.classList.add("hidden");
-  document.getElementById("dir-search-history-panel")?.classList.add("hidden");
-  closeAllDropdowns();
+  if (!displayArea) return;
 
   if (!cachedPostOffices || cachedPostOffices.length === 0) {
+    directoryDomPatchState.mode = null;
+    directoryDomPatchState.cardOrder = [];
+    directoryDomPatchState.cardSigs.clear();
     updateDirectoryActiveFilterIndicators();
     updateDirectoryFilterUI([], []);
     displayArea.innerHTML = `<div class="list-empty">No data available.</div>`;
@@ -722,366 +1348,45 @@ function renderDirectory() {
     buildDirectoryGroupedData();
   }
 
-  displayArea.innerHTML = `
-      <div id="directory-content" style="padding: 4px;"></div>
-      <div id="directory-sentinel" style="height: 40px; text-align: center; color: var(--text-light); font-size: 13px; padding: 10px;"></div>
-    `;
-  displayArea.scrollTop = 0;
-
-  setupDirectoryObserver();
+  ensureDirectoryShellMounted();
   applyDirectoryFilters({ preserveScroll: false, minPages: 1 });
 }
 
 function renderDirectoryBatch() {
   const contentDiv = document.getElementById("directory-content");
   const sentinel = document.getElementById("directory-sentinel");
-  if (!contentDiv) return;
+  if (!contentDiv || directoryViewMode === "table") return;
 
   const batchSize = getDirectoryBatchSize();
   const startIndex = directoryCurrentPage * batchSize;
   const endIndex = startIndex + batchSize;
   const batch = directoryFilteredData.slice(startIndex, endIndex);
-
-  if (batch.length === 0 && directoryCurrentPage === 0) {
-    const isUniversalFiltered = hasActiveDirectoryUniversalFilter();
-    const isSearchFiltered = hasActiveDirectorySearch();
-    const emptyMsg = isUniversalFiltered
-      ? "No addresses match your active filters."
-      : "No matching offices or addresses found.";
-    const resetAction = isUniversalFiltered
-      ? "resetDirectoryUniversalFilters()"
-      : "resetAllDirectorySearchAndFilters()";
-    const resetLabel = isUniversalFiltered ? "Reset Filters" : "Clear Search";
-
-    contentDiv.innerHTML = `
-      <div class="list-empty" style="gap: 10px;">
-        <span>${emptyMsg}</span>
-        ${
-          isUniversalFiltered || isSearchFiltered
-            ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="${resetAction}">${resetLabel}</button>`
-            : ""
-        }
-      </div>`;
-    if (sentinel) sentinel.style.display = "none";
-    return;
-  }
-
-  if (directoryViewMode === "table") {
-    const activeQuery = directoryActiveCleanQuery;
-    const smartSuffix = directoryActiveSmartOfficeFilter?.suffix || "";
-
-    const rowsHtml = directoryFilteredData
-      .map((data) => {
-        const safeId = "dir-office-" + data.office.replace(/\W/g, "-");
-        const addressList = Array.isArray(data.addresses) ? data.addresses : [];
-        const shownCount = addressList.length;
-        const totalCount =
-          typeof data.totalAddresses === "number"
-            ? data.totalAddresses
-            : shownCount;
-        const countLabel =
-          shownCount < totalCount
-            ? `${shownCount}/${totalCount}`
-            : `${shownCount}`;
-
-        const officeTitleHtml =
-          activeQuery && data.officeMatches?.length
-            ? highlightText(
-                data.office,
-                data.officeMatches,
-                "Office",
-                activeQuery
-              )
-            : escapeHTML(data.office);
-
-        const pinDisplayHtml =
-          activeQuery && data.pinMatches?.length
-            ? highlightText(data.pin, data.pinMatches, "Pin", activeQuery)
-            : smartSuffix && String(data.pin || "").endsWith(smartSuffix)
-            ? `${escapeHTML(
-                String(data.pin).slice(0, -smartSuffix.length)
-              )}<span class="highlight-text">${escapeHTML(smartSuffix)}</span>`
-            : escapeHTML(data.pin);
-
-        return `
-            <tr id="${safeId}"
-                class="dir-table-row"
-                onclick="openDirectoryOfficeActions(this)"
-                ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
-                  data.office
-                )}')"
-                title="Tap for actions • Double-tap to view addresses"
-                data-office="${escapeHTML(data.office)}"
-                data-pin="${escapeHTML(data.pin || "")}">
-              <td>🏢 ${officeTitleHtml}</td>
-              <td>📍 ${pinDisplayHtml}</td>
-              <td><span class="dir-office-count-pill">${countLabel}</span></td>
-            </tr>`;
-      })
-      .join("");
-
-    contentDiv.innerHTML = `
-      <table class="data-table dir-table">
-        <thead>
-          <tr>
-            <th>Office</th>
-            <th>PIN</th>
-            <th>Addresses</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>`;
-
-    directoryCurrentPage = Math.max(
-      1,
-      Math.ceil(directoryFilteredData.length / batchSize)
-    );
-    if (sentinel) {
-      sentinel.style.display = "block";
-      sentinel.textContent = "End of directory";
-    }
-    return;
-  }
+  if (batch.length === 0) return;
 
   const activeQuery = directoryActiveCleanQuery;
+  const smartSuffix = directoryActiveSmartOfficeFilter?.suffix || "";
+
   let html = "";
   batch.forEach((data) => {
-    const safeId = "dir-office-" + data.office.replace(/\W/g, "-");
-    const addressList = Array.isArray(data.addresses) ? data.addresses : [];
-    const shownCount = addressList.length;
-    const totalCount =
-      typeof data.totalAddresses === "number"
-        ? data.totalAddresses
-        : shownCount;
-
-    const countBadgeText =
-      shownCount < totalCount ? `${shownCount}/${totalCount}` : `${shownCount}`;
-
-    const officeTitleHtml =
-      activeQuery && data.officeMatches?.length
-        ? highlightText(data.office, data.officeMatches, "Office", activeQuery)
-        : escapeHTML(data.office);
-
-    const smartSuffix = directoryActiveSmartOfficeFilter?.suffix || "";
-    const pinDisplayHtml =
-      activeQuery && data.pinMatches?.length
-        ? highlightText(data.pin, data.pinMatches, "Pin", activeQuery)
-        : smartSuffix && String(data.pin || "").endsWith(smartSuffix)
-        ? `${escapeHTML(
-            String(data.pin).slice(0, -smartSuffix.length)
-          )}<span class="highlight-text">${escapeHTML(smartSuffix)}</span>`
-        : escapeHTML(data.pin);
-
-    const parentStaffCount = getOfficeStaffCount(data.office);
-    const staffBtnTitle =
-      parentStaffCount > 0
-        ? `Office Staff Details (${parentStaffCount} saved)`
-        : `Add Staff Details for ${escapeHTML(data.office)}`;
-
-    const canonicalGroup =
-      typeof directoryGroupByKeyMap !== "undefined"
-        ? directoryGroupByKeyMap.get(data.office.toLowerCase())
-        : null;
-    const allOfficeItems = canonicalGroup?.addresses || addressList;
-    const unverifiedCount = allOfficeItems.filter(
-      (item) => getDirectoryItemFlags(item).isUnverified
-    ).length;
-    const verifyBtnTitle =
-      unverifiedCount > 0
-        ? `Verify ${unverifiedCount} unverified ${
-            unverifiedCount === 1 ? "address" : "addresses"
-          } in ${escapeHTML(data.office)}`
-        : `All verified in ${escapeHTML(
-            data.office
-          )} — tap to manage or undo verification`;
-
-    html += `
-        <div class="directory-card" id="${safeId}">
-          <div class="directory-card-header">
-            <div class="directory-header-top">
-              <div class="directory-office-title">
-                <span>🏢</span>
-                <span class="directory-office-name">${officeTitleHtml}</span>
-                <span class="dir-office-count-pill" title="${shownCount} ${
-      shownCount === 1 ? "Address" : "Addresses"
-    }">${countBadgeText}</span>
-              </div>
-              <span class="directory-office-pin">📍 ${pinDisplayHtml}</span>
-            </div>
-
-            <div class="directory-header-actions">
-              <button
-                type="button"
-                class="dir-quick-staff-btn ${
-                  parentStaffCount > 0 ? "has-staff" : ""
-                }"
-                onclick="showParentOfficeDetailsModal('${escapeForOnclick(
-                  data.office
-                )}', '${escapeForOnclick(data.pin)}')"
-                title="${staffBtnTitle}"
-                aria-label="${staffBtnTitle}"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                  <circle cx="9" cy="7" r="4"></circle>
-                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-                </svg>
-              </button>
-
-              <button
-                type="button"
-                class="dir-quick-practice-btn"
-                onclick="practiceOfficeFromDirectory('${escapeForOnclick(
-                  data.office
-                )}')"
-                title="Practice ${escapeHTML(data.office)} in Learn &amp; Quiz"
-                aria-label="Practice this office"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
-                  <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"></path>
-                </svg>
-              </button>
-
-              <button
-                type="button"
-                class="dir-quick-priority-btn"
-                onclick="quickPriorityForOffice('${escapeForOnclick(
-                  data.office
-                )}', '${escapeForOnclick(data.pin)}')"
-                title="Mark priority addresses in ${escapeHTML(data.office)}"
-                aria-label="Manage priority addresses"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-                </svg>
-              </button>
-
-              <button
-                type="button"
-                class="dir-quick-verify-btn ${
-                  unverifiedCount === 0 ? "is-all-verified" : ""
-                }"
-                onclick="quickVerifyForOffice('${escapeForOnclick(
-                  data.office
-                )}', '${escapeForOnclick(data.pin)}')"
-                title="${verifyBtnTitle}"
-                aria-label="${verifyBtnTitle}"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"></polyline>
-                </svg>
-              </button>
-
-              <button
-                type="button"
-                class="dir-quick-add-btn"
-                onclick="quickAddForOffice('${escapeForOnclick(
-                  data.office
-                )}', '${escapeForOnclick(data.pin)}')"
-                title="Add multiple addresses to ${escapeHTML(data.office)}"
-                aria-label="Add addresses"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="12" y1="5" x2="12" y2="19"></line>
-                  <line x1="5" y1="12" x2="19" y2="12"></line>
-                </svg>
-              </button>
-
-              <button
-                type="button"
-                class="dir-quick-delete-btn"
-                onclick="quickDeleteForOffice('${escapeForOnclick(
-                  data.office
-                )}', '${escapeForOnclick(data.pin)}')"
-                title="Delete multiple addresses from ${escapeHTML(
-                  data.office
-                )}"
-                aria-label="Delete addresses"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                  <path d="M10 11v6"></path>
-                  <path d="M14 11v6"></path>
-                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
-                </svg>
-              </button>
-            </div>
-          </div>
-          <div class="directory-address-list">
-      `;
-
-    addressList.forEach((item) => {
-      const addressText = typeof item === "object" ? item.Address : item;
-      const recordId = typeof item === "object" ? item.id : "";
-      const officeName = typeof item === "object" ? item.Office : data.office;
-      const pinVal = typeof item === "object" ? item.Pin : data.pin;
-      const isPriority = typeof item === "object" && Number(item.priority) >= 1;
-      const officeType =
-        typeof item === "object" && item.officeType !== undefined
-          ? item.officeType
-          : detectOfficeType(addressText);
-
-      const addressDisplayHtml =
-        activeQuery && item?.matches?.length
-          ? highlightText(addressText, item.matches, "Address", activeQuery)
-          : escapeHTML(addressText);
-
-      if (officeType) {
-        html += `<span class="directory-address-chip clickable-office-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
-          recordId
-        )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
-          officeName
-        )}" data-pin="${escapeHTML(
-          pinVal || ""
-        )}" title="Tap for options">📮 ${addressDisplayHtml}${
-          isPriority ? " ⚡" : ""
-        }</span>`;
-      } else if (isPriority) {
-        html += `<span class="directory-address-chip priority-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
-          recordId
-        )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
-          officeName
-        )}" data-pin="${escapeHTML(
-          pinVal || ""
-        )}" title="Priority Address (Shared) • Tap for options">⚡ ${addressDisplayHtml}</span>`;
-      } else if (typeof item === "object" && Number(item.priority) === -1) {
-        html += `<span class="directory-address-chip unverified-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
-          recordId
-        )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
-          officeName
-        )}" data-pin="${escapeHTML(
-          pinVal || ""
-        )}" title="Unverified bulk entry • Tap to verify or edit">${addressDisplayHtml}</span>`;
-      } else {
-        html += `<span class="directory-address-chip verified-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
-          recordId
-        )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
-          officeName
-        )}" data-pin="${escapeHTML(
-          pinVal || ""
-        )}" title="Verified Address • Tap for options">${addressDisplayHtml}</span>`;
-      }
-    });
-
-    html += `
-          </div>
-        </div>
-      `;
+    const key = data.office.toLowerCase();
+    directoryDomPatchState.cardOrder.push(key);
+    directoryDomPatchState.cardSigs.set(
+      key,
+      getDirectoryCardSignature(data, activeQuery, smartSuffix, "cards")
+    );
+    html += buildDirectoryCardHTML(data, activeQuery, smartSuffix);
   });
 
+  directoryDomPatchState.mode = "cards";
   contentDiv.insertAdjacentHTML("beforeend", html);
   directoryCurrentPage++;
 
   if (sentinel) {
     sentinel.style.display = "block";
-    if (endIndex >= directoryFilteredData.length) {
-      sentinel.textContent = "End of directory";
-    } else {
-      sentinel.textContent = "Loading more...";
-    }
+    sentinel.textContent =
+      endIndex >= directoryFilteredData.length
+        ? "End of directory"
+        : "Loading more...";
   }
 }
 
@@ -1134,6 +1439,14 @@ function goToDirectoryOffice(officeName) {
       ?.classList.remove("is-table");
   }
   switchDashboardView("directory");
+
+  directoryActiveFilters.clear();
+  directoryRefOnly = false;
+  directoryActiveSmartOfficeFilter = null;
+  clearAllDirectorySearchFilters(false);
+  if (typeof directoryHeroController !== "undefined") {
+    directoryHeroController.setCollapsed(false, true);
+  }
 
   const filterInput = document.getElementById("directory-filter-input");
   if (filterInput) {

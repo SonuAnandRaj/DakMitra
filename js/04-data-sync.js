@@ -1053,17 +1053,8 @@ async function fetchPostOfficeRefIndexBackground(triggerRefresh = true) {
       persistPostOfficeRefIndexCache();
       warmPostOfficeRefsMapInBackground();
       if (triggerRefresh && cachedPostOffices.length > 0) {
-        if (
-          document.getElementById("view-search")?.classList.contains("active")
-        ) {
-          refreshSearchInPlace(true);
-        } else if (
-          document
-            .getElementById("view-directory")
-            ?.classList.contains("active")
-        ) {
-          refreshDirectoryInPlace();
-        }
+        refreshSearchInPlace(true);
+        refreshDirectoryInPlace();
       }
     }
     return true;
@@ -1384,17 +1375,22 @@ async function fetchFromServerBackground(force = false) {
 
       const updatedMeta = { ...localMeta };
 
+      let officesOrPoChanged = false;
+      let refIndexChanged = false;
+
       // 1. Always sync delivery_offices BEFORE post_offices so office_id hydration has fresh Office/Pin
       if (needDeliveryOffices) {
-        const officesOk = await fetchDeliveryOfficesBackground(
-          !needPostOffices
-        );
-        if (
-          officesOk &&
-          serverMeta &&
-          serverMeta.delivery_offices !== undefined
-        ) {
-          updatedMeta.delivery_offices = serverMeta.delivery_offices;
+        const prevOffJson = localStorage.getItem(DELIVERY_OFFICES_CACHE_KEY);
+        const officesOk = await fetchDeliveryOfficesBackground(false);
+        if (officesOk) {
+          if (
+            localStorage.getItem(DELIVERY_OFFICES_CACHE_KEY) !== prevOffJson
+          ) {
+            officesOrPoChanged = true;
+          }
+          if (serverMeta && serverMeta.delivery_offices !== undefined) {
+            updatedMeta.delivery_offices = serverMeta.delivery_offices;
+          }
         }
       }
 
@@ -1436,7 +1432,7 @@ async function fetchFromServerBackground(force = false) {
           cachedPostOffices = slimRows;
           hydrateAllCachedPostOffices();
           localStorage.setItem("dakmitra_offline_db", newJson);
-          initializeSearchAndRender(true);
+          officesOrPoChanged = true;
         }
 
         if (serverMeta && serverMeta.post_offices !== undefined) {
@@ -1470,14 +1466,36 @@ async function fetchFromServerBackground(force = false) {
 
       // 5. Sync compact reference-file index (sync_meta gated)
       if (needRefIndex) {
-        const refOk = await fetchPostOfficeRefIndexBackground(true);
-        if (refOk && serverMeta && serverMeta.upload_batches !== undefined) {
-          updatedMeta.upload_batches = serverMeta.upload_batches;
+        const prevRefJson = localStorage.getItem(
+          POST_OFFICE_REF_INDEX_CACHE_KEY
+        );
+        const refOk = await fetchPostOfficeRefIndexBackground(false);
+        if (refOk) {
+          if (
+            localStorage.getItem(POST_OFFICE_REF_INDEX_CACHE_KEY) !==
+            prevRefJson
+          ) {
+            refIndexChanged = true;
+          }
+          if (serverMeta && serverMeta.upload_batches !== undefined) {
+            updatedMeta.upload_batches = serverMeta.upload_batches;
+          }
         }
       }
 
       if (serverMeta) {
         saveLocalSyncMeta(updatedMeta);
+      }
+
+      // Single consolidated in-place patch after all changed tables finish syncing
+      if (officesOrPoChanged) {
+        initializeSearchAndRender(true);
+        if (typeof onLearnDatabaseUpdated === "function") {
+          onLearnDatabaseUpdated();
+        }
+      } else if (refIndexChanged && cachedPostOffices.length > 0) {
+        refreshSearchInPlace(true);
+        refreshDirectoryInPlace();
       }
 
       lastServerSyncCheckAt = Date.now();
@@ -2059,6 +2077,8 @@ function syncFavoritesWithCache() {
       typeof renderFavorites === "function"
     ) {
       renderFavorites();
+    } else {
+      window.markViewDirty?.("favorites");
     }
   }
 }
@@ -2204,6 +2224,12 @@ function scheduleLocalUiRefresh() {
 }
 
 function refreshSearchInPlace(silent = true) {
+  const searchView = document.getElementById("view-search");
+  if (!searchView || !searchView.classList.contains("active")) {
+    window.markViewDirty?.("search");
+    return;
+  }
+
   const displayArea = document.getElementById("results-display-area");
   if (
     silent &&
@@ -2215,15 +2241,10 @@ function refreshSearchInPlace(silent = true) {
     return;
   }
 
-  const prevScroll = displayArea ? displayArea.scrollTop : 0;
   const prevLimit = window.searchDisplayLimit || 10;
 
   if (typeof triggerSearch === "function") {
     triggerSearch(false, { silent, preserveLimit: prevLimit });
-  }
-
-  if (displayArea) {
-    displayArea.scrollTop = prevScroll;
   }
 }
 
@@ -2232,6 +2253,7 @@ function refreshDirectoryInPlace() {
   if (!dirView || !dirView.classList.contains("active")) {
     directoryGroupedData = [];
     directoryGroupByKeyMap.clear();
+    window.markViewDirty?.("directory");
     return;
   }
 
@@ -2376,14 +2398,7 @@ function initRealtimeSync() {
           scheduleApprovalsRealtimeRefresh();
         } else {
           invalidateApprovalsCache();
-          if (
-            document
-              .getElementById("view-approvals")
-              ?.classList.contains("active") &&
-            typeof switchApprovalTab === "function"
-          ) {
-            switchApprovalTab(currentApprovalTab, true);
-          }
+          window.markViewDirty?.("approvals");
         }
       }
     )
@@ -2532,6 +2547,16 @@ function initRealtimeSync() {
         // Refresh cached staff directory when any user's profile info changes
         if (typeof membersDirectoryLoaded !== "undefined") {
           membersDirectoryLoaded = false;
+        }
+        if (
+          document
+            .getElementById("view-members")
+            ?.classList.contains("active") &&
+          typeof renderMembersDirectory === "function"
+        ) {
+          renderMembersDirectory(true);
+        } else {
+          window.markViewDirty?.("members");
         }
         if (
           isCurrentUserSuperadmin &&
@@ -2838,16 +2863,22 @@ async function hydrateOnlineState(attempt = 1) {
     }
     if (
       document.getElementById("view-feedback")?.classList.contains("active") &&
-      typeof loadFeedbackBoardOrCache === "function"
+      typeof feedbackCurrentTab !== "undefined" &&
+      feedbackCurrentTab === "board" &&
+      typeof refreshFeedbackBoardInPlace === "function"
     ) {
-      loadFeedbackBoardOrCache(true);
+      refreshFeedbackBoardInPlace();
+    } else {
+      window.markViewDirty?.("feedback");
     }
 
     if (
       document.getElementById("view-approvals")?.classList.contains("active") &&
-      typeof switchApprovalTab === "function"
+      typeof refreshApprovalsInPlace === "function"
     ) {
-      switchApprovalTab(currentApprovalTab, true);
+      refreshApprovalsInPlace();
+    } else {
+      window.markViewDirty?.("approvals");
     }
 
     await fetchFromServerBackground();

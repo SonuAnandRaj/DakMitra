@@ -17,7 +17,11 @@ function toggleFavorite(id, address, office, pin, btnElement) {
   }
 
   localStorage.setItem(FAV_KEY, JSON.stringify(favorites));
-  renderFavorites();
+  if (document.getElementById("view-favorites")?.classList.contains("active")) {
+    renderFavorites();
+  } else {
+    window.markViewDirty?.("favorites");
+  }
 
   if (btnElement) {
     btnElement.innerHTML = isFavNow
@@ -46,16 +50,42 @@ function toggleFavorite(id, address, office, pin, btnElement) {
     if (typeof updateSearchUniversalFilterUI === "function") {
       updateSearchUniversalFilterUI();
     }
-    if (!btnElement && typeof renderResults === "function") {
-      renderResults();
+    if (
+      !btnElement &&
+      document.getElementById("view-search")?.classList.contains("active") &&
+      typeof renderResults === "function"
+    ) {
+      renderResults(false, true);
     }
   }
 }
+
+let lastFavoritesRenderSig = "";
 
 function renderFavorites() {
   const favorites = getSafeStorage(FAV_KEY);
   const displayArea = document.getElementById("favorites-display-area");
   if (!displayArea) return;
+
+  const liveById = new Map(
+    (cachedPostOffices || []).map((r) => [String(r.id), r])
+  );
+  const sig = favorites
+    .map((f) => {
+      const live = liveById.get(String(f.id));
+      const prio = live ? Number(live.priority ?? 0) : "none";
+      return `${f.id}|${f.address}|${f.office}|${f.pin}|${prio}`;
+    })
+    .join(";");
+
+  if (
+    sig === lastFavoritesRenderSig &&
+    displayArea.querySelector(".list-container")
+  ) {
+    return;
+  }
+  const prevScroll = displayArea.scrollTop;
+  lastFavoritesRenderSig = sig;
 
   if (favorites.length === 0) {
     displayArea.innerHTML = `
@@ -69,10 +99,6 @@ function renderFavorites() {
         </ul>`;
     return;
   }
-
-  const liveById = new Map(
-    (cachedPostOffices || []).map((r) => [String(r.id), r])
-  );
 
   let html = `<ul class="list-container" style="margin:0; list-style:none;">`;
   favorites.forEach((row) => {
@@ -109,6 +135,7 @@ function renderFavorites() {
   });
   html += `</ul>`;
   displayArea.innerHTML = html;
+  displayArea.scrollTop = prevScroll;
 }
 
 // --- APPROVALS WORKFLOW (FULL SEARCH, PHONETIC & FILTER SUITE) ---
@@ -1091,9 +1118,10 @@ function applyApprovalsFilters(resetScroll = true) {
     isApprovalsLoading = false;
     const contentDiv = document.getElementById("approvals-content");
     const sentinel = document.getElementById("approvals-sentinel");
-    approvalsPage = 1;
+    approvalsPage = cache.page || 1;
     approvalsHasMore = cache.initialHasMore;
     approvalsTotalCount = cache.totalCount || 0;
+    approvalsCardSigs.clear();
     if (contentDiv) contentDiv.innerHTML = cache.html;
     if (sentinel) {
       sentinel.style.display = cache.html.includes("list-empty")
@@ -1162,7 +1190,7 @@ function openApprovalsForUser(
   showToast(`📋 Showing approvals ${roleText} ${approvalsFilters.userName}`);
 }
 
-// --- DEBOUNCED REALTIME REFRESH (PRESERVES ACTIVE FILTERS) ---
+// --- DEBOUNCED REALTIME REFRESH (PRESERVES ACTIVE FILTERS & SCROLL) ---
 function scheduleApprovalsRealtimeRefresh() {
   invalidateApprovalsCache();
   clearTimeout(approvalsRealtimeTimer);
@@ -1170,7 +1198,9 @@ function scheduleApprovalsRealtimeRefresh() {
     if (
       document.getElementById("view-approvals")?.classList.contains("active")
     ) {
-      switchApprovalTab(currentApprovalTab, true);
+      refreshApprovalsInPlace();
+    } else {
+      window.markViewDirty?.("approvals");
     }
   }, 260);
 }
@@ -1204,17 +1234,169 @@ function getApprovalsSkeletonHTML(count = 3) {
   return html;
 }
 
-function switchApprovalTab(tab, forceLoad = false) {
+const approvalsCardSigs = new Map();
+
+function getApprovalCardSignature(req, searchQuery, batchesMap = {}) {
+  const bId =
+    req.action_type === "ADD"
+      ? String(req.proposed_data?.batch_id || "").trim()
+      : "";
+  const liveBatch = bId && batchesMap ? batchesMap[bId] : null;
+  const batchSig = liveBatch
+    ? `${liveBatch.description || ""}|${liveBatch.reference_path || ""}|${
+        liveBatch.reference_name || ""
+      }`
+    : "";
+  return [
+    req.id,
+    req.status,
+    req.action_type,
+    req.vote_count,
+    req.has_user_voted ? 1 : 0,
+    req.po_address || "",
+    req.po_office || "",
+    req.po_pin ?? "",
+    req.po_is_deleted ? 1 : 0,
+    req.finalizer_id || "",
+    req.approved_by_admin ? 1 : 0,
+    req.is_admin_direct ? 1 : 0,
+    req.reverted_at || "",
+    req.revert_reason || "",
+    req.can_office_admin ? 1 : 0,
+    isCurrentUserAdmin ? 1 : 0,
+    JSON.stringify(req.proposed_data || {}),
+    batchSig,
+    searchQuery,
+  ].join("|");
+}
+
+function captureApprovalsScrollAnchor(displayArea) {
+  if (!displayArea || displayArea.scrollTop <= 0) return null;
+  const areaTop = displayArea.getBoundingClientRect().top;
+  const cards = displayArea.querySelectorAll(".approval-card[id]");
+  for (let i = 0; i < cards.length; i++) {
+    const rect = cards[i].getBoundingClientRect();
+    if (rect.bottom > areaTop + 2) {
+      return {
+        cardId: cards[i].id,
+        offsetTop: rect.top - areaTop,
+        scrollTop: displayArea.scrollTop,
+      };
+    }
+  }
+  return { cardId: null, offsetTop: 0, scrollTop: displayArea.scrollTop };
+}
+
+function restoreApprovalsScrollAnchor(displayArea, anchor) {
+  if (!displayArea || !anchor) return;
+  if (anchor.cardId) {
+    const el = document.getElementById(anchor.cardId);
+    if (el && displayArea.contains(el)) {
+      const areaTop = displayArea.getBoundingClientRect().top;
+      const delta = el.getBoundingClientRect().top - areaTop - anchor.offsetTop;
+      if (Math.abs(delta) > 0.5) {
+        displayArea.scrollTop = Math.max(0, displayArea.scrollTop + delta);
+      }
+      approvalsHeroController?.syncScrollPosition?.();
+      return;
+    }
+  }
+  displayArea.scrollTop = anchor.scrollTop;
+  approvalsHeroController?.syncScrollPosition?.();
+}
+
+function reconcileApprovalsCards(contentDiv, rows, searchQ, batchesMap) {
+  const existingById = new Map();
+  Array.from(contentDiv.children).forEach((el) => {
+    if (el.classList.contains("approval-card") && el.id) {
+      existingById.set(el.id, el);
+    } else {
+      el.remove();
+    }
+  });
+
+  const nextSigMap = new Map();
+  let cursor = contentDiv.firstElementChild;
+
+  for (let i = 0; i < rows.length; i++) {
+    const req = rows[i];
+    const domId = `approval-card-${req.id}`;
+    const sig = getApprovalCardSignature(req, searchQ, batchesMap);
+    nextSigMap.set(domId, sig);
+
+    let node = existingById.get(domId);
+    if (node) {
+      existingById.delete(domId);
+      if (approvalsCardSigs.get(domId) !== sig) {
+        const wasOpen = node.classList.contains("is-actions-open");
+        const tpl = document.createElement("template");
+        tpl.innerHTML = buildApprovalCardHTML(req, searchQ, batchesMap).trim();
+        const replacement = tpl.content.firstElementChild;
+        if (replacement) {
+          if (
+            wasOpen &&
+            replacement.classList.contains("dm-has-admin-actions")
+          ) {
+            replacement.classList.add("is-actions-open");
+          }
+          node.replaceWith(replacement);
+          if (cursor === node) cursor = replacement;
+          node = replacement;
+        }
+      }
+    } else {
+      const tpl = document.createElement("template");
+      tpl.innerHTML = buildApprovalCardHTML(req, searchQ, batchesMap).trim();
+      node = tpl.content.firstElementChild;
+    }
+
+    if (!node) continue;
+    if (node !== cursor) {
+      contentDiv.insertBefore(node, cursor);
+    } else {
+      cursor = cursor.nextElementSibling;
+    }
+  }
+
+  existingById.forEach((stale) => stale.remove());
+  approvalsCardSigs.clear();
+  nextSigMap.forEach((v, k) => approvalsCardSigs.set(k, v));
+}
+
+function refreshApprovalsInPlace() {
+  const contentDiv = document.getElementById("approvals-content");
+  if (!contentDiv || !contentDiv.querySelector(".approval-card")) {
+    switchApprovalTab(currentApprovalTab, true);
+    return;
+  }
+  syncApprovalsFilterUI();
+  setupApprovalsObserver();
+  loadApprovalsBatch(true, true);
+}
+
+function switchApprovalTab(tab, forceLoad = false, silent = false) {
   if (approvalsSkipNextViewSwitchLoad && !forceLoad) return;
 
   const isSameTab = currentApprovalTab === tab;
   const isFiltered = hasActiveApprovalFilters(tab);
   const cache = approvalsCache[tab];
   const contentDiv = document.getElementById("approvals-content");
+  const isViewDirtyNow = Boolean(window.isViewDirty?.("approvals"));
+  const hasRenderedCards = Boolean(contentDiv?.querySelector(".approval-card"));
+
+  if (
+    isSameTab &&
+    hasRenderedCards &&
+    (silent || (!forceLoad && isViewDirtyNow))
+  ) {
+    refreshApprovalsInPlace();
+    return;
+  }
 
   if (
     isSameTab &&
     !forceLoad &&
+    !isViewDirtyNow &&
     contentDiv &&
     contentDiv.innerHTML.trim() !== "" &&
     ((!isFiltered && cache.loaded) || isFiltered)
@@ -1252,9 +1434,10 @@ function switchApprovalTab(tab, forceLoad = false) {
   if (!isFiltered && cache.loaded && !forceLoad) {
     approvalsRequestSeq++;
     isApprovalsLoading = false;
-    approvalsPage = 1;
+    approvalsPage = cache.page || 1;
     approvalsHasMore = cache.initialHasMore;
     approvalsTotalCount = cache.totalCount || 0;
+    approvalsCardSigs.clear();
     if (activeContent) activeContent.innerHTML = cache.html;
     if (sentinel) {
       sentinel.style.display = cache.html.includes("list-empty")
@@ -1272,6 +1455,7 @@ function switchApprovalTab(tab, forceLoad = false) {
   approvalsPage = 0;
   approvalsHasMore = true;
   approvalsTotalCount = 0;
+  approvalsCardSigs.clear();
 
   if (activeContent) activeContent.innerHTML = getApprovalsSkeletonHTML(3);
   if (sentinel) {
@@ -1280,7 +1464,7 @@ function switchApprovalTab(tab, forceLoad = false) {
   }
 
   setupApprovalsObserver();
-  loadApprovalsBatch(true);
+  loadApprovalsBatch(true, false);
 }
 
 // --- CARD RENDERER ---
@@ -1692,7 +1876,7 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
 }
 
 // --- SERVER-SIDE RPC BATCH LOADER ---
-async function loadApprovalsBatch(forceStart = false) {
+async function loadApprovalsBatch(forceStart = false, silentRefresh = false) {
   const activeTab = currentApprovalTab;
   const cache = approvalsCache[activeTab];
   const isFiltered = hasActiveApprovalFilters(activeTab);
@@ -1777,23 +1961,35 @@ async function loadApprovalsBatch(forceStart = false) {
     setupApprovalsObserver();
   }
 
-  const pageToFetch = approvalsPage;
+  const pageToFetch = silentRefresh ? 0 : approvalsPage;
+  const limitToFetch = silentRefresh
+    ? Math.min(
+        50,
+        Math.max(
+          APPROVALS_PAGE_SIZE,
+          Math.max(1, approvalsPage) * APPROVALS_PAGE_SIZE
+        )
+      )
+    : APPROVALS_PAGE_SIZE;
+  const offsetToFetch = silentRefresh ? 0 : pageToFetch * APPROVALS_PAGE_SIZE;
 
-  if (pageToFetch === 0) {
-    if (contentDiv && !contentDiv.querySelector(".approval-skeleton-card")) {
-      contentDiv.innerHTML = getApprovalsSkeletonHTML(3);
-    }
-    if (sentinel) {
+  if (!silentRefresh) {
+    if (pageToFetch === 0) {
+      if (contentDiv && !contentDiv.querySelector(".approval-skeleton-card")) {
+        contentDiv.innerHTML = getApprovalsSkeletonHTML(3);
+      }
+      if (sentinel) {
+        sentinel.style.display = "flex";
+        sentinel.innerHTML = "";
+      }
+    } else if (sentinel) {
       sentinel.style.display = "flex";
-      sentinel.innerHTML = "";
+      sentinel.innerHTML = `
+        <div class="approvals-loader-pill">
+          <div class="approvals-spinner"></div>
+          <span>Fetching more requests...</span>
+        </div>`;
     }
-  } else if (sentinel) {
-    sentinel.style.display = "flex";
-    sentinel.innerHTML = `
-      <div class="approvals-loader-pill">
-        <div class="approvals-spinner"></div>
-        <span>Fetching more requests...</span>
-      </div>`;
   }
 
   try {
@@ -1833,8 +2029,8 @@ async function loadApprovalsBatch(forceStart = false) {
       p_only_mine:
         activeTab === "resolved" ? approvalsFilters.resolvedOnlyMine : false,
       p_sort: approvalsFilters.sort || "newest",
-      p_limit: APPROVALS_PAGE_SIZE,
-      p_offset: pageToFetch * APPROVALS_PAGE_SIZE,
+      p_limit: limitToFetch,
+      p_offset: offsetToFetch,
     };
 
     const { data, error } = await supabaseClient.rpc(
@@ -1916,21 +2112,78 @@ async function loadApprovalsBatch(forceStart = false) {
       } catch (_) {}
     }
 
-    const fetchedSoFar = pageToFetch * APPROVALS_PAGE_SIZE + rows.length;
-    if (rows.length < APPROVALS_PAGE_SIZE || fetchedSoFar >= totalCount) {
+    const fetchedSoFar = offsetToFetch + rows.length;
+    if (rows.length < limitToFetch || fetchedSoFar >= totalCount) {
       approvalsHasMore = false;
       if (sentinel) {
         sentinel.style.display = "flex";
         sentinel.innerHTML = `<span style="color: var(--text-light); font-size: 13px;">End of requests</span>`;
       }
-    } else if (sentinel) {
-      sentinel.style.display = "flex";
-      sentinel.innerHTML = "";
+    } else {
+      approvalsHasMore = true;
+      if (sentinel) {
+        sentinel.style.display = "flex";
+        sentinel.innerHTML = "";
+      }
     }
 
     const searchQ = approvalsFilters.search.trim();
+
+    if (silentRefresh && contentDiv) {
+      const anchor = captureApprovalsScrollAnchor(displayArea);
+      reconcileApprovalsCards(contentDiv, rows, searchQ, batchesMap);
+      restoreApprovalsScrollAnchor(displayArea, anchor);
+      approvalsPage = Math.max(
+        1,
+        Math.ceil(limitToFetch / APPROVALS_PAGE_SIZE)
+      );
+
+      if (!isFiltered) {
+        const cacheHtml = rows
+          .map((req) => buildApprovalCardHTML(req, searchQ, batchesMap))
+          .join("");
+        cache.html = cacheHtml;
+        cache.loaded = true;
+        cache.initialHasMore = approvalsHasMore;
+        cache.totalCount = totalCount;
+        cache.page = approvalsPage;
+        try {
+          localStorage.setItem(
+            "dakmitra_approvals_cache_" + activeTab,
+            JSON.stringify({
+              html: cacheHtml,
+              items: rows.map((r) => ({
+                id: r.id,
+                post_office_id: r.post_office_id,
+                action_type: r.action_type,
+                proposed_data: r.proposed_data,
+                original_data: r.original_data,
+                status: r.status,
+                po_address: r.po_address,
+                po_office: r.po_office,
+                po_pin: r.po_pin,
+                po_is_deleted: r.po_is_deleted,
+                requester_name: r.requester_name,
+                vote_count: r.vote_count,
+                can_office_admin: Boolean(r.can_office_admin),
+              })),
+            })
+          );
+        } catch (_) {}
+      }
+      isApprovalsLoading = false;
+      return;
+    }
+
     const html = rows
-      .map((req) => buildApprovalCardHTML(req, searchQ, batchesMap))
+      .map((req) => {
+        const cardHtml = buildApprovalCardHTML(req, searchQ, batchesMap);
+        approvalsCardSigs.set(
+          `approval-card-${req.id}`,
+          getApprovalCardSignature(req, searchQ, batchesMap)
+        );
+        return cardHtml;
+      })
       .join("");
 
     if (pageToFetch === 0) {
@@ -2171,7 +2424,7 @@ async function executeApproveRequest(reqId) {
       showToast("👍 Vote recorded!");
     }
     invalidateApprovalsCache();
-    switchApprovalTab(currentApprovalTab, true);
+    refreshApprovalsInPlace();
   } catch (err) {
     if (card) card.style.display = "block";
     alert(err.message);
@@ -2195,7 +2448,7 @@ async function rejectRequest(reqId) {
         if (error) throw error;
         showToast("❌ Request rejected and closed.");
         invalidateApprovalsCache();
-        switchApprovalTab(currentApprovalTab, true);
+        refreshApprovalsInPlace();
       } catch (err) {
         if (card) card.style.display = "block";
         alert(err.message);
@@ -2233,7 +2486,7 @@ async function deleteOwnRequest(reqId) {
           showToast("🗑️ Your request has been deleted.");
         }
         invalidateApprovalsCache();
-        switchApprovalTab(currentApprovalTab, true);
+        refreshApprovalsInPlace();
       } catch (err) {
         if (card) card.style.display = "block";
         alert("Error deleting request: " + err.message);
@@ -2435,7 +2688,7 @@ async function executeUndoApprovedRequest(reqId, reason = "") {
 
     invalidateApprovalsCache();
     if (typeof onLearnDatabaseUpdated === "function") onLearnDatabaseUpdated();
-    switchApprovalTab(currentApprovalTab, true);
+    refreshApprovalsInPlace();
 
     const toastMsg =
       data?.revert_action === "UNDO_DELETE"
@@ -2484,7 +2737,7 @@ function reopenRejectedRequest(reqId) {
         if (error) throw error;
 
         invalidateApprovalsCache();
-        switchApprovalTab(currentApprovalTab, true);
+        refreshApprovalsInPlace();
         showToast("🔄 Request moved back to Pending!", "success");
       } catch (err) {
         alert("Could not re-open request: " + err.message);
@@ -2700,7 +2953,7 @@ async function executeUndoUploadBatch(batchId, reason = "", options = {}) {
     if (
       document.getElementById("view-approvals")?.classList.contains("active")
     ) {
-      switchApprovalTab(currentApprovalTab, true);
+      refreshApprovalsInPlace();
     }
 
     if (typeof options.onComplete === "function") {

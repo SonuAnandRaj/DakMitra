@@ -105,13 +105,20 @@ function renderFeedbackView() {
   syncFeedbackFilterUI();
 
   if (feedbackCurrentTab === "board") {
-    loadFeedbackBoardOrCache(false);
+    const contentDiv = document.getElementById("feedback-content");
+    if (contentDiv?.querySelector(".feedback-card")) {
+      refreshFeedbackBoardInPlace();
+    } else {
+      loadFeedbackBoardOrCache(false);
+    }
   }
   refreshFeedbackOpenCount();
 }
 
 function switchFeedbackTab(tab) {
-  feedbackCurrentTab = tab === "submit" ? "submit" : "board";
+  const nextTab = tab === "submit" ? "submit" : "board";
+  const tabChanged = feedbackCurrentTab !== nextTab;
+  feedbackCurrentTab = nextTab;
 
   document
     .getElementById("tab-fb-board")
@@ -130,7 +137,7 @@ function switchFeedbackTab(tab) {
     .getElementById("feedback-submit-panel")
     ?.classList.toggle("hidden", feedbackCurrentTab !== "submit");
 
-  if (typeof feedbackHeroController !== "undefined") {
+  if (tabChanged && typeof feedbackHeroController !== "undefined") {
     feedbackHeroController.setCollapsed(false, true);
   }
 
@@ -142,15 +149,16 @@ function switchFeedbackTab(tab) {
       document.activeElement.blur();
     }
     updateFeedbackDiagPreview();
-    const submitPanel = document.getElementById("feedback-submit-panel");
-    if (submitPanel) {
-      submitPanel.scrollTop = 0;
-      requestAnimationFrame(() => {
-        submitPanel.scrollTop = 0;
-      });
-    }
   } else {
-    loadFeedbackBoardOrCache(false);
+    const contentDiv = document.getElementById("feedback-content");
+    const hasCards = Boolean(contentDiv?.querySelector(".feedback-card"));
+    if (hasCards && !window.isViewDirty?.("feedback") && feedbackCache.loaded) {
+      setupFeedbackObserver();
+    } else if (hasCards) {
+      refreshFeedbackBoardInPlace();
+    } else {
+      loadFeedbackBoardOrCache(false);
+    }
   }
 }
 
@@ -940,6 +948,125 @@ function getFeedbackSkeletonHTML(count = 3) {
   return html;
 }
 
+const feedbackCardSigs = new Map();
+
+function getFeedbackCardSignature(item, q) {
+  return [
+    item.id,
+    item.type,
+    item.category || "",
+    item.severity || "",
+    item.title || "",
+    item.description || "",
+    item.status || "",
+    item.attachment_path || "",
+    item.admin_response || "",
+    item.resolved_in_version || "",
+    item.reviewed_by || "",
+    item.vote_count ?? 0,
+    item.has_user_voted ? 1 : 0,
+    item.updated_at || "",
+    isCurrentUserAdmin ? 1 : 0,
+    q,
+  ].join("|");
+}
+
+function captureFeedbackScrollAnchor(displayArea) {
+  if (!displayArea || displayArea.scrollTop <= 0) return null;
+  const areaTop = displayArea.getBoundingClientRect().top;
+  const cards = displayArea.querySelectorAll(".feedback-card[id]");
+  for (let i = 0; i < cards.length; i++) {
+    const rect = cards[i].getBoundingClientRect();
+    if (rect.bottom > areaTop + 2) {
+      return {
+        cardId: cards[i].id,
+        offsetTop: rect.top - areaTop,
+        scrollTop: displayArea.scrollTop,
+      };
+    }
+  }
+  return { cardId: null, offsetTop: 0, scrollTop: displayArea.scrollTop };
+}
+
+function restoreFeedbackScrollAnchor(displayArea, anchor) {
+  if (!displayArea || !anchor) return;
+  if (anchor.cardId) {
+    const el = document.getElementById(anchor.cardId);
+    if (el && displayArea.contains(el)) {
+      const areaTop = displayArea.getBoundingClientRect().top;
+      const delta = el.getBoundingClientRect().top - areaTop - anchor.offsetTop;
+      if (Math.abs(delta) > 0.5) {
+        displayArea.scrollTop = Math.max(0, displayArea.scrollTop + delta);
+      }
+      feedbackHeroController?.syncScrollPosition?.();
+      return;
+    }
+  }
+  displayArea.scrollTop = anchor.scrollTop;
+  feedbackHeroController?.syncScrollPosition?.();
+}
+
+function reconcileFeedbackCards(contentDiv, rows, q) {
+  const existingById = new Map();
+  Array.from(contentDiv.children).forEach((el) => {
+    if (el.classList.contains("feedback-card") && el.id) {
+      existingById.set(el.id, el);
+    } else {
+      el.remove();
+    }
+  });
+
+  const nextSigMap = new Map();
+  let cursor = contentDiv.firstElementChild;
+
+  for (let i = 0; i < rows.length; i++) {
+    const item = rows[i];
+    const domId = `feedback-card-${item.id}`;
+    const sig = getFeedbackCardSignature(item, q);
+    nextSigMap.set(domId, sig);
+
+    let node = existingById.get(domId);
+    if (node) {
+      existingById.delete(domId);
+      if (feedbackCardSigs.get(domId) !== sig) {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = buildFeedbackCardHTML(item, q).trim();
+        const replacement = tpl.content.firstElementChild;
+        if (replacement) {
+          node.replaceWith(replacement);
+          if (cursor === node) cursor = replacement;
+          node = replacement;
+        }
+      }
+    } else {
+      const tpl = document.createElement("template");
+      tpl.innerHTML = buildFeedbackCardHTML(item, q).trim();
+      node = tpl.content.firstElementChild;
+    }
+
+    if (!node) continue;
+    if (node !== cursor) {
+      contentDiv.insertBefore(node, cursor);
+    } else {
+      cursor = cursor.nextElementSibling;
+    }
+  }
+
+  existingById.forEach((stale) => stale.remove());
+  feedbackCardSigs.clear();
+  nextSigMap.forEach((v, k) => feedbackCardSigs.set(k, v));
+}
+
+function refreshFeedbackBoardInPlace() {
+  const contentDiv = document.getElementById("feedback-content");
+  if (!contentDiv || !contentDiv.querySelector(".feedback-card")) {
+    loadFeedbackBoardOrCache(true);
+    return;
+  }
+  setupFeedbackObserver();
+  loadFeedbackBatch(true, true);
+}
+
 function loadFeedbackBoardOrCache(forceLoad = false) {
   const isFiltered = hasActiveFeedbackFilters();
   const displayArea = document.getElementById("feedback-display-area");
@@ -951,8 +1078,9 @@ function loadFeedbackBoardOrCache(forceLoad = false) {
   if (!isFiltered && !forceLoad && feedbackCache.loaded && feedbackCache.html) {
     feedbackRequestSeq++;
     isFeedbackLoading = false;
-    feedbackPage = 1;
+    feedbackPage = feedbackCache.page || 1;
     feedbackHasMore = feedbackCache.initialHasMore;
+    feedbackCardSigs.clear();
     if (contentDiv) contentDiv.innerHTML = feedbackCache.html;
     if (sentinel) {
       sentinel.style.display = feedbackCache.html.includes("list-empty")
@@ -970,6 +1098,7 @@ function loadFeedbackBoardOrCache(forceLoad = false) {
 
   feedbackPage = 0;
   feedbackHasMore = true;
+  feedbackCardSigs.clear();
   if (contentDiv) contentDiv.innerHTML = getFeedbackSkeletonHTML(3);
   if (sentinel) {
     sentinel.style.display = "flex";
@@ -977,10 +1106,10 @@ function loadFeedbackBoardOrCache(forceLoad = false) {
   }
 
   setupFeedbackObserver();
-  loadFeedbackBatch(true);
+  loadFeedbackBatch(true, false);
 }
 
-async function loadFeedbackBatch(forceStart = false) {
+async function loadFeedbackBatch(forceStart = false, silentRefresh = false) {
   const isFiltered = hasActiveFeedbackFilters();
   if (!forceStart && (isFeedbackLoading || !feedbackHasMore)) return;
 
@@ -1041,8 +1170,19 @@ async function loadFeedbackBatch(forceStart = false) {
     return;
   }
 
-  const pageToFetch = feedbackPage;
-  if (pageToFetch > 0 && sentinel) {
+  const pageToFetch = silentRefresh ? 0 : feedbackPage;
+  const limitToFetch = silentRefresh
+    ? Math.min(
+        48,
+        Math.max(
+          FEEDBACK_PAGE_SIZE,
+          Math.max(1, feedbackPage) * FEEDBACK_PAGE_SIZE
+        )
+      )
+    : FEEDBACK_PAGE_SIZE;
+  const offsetToFetch = silentRefresh ? 0 : pageToFetch * FEEDBACK_PAGE_SIZE;
+
+  if (!silentRefresh && pageToFetch > 0 && sentinel) {
     sentinel.style.display = "flex";
     sentinel.innerHTML = `
       <div class="approvals-loader-pill">
@@ -1060,8 +1200,8 @@ async function loadFeedbackBatch(forceStart = false) {
       p_search: feedbackFilters.search.trim() || null,
       p_only_mine: feedbackFilters.onlyMine,
       p_sort: feedbackFilters.sort,
-      p_limit: FEEDBACK_PAGE_SIZE,
-      p_offset: pageToFetch * FEEDBACK_PAGE_SIZE,
+      p_limit: limitToFetch,
+      p_offset: offsetToFetch,
     });
     if (error) throw error;
     if (thisSeq !== feedbackRequestSeq) return;
@@ -1107,20 +1247,55 @@ async function loadFeedbackBatch(forceStart = false) {
       return;
     }
 
-    const fetchedSoFar = pageToFetch * FEEDBACK_PAGE_SIZE + rows.length;
-    if (rows.length < FEEDBACK_PAGE_SIZE || fetchedSoFar >= totalCount) {
+    const fetchedSoFar = offsetToFetch + rows.length;
+    if (rows.length < limitToFetch || fetchedSoFar >= totalCount) {
       feedbackHasMore = false;
       if (sentinel) {
         sentinel.style.display = "flex";
         sentinel.innerHTML = `<span style="color: var(--text-light); font-size: 13px;">End of submissions</span>`;
       }
-    } else if (sentinel) {
-      sentinel.style.display = "flex";
-      sentinel.innerHTML = "";
+    } else {
+      feedbackHasMore = true;
+      if (sentinel) {
+        sentinel.style.display = "flex";
+        sentinel.innerHTML = "";
+      }
     }
 
     const q = feedbackFilters.search.trim();
-    const html = rows.map((r) => buildFeedbackCardHTML(r, q)).join("");
+
+    if (silentRefresh && contentDiv) {
+      const displayArea = document.getElementById("feedback-display-area");
+      const anchor = captureFeedbackScrollAnchor(displayArea);
+      reconcileFeedbackCards(contentDiv, rows, q);
+      restoreFeedbackScrollAnchor(displayArea, anchor);
+      feedbackPage = Math.max(1, Math.ceil(limitToFetch / FEEDBACK_PAGE_SIZE));
+
+      if (!isFiltered) {
+        const cacheHtml = rows.map((r) => buildFeedbackCardHTML(r, q)).join("");
+        feedbackCache = {
+          html: cacheHtml,
+          loaded: true,
+          initialHasMore: feedbackHasMore,
+          totalCount,
+          page: feedbackPage,
+        };
+      }
+      hydrateFeedbackThumbnails(rows);
+      isFeedbackLoading = false;
+      return;
+    }
+
+    const html = rows
+      .map((r) => {
+        const cardHtml = buildFeedbackCardHTML(r, q);
+        feedbackCardSigs.set(
+          `feedback-card-${r.id}`,
+          getFeedbackCardSignature(r, q)
+        );
+        return cardHtml;
+      })
+      .join("");
 
     if (pageToFetch === 0) {
       if (contentDiv) {
@@ -1136,6 +1311,7 @@ async function loadFeedbackBatch(forceStart = false) {
           loaded: true,
           initialHasMore: feedbackHasMore,
           totalCount,
+          page: 1,
         };
         try {
           localStorage.setItem(
@@ -1406,7 +1582,7 @@ async function saveFeedbackAdminUpdate() {
 
     setTimeout(() => {
       closeFeedbackAdminModal();
-      loadFeedbackBoardOrCache(true);
+      refreshFeedbackBoardInPlace();
     }, 550);
   } catch (err) {
     saveBtn.classList.remove("is-loading", "is-success");
@@ -1426,7 +1602,9 @@ function scheduleFeedbackRealtimeRefresh() {
       document.getElementById("view-feedback")?.classList.contains("active") &&
       feedbackCurrentTab === "board"
     ) {
-      loadFeedbackBoardOrCache(true);
+      refreshFeedbackBoardInPlace();
+    } else {
+      window.markViewDirty?.("feedback");
     }
   }, 300);
 }

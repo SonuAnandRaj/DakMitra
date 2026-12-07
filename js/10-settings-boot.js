@@ -128,6 +128,15 @@ function clearAppCache() {
 
       loadSearchHistory();
       invalidateApprovalsCache();
+      window.markViewDirty?.([
+        "search",
+        "directory",
+        "approvals",
+        "members",
+        "favorites",
+        "feedback",
+        "learn",
+      ]);
       const clearBtn = document.getElementById("clear-cache-btn");
       if (clearBtn) {
         setButtonState(clearBtn, "success", "Cache Cleared!");

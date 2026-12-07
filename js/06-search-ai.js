@@ -1837,23 +1837,367 @@ function openSearchRecordReference(recordId) {
   });
 }
 
+const searchDomPatchState = {
+  mode: null, // "list" | "table" | "empty"
+  emptySig: "",
+  officeSig: "",
+  footerQuery: "",
+  rowOrder: [],
+  rowSigs: new Map(),
+};
+
+function getSearchResultSignature(result, highlightQuery) {
+  const row = result.item;
+  const refs =
+    typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(row.id) : [];
+  const matchKeys = Array.isArray(result.matches)
+    ? result.matches.map((m) => m.key).join(",")
+    : "";
+  return `${row.id}|${row.Address ?? ""}|${row.Office ?? ""}|${
+    row.Pin ?? ""
+  }|${Number(row.priority ?? 0)}|${refs.length}|${
+    refs[0]?.path || ""
+  }|${matchKeys}|${highlightQuery}`;
+}
+
+function getMatchedOfficesSignature(matchedOffices, activeQuery) {
+  if (!matchedOffices || matchedOffices.length === 0) return "";
+  return (
+    matchedOffices
+      .map((m) => {
+        const staffCnt =
+          typeof getOfficeStaffCount === "function"
+            ? getOfficeStaffCount(m.office)
+            : 0;
+        return `${m.office}|${m.pin}|${m.count}|${
+          m.isHomeHub ? 1 : 0
+        }|${staffCnt}`;
+      })
+      .join(";;") + `@@${activeQuery}`
+  );
+}
+
+function parseSearchRowElement(html, isTableRow) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = isTableRow ? `<table><tbody>${html}</tbody></table>` : html;
+  return isTableRow
+    ? tpl.content.querySelector("tr")
+    : tpl.content.firstElementChild;
+}
+
+function captureSearchScrollAnchor(displayArea) {
+  if (!displayArea || displayArea.scrollTop <= 0) return null;
+  const areaTop = displayArea.getBoundingClientRect().top;
+  const rows = displayArea.querySelectorAll(".list-item[data-record-id]");
+  for (let i = 0; i < rows.length; i++) {
+    const rect = rows[i].getBoundingClientRect();
+    if (rect.bottom > areaTop + 2) {
+      return {
+        recordId: rows[i].getAttribute("data-record-id"),
+        offsetTop: rect.top - areaTop,
+        scrollTop: displayArea.scrollTop,
+      };
+    }
+  }
+  return { recordId: null, offsetTop: 0, scrollTop: displayArea.scrollTop };
+}
+
+function restoreSearchScrollAnchor(displayArea, anchor) {
+  if (!displayArea || !anchor) return;
+  if (anchor.recordId) {
+    const el = displayArea.querySelector(
+      `.list-item[data-record-id="${CSS.escape(anchor.recordId)}"]`
+    );
+    if (el) {
+      const areaTop = displayArea.getBoundingClientRect().top;
+      const delta = el.getBoundingClientRect().top - areaTop - anchor.offsetTop;
+      if (Math.abs(delta) > 0.5) {
+        displayArea.scrollTop = Math.max(0, displayArea.scrollTop + delta);
+      }
+      if (typeof searchHeroController !== "undefined") {
+        searchHeroController.syncScrollPosition?.();
+      }
+      return;
+    }
+  }
+  displayArea.scrollTop = anchor.scrollTop;
+  if (typeof searchHeroController !== "undefined") {
+    searchHeroController.syncScrollPosition?.();
+  }
+}
+
+function buildSearchListItemHTML(result) {
+  const row = result.item;
+  const addressHtml = highlightText(row.Address, result.matches, "Address");
+  const officeHtml = highlightText(row.Office, result.matches, "Office");
+  const PinHtml = highlightText(row.Pin, result.matches, "Pin");
+  const isPriority = Number(row.priority) >= 1;
+  const isUnverified = isUnverifiedRecord(row);
+  const officeType = detectOfficeType(row.Address);
+  const isAutoTopOffice = officeType === "HO" || officeType === "SO";
+  const unverifiedBadgeHtml = isUnverified
+    ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
+    : getVerifiedBadgeHTML(false, row);
+
+  const priorityToggleHtml = !isAutoTopOffice
+    ? `<button
+        type="button"
+        class="card-priority-btn ${isPriority ? "is-active" : ""}"
+        onclick="event.stopPropagation(); toggleRecordPriority('${escapeForOnclick(
+          row.id
+        )}', this)"
+        title="${
+          isPriority
+            ? "Priority ON (Shared with all staff) — Tap to remove"
+            : "Mark as Priority (Shared with all staff)"
+        }"
+        aria-label="Toggle Priority"
+        aria-pressed="${isPriority ? "true" : "false"}"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="${
+          isPriority ? "currentColor" : "none"
+        }" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+        </svg>
+      </button>`
+    : "";
+
+  const recordRefs =
+    typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(row.id) : [];
+  const hasRef = recordRefs.length > 0;
+  const refTitle = hasRef
+    ? recordRefs.length > 1
+      ? `Open ${recordRefs[0].name} (+${recordRefs.length - 1} more reference ${
+          recordRefs.length - 1 === 1 ? "file" : "files"
+        })`
+      : `Open reference file: ${recordRefs[0].name}`
+    : "";
+  const refToggleHtml = hasRef
+    ? `<button
+        type="button"
+        class="card-ref-btn"
+        onclick="event.stopPropagation(); openSearchRecordReference('${escapeForOnclick(
+          row.id
+        )}')"
+        title="${escapeHTML(refTitle)}"
+        aria-label="${escapeHTML(refTitle)}"
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+        </svg>
+        ${
+          recordRefs.length > 1
+            ? `<span class="ref-count-dot">${recordRefs.length}</span>`
+            : ""
+        }
+      </button>`
+    : "";
+
+  const verifyToggleHtml = isUnverified
+    ? `<button
+        type="button"
+        class="card-verify-btn"
+        onclick="event.stopPropagation(); verifySingleRecord('${escapeForOnclick(
+          row.id
+        )}')"
+        title="Mark as Verified (Shared with all staff)"
+        aria-label="Verify Address"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+      </button>`
+    : "";
+
+  const sideActionsHtml =
+    priorityToggleHtml || refToggleHtml || verifyToggleHtml
+      ? `<div class="search-card-side-actions">${priorityToggleHtml}${refToggleHtml}${verifyToggleHtml}</div>`
+      : "";
+
+  return `
+    <li class="list-item${isUnverified ? " is-unverified" : ""}${
+    hasRef ? " has-ref" : ""
+  }"
+        onclick="openDirectoryChipActions(this)"
+        data-record-id="${escapeHTML(row.id)}"
+        data-address="${escapeHTML(row.Address)}"
+        data-office="${escapeHTML(row.Office)}"
+        data-pin="${escapeHTML(row.Pin || "")}"
+        style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px;">
+        <div class="search-card-layout">
+          <div class="search-card-main">
+            <div class="office-title">${addressHtml}${unverifiedBadgeHtml}</div>
+            <div class="sub-office">
+              <span class="badge badge-primary" style="cursor: pointer; transition: 0.2s;" onmouseover="this.style.opacity='0.7'" onmouseout="this.style.opacity='1'" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+                row.Office
+              )}')" title="Double-click to open in Directory">🏢 ${officeHtml}</span>
+              <span class="badge" style="cursor: pointer; transition: 0.2s;" onmouseover="this.style.opacity='0.7'" onmouseout="this.style.opacity='1'" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+                row.Office
+              )}')" title="Double-click to open in Directory">📍 ${
+    PinHtml || "N/A"
+  }</span>
+            </div>
+          </div>
+          ${sideActionsHtml}
+        </div>
+      </li>`;
+}
+
+function buildSearchTableRowHTML(result) {
+  const row = result.item;
+  const addressHtml = highlightText(row.Address, result.matches, "Address");
+  const officeHtml = highlightText(row.Office, result.matches, "Office");
+  const PinHtml = highlightText(row.Pin, result.matches, "Pin");
+  const isPriority = Number(row.priority) >= 1;
+  const isUnverified = isUnverifiedRecord(row);
+  const officeType = detectOfficeType(row.Address);
+  const isAutoTopOffice = officeType === "HO" || officeType === "SO";
+  const tableUnverifiedHtml = isUnverified
+    ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
+    : getVerifiedBadgeHTML(true, row);
+
+  const tablePriorityBtn = !isAutoTopOffice
+    ? `<button
+        type="button"
+        class="table-priority-btn ${isPriority ? "is-active" : ""}"
+        onclick="event.stopPropagation(); toggleRecordPriority('${escapeForOnclick(
+          row.id
+        )}', this)"
+        title="${
+          isPriority
+            ? "Priority ON (Shared) — Tap to remove"
+            : "Mark as Priority (Shared)"
+        }"
+        aria-label="Toggle Priority"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="${
+          isPriority ? "currentColor" : "none"
+        }" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+        </svg>
+      </button>`
+    : "";
+
+  const recordRefs =
+    typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(row.id) : [];
+  const hasRef = recordRefs.length > 0;
+  const refTitle = hasRef
+    ? recordRefs.length > 1
+      ? `Open ${recordRefs[0].name} (+${recordRefs.length - 1} more)`
+      : `Open reference file: ${recordRefs[0].name}`
+    : "";
+  const tableRefBtn = hasRef
+    ? `<button
+        type="button"
+        class="table-ref-btn"
+        onclick="event.stopPropagation(); openSearchRecordReference('${escapeForOnclick(
+          row.id
+        )}')"
+        title="${escapeHTML(refTitle)}"
+        aria-label="${escapeHTML(refTitle)}"
+      >
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+        </svg>
+        ${
+          recordRefs.length > 1
+            ? `<span class="ref-count-dot">${recordRefs.length}</span>`
+            : ""
+        }
+      </button>`
+    : "";
+
+  const tableVerifyBtn = isUnverified
+    ? `<button
+        type="button"
+        class="table-verify-btn"
+        onclick="event.stopPropagation(); verifySingleRecord('${escapeForOnclick(
+          row.id
+        )}')"
+        title="Mark as Verified (Shared)"
+        aria-label="Verify Address"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+      </button>`
+    : "";
+
+  const tableActionsHtml =
+    tablePriorityBtn || tableRefBtn || tableVerifyBtn
+      ? `<div class="table-row-actions">${tablePriorityBtn}${tableRefBtn}${tableVerifyBtn}</div>`
+      : "";
+
+  return `<tr class="list-item${hasRef ? " has-ref" : ""}"
+                onclick="openDirectoryChipActions(this)"
+                data-record-id="${escapeHTML(row.id)}"
+                data-address="${escapeHTML(row.Address)}"
+                data-office="${escapeHTML(row.Office)}"
+                data-pin="${escapeHTML(row.Pin || "")}">
+                <td>
+                  <div class="table-addr-cell">
+                    <span>${addressHtml}${tableUnverifiedHtml}</span>
+                    ${tableActionsHtml}
+                  </div>
+                </td>
+                <td style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+                  row.Office
+                )}')" title="Double-click to open in Directory">
+                   ${officeHtml}
+                </td>
+                <td style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+                  row.Office
+                )}')" title="Double-click to open in Directory">
+                   ${PinHtml || "-"}
+                </td>
+             </tr>`;
+}
+
+function buildSearchAskAiFooterHTML(activeQuery) {
+  return `
+    <div class="ask-ai-bottom-box" id="ask-ai-footer-box">
+      <div class="ask-ai-bottom-text">
+        🤔 Still not what you're looking for in these local matches?
+      </div>
+      <button
+        type="button"
+        class="ask-ai-bottom-btn"
+        onclick="triggerInlineAiBelowResults('${escapeForOnclick(
+          activeQuery
+        )}')"
+      >
+        ✨ Ask AI for "${escapeHTML(activeQuery)}"
+      </button>
+    </div>
+    <div id="ai-search-results-container"></div>`;
+}
+
 function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
   const displayArea = document.getElementById("results-display-area");
+  if (!displayArea) return;
+
   const noAnim = Boolean(silent || skipAnim || isLoadMore);
+  const activeQuery = (
+    document.getElementById("search-input")?.value || ""
+  ).trim();
+  const highlightQuery = (window.activeCleanSearchQuery || activeQuery).trim();
 
   if (!isLoadMore && !silent) {
     displayArea.scrollTop = 0;
     window.searchDisplayLimit = 10;
+    if (typeof searchHeroController !== "undefined") {
+      searchHeroController.syncScrollPosition?.();
+    }
   }
 
   const matchedDeliveryOffices = findMatchingDeliveryOfficesForSearch();
-  const officeCardsHtml = buildSearchDeliveryOfficeCardsHTML(
+  const nextOfficeSig = getMatchedOfficesSignature(
     matchedDeliveryOffices,
-    noAnim
+    highlightQuery
   );
 
   if (currentFilteredData.length === 0) {
-    const rawQuery = document.getElementById("search-input").value.trim();
+    const rawQuery = activeQuery;
 
     clearTimeout(aiSearchDebounceTimer);
     aiLatestRequestId++;
@@ -1863,7 +2207,32 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
     }
     document.getElementById("force-ai-search-btn")?.classList.remove("loading");
 
-    // If query matched a parent Delivery Office (HO/SO), show its card with manual Ask AI option
+    const chipFilteredEmpty =
+      hasActiveSearchUniversalFilter() && searchUnfilteredResults.length > 0;
+    const noFavsSavedAtAll =
+      chipFilteredEmpty && searchFavOnly && getSavedFavoriteIdSet().size === 0;
+    const emptySig = `${rawQuery}|${nextOfficeSig}|${chipFilteredEmpty}|${noFavsSavedAtAll}|${searchUnfilteredResults.length}`;
+
+    if (
+      silent &&
+      searchDomPatchState.mode === "empty" &&
+      searchDomPatchState.emptySig === emptySig
+    ) {
+      return;
+    }
+
+    searchDomPatchState.mode = "empty";
+    searchDomPatchState.emptySig = emptySig;
+    searchDomPatchState.officeSig = nextOfficeSig;
+    searchDomPatchState.footerQuery = "";
+    searchDomPatchState.rowOrder = [];
+    searchDomPatchState.rowSigs.clear();
+
+    const officeCardsHtml = buildSearchDeliveryOfficeCardsHTML(
+      matchedDeliveryOffices,
+      noAnim
+    );
+
     if (matchedDeliveryOffices.length > 0) {
       let html = officeCardsHtml;
       if (rawQuery.length >= 3) {
@@ -1884,15 +2253,10 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
           </div>
           <div id="ai-search-results-container"></div>`;
       }
-
       displayArea.innerHTML = html;
       return;
     }
 
-    const chipFilteredEmpty =
-      hasActiveSearchUniversalFilter() && searchUnfilteredResults.length > 0;
-    const noFavsSavedAtAll =
-      chipFilteredEmpty && searchFavOnly && getSavedFavoriteIdSet().size === 0;
     const emptyMessageHtml = noFavsSavedAtAll
       ? `No saved favorites yet. Tap any address → <b>⭐ Save</b> to bookmark it on this device.`
       : chipFilteredEmpty
@@ -1942,300 +2306,236 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
     aiActiveAbortController = null;
   }
 
-  if (viewMode === "list") {
-    let html =
-      officeCardsHtml +
-      `<ul class="list-container${
-        noAnim ? " no-card-anim" : ""
-      }" style="margin:0; list-style:none;">`;
-    currentFilteredData
-      .slice(0, window.searchDisplayLimit)
-      .forEach((result) => {
-        const row = result.item;
-        const addressHtml = highlightText(
-          row.Address,
-          result.matches,
-          "Address"
-        );
-        const officeHtml = highlightText(row.Office, result.matches, "Office");
-        const PinHtml = highlightText(row.Pin, result.matches, "Pin");
-        const isPriority = Number(row.priority) >= 1;
-        const isUnverified = isUnverifiedRecord(row);
-        const officeType = detectOfficeType(row.Address);
-        const isAutoTopOffice = officeType === "HO" || officeType === "SO";
-        const unverifiedBadgeHtml = isUnverified
-          ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
-          : getVerifiedBadgeHTML(false, row);
+  const isTable = viewMode === "table";
+  const buildRowHtml = isTable
+    ? buildSearchTableRowHTML
+    : buildSearchListItemHTML;
+  const visibleSlice = currentFilteredData.slice(0, window.searchDisplayLimit);
+  const nextOrder = new Array(visibleSlice.length);
+  const nextSigs = new Array(visibleSlice.length);
+  const nextSigMap = new Map();
 
-        const priorityToggleHtml = !isAutoTopOffice
-          ? `<button
-              type="button"
-              class="card-priority-btn ${isPriority ? "is-active" : ""}"
-              onclick="event.stopPropagation(); toggleRecordPriority('${escapeForOnclick(
-                row.id
-              )}', this)"
-              title="${
-                isPriority
-                  ? "Priority ON (Shared with all staff) — Tap to remove"
-                  : "Mark as Priority (Shared with all staff)"
-              }"
-              aria-label="Toggle Priority"
-              aria-pressed="${isPriority ? "true" : "false"}"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="${
-                isPriority ? "currentColor" : "none"
-              }" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-              </svg>
-            </button>`
-          : "";
-
-        const recordRefs =
-          typeof getPostOfficeRefs === "function"
-            ? getPostOfficeRefs(row.id)
-            : [];
-        const hasRef = recordRefs.length > 0;
-        const refTitle = hasRef
-          ? recordRefs.length > 1
-            ? `Open ${recordRefs[0].name} (+${
-                recordRefs.length - 1
-              } more reference ${
-                recordRefs.length - 1 === 1 ? "file" : "files"
-              })`
-            : `Open reference file: ${recordRefs[0].name}`
-          : "";
-        const refToggleHtml = hasRef
-          ? `<button
-              type="button"
-              class="card-ref-btn"
-              onclick="event.stopPropagation(); openSearchRecordReference('${escapeForOnclick(
-                row.id
-              )}')"
-              title="${escapeHTML(refTitle)}"
-              aria-label="${escapeHTML(refTitle)}"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
-              </svg>
-              ${
-                recordRefs.length > 1
-                  ? `<span class="ref-count-dot">${recordRefs.length}</span>`
-                  : ""
-              }
-            </button>`
-          : "";
-
-        const verifyToggleHtml = isUnverified
-          ? `<button
-              type="button"
-              class="card-verify-btn"
-              onclick="event.stopPropagation(); verifySingleRecord('${escapeForOnclick(
-                row.id
-              )}')"
-              title="Mark as Verified (Shared with all staff)"
-              aria-label="Verify Address"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-            </button>`
-          : "";
-
-        const sideActionsHtml =
-          priorityToggleHtml || refToggleHtml || verifyToggleHtml
-            ? `<div class="search-card-side-actions">${priorityToggleHtml}${refToggleHtml}${verifyToggleHtml}</div>`
-            : "";
-
-        html += `
-          <li class="list-item${isUnverified ? " is-unverified" : ""}${
-          hasRef ? " has-ref" : ""
-        }"
-              onclick="openDirectoryChipActions(this)"
-              data-record-id="${escapeHTML(row.id)}"
-              data-address="${escapeHTML(row.Address)}"
-              data-office="${escapeHTML(row.Office)}"
-              data-pin="${escapeHTML(row.Pin || "")}"
-              style="display: flex; flex-direction: column; align-items: flex-start; gap: 4px;">
-              <div class="search-card-layout">
-                <div class="search-card-main">
-                  <div class="office-title">${addressHtml}${unverifiedBadgeHtml}</div>
-                  <div class="sub-office">
-                    <span class="badge badge-primary" style="cursor: pointer; transition: 0.2s;" onmouseover="this.style.opacity='0.7'" onmouseout="this.style.opacity='1'" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
-                      row.Office
-                    )}')" title="Double-click to open in Directory">🏢 ${officeHtml}</span>
-                    <span class="badge" style="cursor: pointer; transition: 0.2s;" onmouseover="this.style.opacity='0.7'" onmouseout="this.style.opacity='1'" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
-                      row.Office
-                    )}')" title="Double-click to open in Directory">📍 ${
-          PinHtml || "N/A"
-        }</span>
-                  </div>
-                </div>
-                ${sideActionsHtml}
-              </div>
-            </li>`;
-      });
-    html += `</ul>`;
-
-    if (window.searchDisplayLimit < currentFilteredData.length) {
-      html += `<div id="search-sentinel" style="height: 40px; text-align: center; padding: 10px; color: var(--text-light); font-size: 13px;">Loading more results...</div>`;
-    }
-
-    displayArea.innerHTML = html;
-  } else {
-    let html =
-      officeCardsHtml +
-      `<table class="data-table">
-                    <thead><tr><th>Address</th><th>Office</th><th>Pin</th></tr></thead>
-                    <tbody>`;
-
-    currentFilteredData
-      .slice(0, window.searchDisplayLimit)
-      .forEach((result) => {
-        const row = result.item;
-        const addressHtml = highlightText(
-          row.Address,
-          result.matches,
-          "Address"
-        );
-        const officeHtml = highlightText(row.Office, result.matches, "Office");
-        const PinHtml = highlightText(row.Pin, result.matches, "Pin");
-        const isPriority = Number(row.priority) >= 1;
-        const isUnverified = isUnverifiedRecord(row);
-        const officeType = detectOfficeType(row.Address);
-        const isAutoTopOffice = officeType === "HO" || officeType === "SO";
-        const tableUnverifiedHtml = isUnverified
-          ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
-          : getVerifiedBadgeHTML(true, row);
-
-        const tablePriorityBtn = !isAutoTopOffice
-          ? `<button
-              type="button"
-              class="table-priority-btn ${isPriority ? "is-active" : ""}"
-              onclick="event.stopPropagation(); toggleRecordPriority('${escapeForOnclick(
-                row.id
-              )}', this)"
-              title="${
-                isPriority
-                  ? "Priority ON (Shared) — Tap to remove"
-                  : "Mark as Priority (Shared)"
-              }"
-              aria-label="Toggle Priority"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="${
-                isPriority ? "currentColor" : "none"
-              }" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-              </svg>
-            </button>`
-          : "";
-
-        const recordRefs =
-          typeof getPostOfficeRefs === "function"
-            ? getPostOfficeRefs(row.id)
-            : [];
-        const hasRef = recordRefs.length > 0;
-        const refTitle = hasRef
-          ? recordRefs.length > 1
-            ? `Open ${recordRefs[0].name} (+${recordRefs.length - 1} more)`
-            : `Open reference file: ${recordRefs[0].name}`
-          : "";
-        const tableRefBtn = hasRef
-          ? `<button
-              type="button"
-              class="table-ref-btn"
-              onclick="event.stopPropagation(); openSearchRecordReference('${escapeForOnclick(
-                row.id
-              )}')"
-              title="${escapeHTML(refTitle)}"
-              aria-label="${escapeHTML(refTitle)}"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
-              </svg>
-              ${
-                recordRefs.length > 1
-                  ? `<span class="ref-count-dot">${recordRefs.length}</span>`
-                  : ""
-              }
-            </button>`
-          : "";
-
-        const tableVerifyBtn = isUnverified
-          ? `<button
-              type="button"
-              class="table-verify-btn"
-              onclick="event.stopPropagation(); verifySingleRecord('${escapeForOnclick(
-                row.id
-              )}')"
-              title="Mark as Verified (Shared)"
-              aria-label="Verify Address"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-            </button>`
-          : "";
-
-        const tableActionsHtml =
-          tablePriorityBtn || tableRefBtn || tableVerifyBtn
-            ? `<div class="table-row-actions">${tablePriorityBtn}${tableRefBtn}${tableVerifyBtn}</div>`
-            : "";
-
-        html += `<tr class="list-item${hasRef ? " has-ref" : ""}"
-                      onclick="openDirectoryChipActions(this)"
-                      data-record-id="${escapeHTML(row.id)}"
-                      data-address="${escapeHTML(row.Address)}"
-                      data-office="${escapeHTML(row.Office)}"
-                      data-pin="${escapeHTML(row.Pin || "")}">
-                      <td>
-                        <div class="table-addr-cell">
-                          <span>${addressHtml}${tableUnverifiedHtml}</span>
-                          ${tableActionsHtml}
-                        </div>
-                      </td>
-                      <td style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
-                        row.Office
-                      )}')" title="Double-click to open in Directory">
-                         ${officeHtml}
-                      </td>
-                      <td style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
-                        row.Office
-                      )}')" title="Double-click to open in Directory">
-                         ${PinHtml || "-"}
-                      </td>
-                   </tr>`;
-      });
-    html += `</tbody></table>`;
-
-    if (window.searchDisplayLimit < currentFilteredData.length) {
-      html += `<div id="search-sentinel" style="height: 40px; text-align: center; padding: 10px; color: var(--text-light); font-size: 13px;">Loading more results...</div>`;
-    }
-
-    displayArea.innerHTML = html;
+  for (let i = 0; i < visibleSlice.length; i++) {
+    const idStr = String(visibleSlice[i].item.id);
+    const sig = getSearchResultSignature(visibleSlice[i], highlightQuery);
+    nextOrder[i] = idStr;
+    nextSigs[i] = sig;
+    nextSigMap.set(idStr, sig);
   }
 
-  const activeQuery = document.getElementById("search-input").value.trim();
-  if (activeQuery.length >= 3) {
-    displayArea.insertAdjacentHTML(
-      "beforeend",
-      `
-          <div class="ask-ai-bottom-box" id="ask-ai-footer-box">
-            <div class="ask-ai-bottom-text">
-              🤔 Still not what you're looking for in these local matches?
-            </div>
-            <button
-              type="button"
-              class="ask-ai-bottom-btn"
-              onclick="triggerInlineAiBelowResults('${escapeForOnclick(
-                activeQuery
-              )}')"
-            >
-              ✨ Ask AI for "${escapeHTML(activeQuery)}"
-            </button>
-          </div>
-          <div id="ai-search-results-container"></div>
-        `
+  const needSentinel = window.searchDisplayLimit < currentFilteredData.length;
+  const nextFooterQuery = activeQuery.length >= 3 ? activeQuery : "";
+  const sentinelHtml = `<div id="search-sentinel" style="height: 40px; text-align: center; padding: 10px; color: var(--text-light); font-size: 13px;">Loading more results...</div>`;
+
+  const listRootEl = isTable
+    ? displayArea.querySelector(":scope > table.data-table")
+    : displayArea.querySelector(":scope > ul.list-container");
+  const listContainer = isTable
+    ? listRootEl?.querySelector("tbody") || null
+    : listRootEl;
+
+  const canPatchInPlace =
+    searchDomPatchState.mode === viewMode && Boolean(listContainer);
+
+  // --- FAST FULL RENDER (First boot, mode switch, or returning from empty/AI) ---
+  if (!canPatchInPlace) {
+    const officeCardsHtml = buildSearchDeliveryOfficeCardsHTML(
+      matchedDeliveryOffices,
+      noAnim
     );
+    const rowsHtml = visibleSlice.map(buildRowHtml).join("");
+
+    let html = isTable
+      ? `${officeCardsHtml}<table class="data-table"><thead><tr><th>Address</th><th>Office</th><th>Pin</th></tr></thead><tbody>${rowsHtml}</tbody></table>`
+      : `${officeCardsHtml}<ul class="list-container${
+          noAnim ? " no-card-anim" : ""
+        }" style="margin:0; list-style:none;">${rowsHtml}</ul>`;
+
+    if (needSentinel) html += sentinelHtml;
+    if (nextFooterQuery) html += buildSearchAskAiFooterHTML(nextFooterQuery);
+
+    displayArea.innerHTML = html;
+
+    searchDomPatchState.mode = viewMode;
+    searchDomPatchState.emptySig = "";
+    searchDomPatchState.officeSig = nextOfficeSig;
+    searchDomPatchState.footerQuery = nextFooterQuery;
+    searchDomPatchState.rowOrder = nextOrder;
+    searchDomPatchState.rowSigs = nextSigMap;
+
+    setupSearchObserver();
+    return;
+  }
+
+  // --- SURGICAL IN-PLACE PATCH (Zero full-page rebuild) ---
+  const scrollAnchor = silent ? captureSearchScrollAnchor(displayArea) : null;
+
+  // 1. Patch pinned Delivery Office cards only if they actually changed
+  if (nextOfficeSig !== searchDomPatchState.officeSig) {
+    const existingOfficeWrap = displayArea.querySelector(
+      ":scope > .search-office-cards-wrap"
+    );
+    if (existingOfficeWrap) existingOfficeWrap.remove();
+    if (nextOfficeSig) {
+      const officeCardsHtml = buildSearchDeliveryOfficeCardsHTML(
+        matchedDeliveryOffices,
+        noAnim
+      );
+      if (officeCardsHtml) {
+        displayArea.insertAdjacentHTML("afterbegin", officeCardsHtml);
+      }
+    }
+    searchDomPatchState.officeSig = nextOfficeSig;
+  }
+
+  if (!isTable && noAnim) {
+    listContainer.classList.add("no-card-anim");
+  }
+
+  const prevOrder = searchDomPatchState.rowOrder;
+  const prevSigs = searchDomPatchState.rowSigs;
+
+  // 2. Patch rows inside <ul> / <tbody>
+  let isSameOrder = nextOrder.length === prevOrder.length;
+  if (isSameOrder) {
+    for (let i = 0; i < nextOrder.length; i++) {
+      if (nextOrder[i] !== prevOrder[i]) {
+        isSameOrder = false;
+        break;
+      }
+    }
+  }
+
+  let isPureAppend = false;
+  if (!isSameOrder && nextOrder.length > prevOrder.length) {
+    isPureAppend = true;
+    for (let i = 0; i < prevOrder.length; i++) {
+      if (
+        nextOrder[i] !== prevOrder[i] ||
+        prevSigs.get(prevOrder[i]) !== nextSigs[i]
+      ) {
+        isPureAppend = false;
+        break;
+      }
+    }
+  }
+
+  if (isSameOrder) {
+    // Fast path A: Same visible IDs & order — patch ONLY rows whose data changed
+    const domRows = listContainer.children;
+    if (domRows.length === nextOrder.length) {
+      for (let i = 0; i < nextOrder.length; i++) {
+        const idStr = nextOrder[i];
+        if (prevSigs.get(idStr) === nextSigs[i]) continue;
+        const oldEl = domRows[i];
+        const newEl = parseSearchRowElement(
+          buildRowHtml(visibleSlice[i]),
+          isTable
+        );
+        if (oldEl && newEl) {
+          if (oldEl.classList.contains("selected-chip")) {
+            newEl.classList.add("selected-chip");
+          }
+          oldEl.replaceWith(newEl);
+        }
+      }
+    } else {
+      listContainer.innerHTML = visibleSlice.map(buildRowHtml).join("");
+    }
+  } else if (isPureAppend) {
+    // Fast path B: Infinite scroll — append ONLY newly loaded rows
+    const appendedHtml = visibleSlice
+      .slice(prevOrder.length)
+      .map(buildRowHtml)
+      .join("");
+    if (appendedHtml) {
+      listContainer.insertAdjacentHTML("beforeend", appendedHtml);
+    }
+  } else {
+    // General path: Keyed reconciliation for inserts/deletes/reorders
+    let overlapCount = 0;
+    for (let i = 0; i < nextOrder.length; i++) {
+      if (prevSigs.has(nextOrder[i])) overlapCount++;
+    }
+
+    if (!silent && !isLoadMore && overlapCount < nextOrder.length * 0.3) {
+      // Brand new search query with mostly different items: swap inner rows once
+      listContainer.innerHTML = visibleSlice.map(buildRowHtml).join("");
+    } else {
+      const existingNodes = new Map();
+      const children = listContainer.children;
+      for (let i = 0; i < children.length; i++) {
+        const el = children[i];
+        const idAttr = el.getAttribute("data-record-id");
+        if (idAttr && !existingNodes.has(idAttr)) {
+          existingNodes.set(idAttr, el);
+        }
+      }
+
+      let cursor = listContainer.firstElementChild;
+      for (let i = 0; i < visibleSlice.length; i++) {
+        const idStr = nextOrder[i];
+        const sig = nextSigs[i];
+        let node = existingNodes.get(idStr);
+
+        if (node) {
+          existingNodes.delete(idStr);
+          if (prevSigs.get(idStr) !== sig) {
+            const replacement = parseSearchRowElement(
+              buildRowHtml(visibleSlice[i]),
+              isTable
+            );
+            if (replacement) {
+              if (node.classList.contains("selected-chip")) {
+                replacement.classList.add("selected-chip");
+              }
+              node.replaceWith(replacement);
+              if (cursor === node) cursor = replacement;
+              node = replacement;
+            }
+          }
+        } else {
+          node = parseSearchRowElement(buildRowHtml(visibleSlice[i]), isTable);
+        }
+
+        if (!node) continue;
+        if (node !== cursor) {
+          listContainer.insertBefore(node, cursor);
+        } else {
+          cursor = cursor.nextElementSibling;
+        }
+      }
+
+      existingNodes.forEach((staleNode) => staleNode.remove());
+    }
+  }
+
+  // 3. Patch infinite-scroll sentinel only if needed
+  const existingSentinel = document.getElementById("search-sentinel");
+  if (needSentinel && !existingSentinel) {
+    listRootEl.insertAdjacentHTML("afterend", sentinelHtml);
+  } else if (!needSentinel && existingSentinel) {
+    existingSentinel.remove();
+  }
+
+  // 4. Patch Ask-AI footer only if query changed
+  if (nextFooterQuery !== searchDomPatchState.footerQuery) {
+    document.getElementById("ask-ai-footer-box")?.remove();
+    document.getElementById("ai-search-results-container")?.remove();
+    if (nextFooterQuery) {
+      displayArea.insertAdjacentHTML(
+        "beforeend",
+        buildSearchAskAiFooterHTML(nextFooterQuery)
+      );
+    }
+    searchDomPatchState.footerQuery = nextFooterQuery;
+  }
+
+  searchDomPatchState.rowOrder = nextOrder;
+  searchDomPatchState.rowSigs = nextSigMap;
+
+  if (scrollAnchor) {
+    restoreSearchScrollAnchor(displayArea, scrollAnchor);
   }
 
   setupSearchObserver();

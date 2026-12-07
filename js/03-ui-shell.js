@@ -57,6 +57,18 @@ function initAppVersion() {
   syncChangelogUnreadDot();
 }
 
+function activatePendingServiceWorker(worker, btn) {
+  if (!worker) return;
+  window._dmUserRequestedSwReload = true;
+  setButtonState(btn, "loading", "Applying update...");
+  showToast("⬇️ Update ready — refreshing...", "info");
+  worker.postMessage({ type: "SKIP_WAITING" });
+  setTimeout(() => {
+    window._dmUserRequestedSwReload = false;
+    setButtonState(btn, "idle");
+  }, 6000);
+}
+
 async function checkForAppUpdate() {
   if (!(await ensureOnline("Connect to internet to check for updates.")))
     return;
@@ -73,19 +85,34 @@ async function checkForAppUpdate() {
 
   try {
     const regs = await navigator.serviceWorker.getRegistrations();
-    let foundUpdate = false;
+    let waitingWorker = null;
+    let installingWorker = null;
 
     for (const reg of regs) {
       await reg.update();
-      if (reg.installing || reg.waiting) {
-        foundUpdate = true;
+      if (reg.waiting && !waitingWorker) waitingWorker = reg.waiting;
+      if (reg.installing && !installingWorker) {
+        installingWorker = reg.installing;
       }
     }
 
-    if (foundUpdate) {
-      setButtonState(btn, "loading", "Installing...");
-      showToast("⬇️ New update found — installing now...", "info");
-      setTimeout(() => setButtonState(btn, "idle"), 4500);
+    if (waitingWorker) {
+      activatePendingServiceWorker(waitingWorker, btn);
+    } else if (installingWorker) {
+      setButtonState(btn, "loading", "Downloading...");
+      showToast("⬇️ Downloading new update...", "info");
+      const onStateChange = () => {
+        if (installingWorker.state === "installed") {
+          installingWorker.removeEventListener("statechange", onStateChange);
+          activatePendingServiceWorker(installingWorker, btn);
+        } else if (installingWorker.state === "redundant") {
+          installingWorker.removeEventListener("statechange", onStateChange);
+          setButtonState(btn, "idle");
+          showToast("⚠️ Update download failed. Try again.", "warning");
+        }
+      };
+      installingWorker.addEventListener("statechange", onStateChange);
+      if (installingWorker.state === "installed") onStateChange();
     } else {
       setButtonState(btn, "success", "Up to Date");
       showToast(`✅ DakMitra v${APP_VERSION} is up to date!`);
@@ -347,12 +374,15 @@ window
   });
 
 // --- PWA INSTALLATION & AUTO-UPDATE ---
+window._dmUserRequestedSwReload = false;
+
 if ("serviceWorker" in navigator) {
-  const hadController = !!navigator.serviceWorker.controller;
   let refreshing = false;
+  let lastSwUpdateCheckAt = 0;
+  const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
 
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!hadController || refreshing) return;
+    if (!window._dmUserRequestedSwReload || refreshing) return;
     refreshing = true;
     window.location.reload();
   });
@@ -361,8 +391,14 @@ if ("serviceWorker" in navigator) {
     navigator.serviceWorker
       .register("./sw.js", { updateViaCache: "none" })
       .then((reg) => {
+        lastSwUpdateCheckAt = Date.now();
         document.addEventListener("visibilitychange", () => {
-          if (document.visibilityState === "visible" && navigator.onLine) {
+          if (
+            document.visibilityState === "visible" &&
+            navigator.onLine &&
+            Date.now() - lastSwUpdateCheckAt >= SW_UPDATE_CHECK_COOLDOWN_MS
+          ) {
+            lastSwUpdateCheckAt = Date.now();
             reg.update().catch(() => {});
           }
         });
@@ -415,16 +451,105 @@ function closeSidebar() {
   document.getElementById("sidebar-overlay").classList.remove("show");
 }
 
-function resetOuterPageScroll(activeViewEl) {
+const VIEW_SCROLL_CONTAINERS = {
+  search: ["#results-display-area"],
+  directory: ["#directory-display-area"],
+  approvals: ["#approvals-display-area"],
+  members: ["#members-display-area"],
+  favorites: ["#favorites-display-area"],
+  feedback: ["#feedback-display-area", "#feedback-submit-panel"],
+  settings: ["#settings-display-area"],
+  upload: ["#upload-display-area"],
+  help: ["#help-display-area"],
+  superadmin: ["#superadmin-display-area"],
+  profile: ["#view-profile"],
+  learn: ["#view-learn"],
+};
+
+const viewRenderState = {
+  search: { initialized: true, dirty: false },
+};
+const viewScrollMemory = Object.create(null);
+
+function getViewStateEntry(viewId) {
+  if (!viewRenderState[viewId]) {
+    viewRenderState[viewId] = { initialized: false, dirty: false };
+  }
+  return viewRenderState[viewId];
+}
+
+function isViewInitialized(viewId) {
+  return Boolean(viewRenderState[viewId]?.initialized);
+}
+
+function isViewDirty(viewId) {
+  return Boolean(viewRenderState[viewId]?.dirty);
+}
+
+function markViewInitialized(viewId) {
+  const entry = getViewStateEntry(viewId);
+  entry.initialized = true;
+  entry.dirty = false;
+}
+
+function markViewDirty(viewIds) {
+  const list = Array.isArray(viewIds) ? viewIds : [viewIds];
+  list.forEach((id) => {
+    if (!id) return;
+    getViewStateEntry(id).dirty = true;
+  });
+}
+
+function resetAllViewRenderState() {
+  Object.keys(viewRenderState).forEach((k) => delete viewRenderState[k]);
+  Object.keys(viewScrollMemory).forEach((k) => delete viewScrollMemory[k]);
+  viewRenderState.search = { initialized: false, dirty: true };
+}
+
+window.isViewInitialized = isViewInitialized;
+window.isViewDirty = isViewDirty;
+window.markViewInitialized = markViewInitialized;
+window.markViewDirty = markViewDirty;
+window.resetAllViewRenderState = resetAllViewRenderState;
+
+function saveViewScrollPosition(viewId) {
+  const selectors = VIEW_SCROLL_CONTAINERS[viewId];
+  if (!selectors) return;
+  const saved = {};
+  selectors.forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (el) {
+      saved[sel] = { top: el.scrollTop, left: el.scrollLeft };
+    }
+  });
+  viewScrollMemory[viewId] = saved;
+}
+
+function restoreViewScrollPosition(viewId) {
+  const saved = viewScrollMemory[viewId];
+  if (!saved) return;
+
+  const apply = () => {
+    Object.keys(saved).forEach((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return;
+      el.scrollTop = saved[sel].top;
+      el.scrollLeft = saved[sel].left;
+    });
+    const activeHero = getActiveHeroController();
+    activeHero?.syncScrollPosition?.();
+  };
+
+  apply();
+  requestAnimationFrame(apply);
+}
+
+function resetOuterPageScroll() {
   const applyReset = () => {
     window.scrollTo(0, 0);
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-
-    if (activeViewEl) {
-      activeViewEl.scrollTop = 0;
-    }
 
     const mainContainer = document.querySelector(
       "#dashboard-view main.container"
@@ -545,6 +670,29 @@ window.ensureModalMounted = ensureModalMounted;
 function switchDashboardView(viewId) {
   ensureViewMounted(viewId);
 
+  const prevActiveSection = document.querySelector(".view-section.active");
+  const prevViewId = prevActiveSection?.id?.replace(/^view-/, "");
+
+  // Already on this view and clean — keep exact state & scroll untouched
+  if (
+    prevViewId === viewId &&
+    isViewInitialized(viewId) &&
+    !isViewDirty(viewId)
+  ) {
+    if (
+      viewId === "superadmin" &&
+      typeof syncSuperadminActiveTabIfNeeded === "function"
+    ) {
+      syncSuperadminActiveTabIfNeeded();
+    }
+    closeSidebar();
+    return;
+  }
+
+  if (prevViewId && prevViewId !== viewId) {
+    saveViewScrollPosition(prevViewId);
+  }
+
   if (typeof closeAllDirectoryActionTrays === "function") {
     closeAllDirectoryActionTrays();
   }
@@ -555,12 +703,10 @@ function switchDashboardView(viewId) {
     closeCrossOfficeDuplicatesModal();
   }
 
-  if (viewId !== "learn" && typeof pauseOrLeaveLearnView === "function") {
-    pauseOrLeaveLearnView();
+  if (prevViewId === "learn" && viewId !== "learn") {
+    if (typeof pauseOrLeaveLearnView === "function") pauseOrLeaveLearnView();
   }
 
-  const prevActiveSection = document.querySelector(".view-section.active");
-  const prevViewId = prevActiveSection?.id?.replace(/^view-/, "");
   if (prevViewId && prevViewId !== viewId && prevViewId !== "feedback") {
     window.lastDashboardView = prevViewId;
   }
@@ -583,158 +729,224 @@ function switchDashboardView(viewId) {
   ) {
     document.activeElement.blur();
   }
-  resetOuterPageScroll(activeViewEl);
+  resetOuterPageScroll();
 
-  const searchVal = document.getElementById("search-input")?.value.trim();
-  const officeFilterVal = document
-    .getElementById("filter-office")
-    ?.value.trim();
-  const pinFilterVal = document.getElementById("filter-pin")?.value.trim();
-  const isSearchBlank = !searchVal && !officeFilterVal && !pinFilterVal;
-
-  if (viewId !== "search") {
-    if (window.searchObserver) window.searchObserver.disconnect();
-
-    if (isSearchBlank && window.searchDisplayLimit > 10) {
-      window.searchDisplayLimit = 10;
-      if (typeof renderResults === "function") renderResults(false);
-      if (window.searchObserver) window.searchObserver.disconnect();
-    }
-  } else {
-    if (isSearchBlank) {
-      const area = document.getElementById("results-display-area");
-      setSearchHeroCollapsed(false, true);
-      if (area) area.scrollTop = 0;
-
-      document
-        .getElementById("advanced-filters-panel")
-        ?.classList.add("hidden");
-      document.getElementById("search-history-panel")?.classList.add("hidden");
-      closeAllDropdowns();
-
-      if (typeof renderResults === "function") renderResults(false);
-    } else {
-      if (typeof setupSearchObserver === "function") setupSearchObserver();
-    }
+  if (viewId !== "search" && window.searchObserver) {
+    window.searchObserver.disconnect();
   }
 
-  if (viewId === "favorites") {
-    if (typeof renderFavorites === "function") {
-      renderFavorites();
+  const alreadyInit = isViewInitialized(viewId);
+  const dirty = isViewDirty(viewId);
+
+  if (viewId === "search") {
+    if (!alreadyInit || dirty) {
+      if (typeof refreshSearchInPlace === "function") {
+        refreshSearchInPlace(true);
+      }
+      markViewInitialized("search");
+    } else if (typeof setupSearchObserver === "function") {
+      setupSearchObserver();
+    }
+    restoreViewScrollPosition("search");
+  } else if (viewId === "favorites") {
+    const runFavs = () => {
+      if (typeof renderFavorites === "function") {
+        renderFavorites();
+        markViewInitialized("favorites");
+      }
+      restoreViewScrollPosition("favorites");
+    };
+    if (!alreadyInit || dirty) {
+      if (typeof renderFavorites === "function") {
+        runFavs();
+      } else {
+        ensureFeatureScript("js/09-approvals-favs.js").then((ok) => {
+          if (
+            ok &&
+            document
+              .getElementById("view-favorites")
+              ?.classList.contains("active")
+          ) {
+            runFavs();
+          }
+        });
+      }
     } else {
-      ensureFeatureScript("js/09-approvals-favs.js").then((ok) => {
-        if (
-          ok &&
-          document
-            .getElementById("view-favorites")
-            ?.classList.contains("active") &&
-          typeof renderFavorites === "function"
-        ) {
-          renderFavorites();
-        }
-      });
+      restoreViewScrollPosition("favorites");
     }
   } else if (viewId === "approvals") {
-    approvalsHeroController.setCollapsed(false, true);
+    const syncApprovals = () => {
+      if (
+        !alreadyInit ||
+        dirty ||
+        !approvalsCache[currentApprovalTab]?.loaded
+      ) {
+        if (typeof switchApprovalTab === "function") {
+          switchApprovalTab(currentApprovalTab);
+        }
+        markViewInitialized("approvals");
+      } else if (typeof setupApprovalsObserver === "function") {
+        setupApprovalsObserver();
+      }
+      restoreViewScrollPosition("approvals");
+    };
     if (typeof switchApprovalTab === "function") {
-      switchApprovalTab(currentApprovalTab);
+      syncApprovals();
     } else {
       ensureFeatureScript("js/09-approvals-favs.js").then((ok) => {
         if (
           ok &&
           document
             .getElementById("view-approvals")
-            ?.classList.contains("active") &&
-          typeof switchApprovalTab === "function"
+            ?.classList.contains("active")
         ) {
-          switchApprovalTab(currentApprovalTab);
+          syncApprovals();
         }
       });
     }
   } else if (viewId === "directory") {
-    directoryHeroController.setCollapsed(false, true);
+    const syncDirectory = () => {
+      if (!alreadyInit) {
+        if (typeof renderDirectory === "function") renderDirectory();
+        markViewInitialized("directory");
+      } else if (dirty || directoryGroupedData.length === 0) {
+        if (typeof refreshDirectoryInPlace === "function") {
+          refreshDirectoryInPlace();
+        }
+        markViewInitialized("directory");
+      } else if (typeof setupDirectoryObserver === "function") {
+        setupDirectoryObserver();
+      }
+      restoreViewScrollPosition("directory");
+    };
     if (typeof renderDirectory === "function") {
-      renderDirectory();
+      syncDirectory();
     } else {
       ensureFeatureScript("js/07-directory-staff.js").then((ok) => {
         if (
           ok &&
           document
             .getElementById("view-directory")
-            ?.classList.contains("active") &&
-          typeof renderDirectory === "function"
+            ?.classList.contains("active")
         ) {
-          renderDirectory();
+          syncDirectory();
         }
       });
     }
   } else if (viewId === "members") {
-    membersHeroController.setCollapsed(false, true);
-    if (typeof renderMembersDirectory === "function") renderMembersDirectory();
+    if (!alreadyInit || dirty || !membersDirectoryLoaded) {
+      if (typeof renderMembersDirectory === "function") {
+        renderMembersDirectory();
+      }
+      markViewInitialized("members");
+    }
+    restoreViewScrollPosition("members");
   } else if (viewId === "feedback") {
-    feedbackHeroController.setCollapsed(false, true);
+    const syncFeedback = () => {
+      if (!alreadyInit || dirty) {
+        if (typeof renderFeedbackView === "function") renderFeedbackView();
+        markViewInitialized("feedback");
+      } else if (typeof setupFeedbackObserver === "function") {
+        setupFeedbackObserver();
+      }
+      restoreViewScrollPosition("feedback");
+    };
     if (typeof renderFeedbackView === "function") {
-      renderFeedbackView();
+      syncFeedback();
     } else {
       ensureFeatureScript("js/11-feedback.js").then((ok) => {
         if (
           ok &&
-          document
-            .getElementById("view-feedback")
-            ?.classList.contains("active") &&
-          typeof renderFeedbackView === "function"
+          document.getElementById("view-feedback")?.classList.contains("active")
         ) {
-          renderFeedbackView();
+          syncFeedback();
         }
       });
     }
   } else if (viewId === "learn") {
+    const syncLearn = () => {
+      if (!alreadyInit || dirty) {
+        if (typeof renderLearnView === "function") renderLearnView();
+        markViewInitialized("learn");
+      } else if (typeof resumeLearnView === "function") {
+        resumeLearnView();
+      }
+      restoreViewScrollPosition("learn");
+    };
     if (typeof renderLearnView === "function") {
-      renderLearnView();
+      syncLearn();
     } else {
       ensureFeatureScript("js/12-learn-quiz.js").then((ok) => {
         if (
           ok &&
-          document.getElementById("view-learn")?.classList.contains("active") &&
-          typeof renderLearnView === "function"
+          document.getElementById("view-learn")?.classList.contains("active")
         ) {
-          renderLearnView();
+          syncLearn();
         }
       });
     }
   } else if (viewId === "superadmin") {
-    superadminHeroController.setCollapsed(false, true);
+    const syncSuperadmin = () => {
+      if (!alreadyInit || dirty) {
+        if (typeof renderSuperadminView === "function") renderSuperadminView();
+        markViewInitialized("superadmin");
+      } else if (typeof syncSuperadminActiveTabIfNeeded === "function") {
+        syncSuperadminActiveTabIfNeeded();
+      } else if (
+        typeof saState !== "undefined" &&
+        document
+          .getElementById(`sa-panel-${saState.activeTab}`)
+          ?.classList.contains("hidden") &&
+        typeof switchSuperadminTab === "function"
+      ) {
+        switchSuperadminTab(saState.activeTab);
+      }
+      restoreViewScrollPosition("superadmin");
+    };
     if (typeof renderSuperadminView === "function") {
-      renderSuperadminView();
+      syncSuperadmin();
     } else {
       ensureFeatureScript("js/13-superadmin.js").then((ok) => {
         if (
           ok &&
           document
             .getElementById("view-superadmin")
-            ?.classList.contains("active") &&
-          typeof renderSuperadminView === "function"
+            ?.classList.contains("active")
         ) {
-          renderSuperadminView();
+          syncSuperadmin();
         }
       });
     }
   } else if (viewId === "settings") {
-    settingsHeroController.setCollapsed(false, true);
     if (typeof updateSettingsStatusUI === "function") updateSettingsStatusUI();
-    ensureFeatureScript("js/14-ref-viewer.js").then((ok) => {
-      if (ok && typeof updateReferenceFilesCacheUI === "function") {
-        updateReferenceFilesCacheUI();
-      }
-    });
+    if (!alreadyInit) {
+      markViewInitialized("settings");
+      ensureFeatureScript("js/14-ref-viewer.js").then((ok) => {
+        if (ok && typeof updateReferenceFilesCacheUI === "function") {
+          updateReferenceFilesCacheUI();
+        }
+      });
+    }
+    restoreViewScrollPosition("settings");
   } else if (viewId === "upload") {
-    uploadHeroController.setCollapsed(false, true);
     const runUploadInit = () => {
-      if (typeof ensureManualEntriesInitialized === "function")
-        ensureManualEntriesInitialized();
-      if (typeof syncUploadAdminUI === "function") syncUploadAdminUI();
-      if (typeof updateManualSubmitCount === "function")
-        updateManualSubmitCount();
+      if (!alreadyInit) {
+        if (typeof ensureManualEntriesInitialized === "function") {
+          ensureManualEntriesInitialized();
+        }
+        if (typeof syncUploadAdminUI === "function") syncUploadAdminUI();
+        if (typeof updateManualSubmitCount === "function") {
+          updateManualSubmitCount();
+        }
+        markViewInitialized("upload");
+      } else if (dirty) {
+        if (typeof syncUploadAdminUI === "function") syncUploadAdminUI();
+        if (typeof updateManualSubmitCount === "function") {
+          updateManualSubmitCount();
+        }
+        markViewInitialized("upload");
+      }
+      restoreViewScrollPosition("upload");
     };
     if (typeof ensureManualEntriesInitialized === "function") {
       runUploadInit();
@@ -749,10 +961,11 @@ function switchDashboardView(viewId) {
       });
     }
   } else if (viewId === "help") {
-    helpHeroController.setCollapsed(false, true);
-    if (typeof resetHelpGuideFilters === "function") {
-      resetHelpGuideFilters(true);
-    }
+    if (!alreadyInit) markViewInitialized("help");
+    restoreViewScrollPosition("help");
+  } else if (viewId === "profile") {
+    if (!alreadyInit) markViewInitialized("profile");
+    restoreViewScrollPosition("profile");
   }
 
   closeSidebar();
@@ -2093,6 +2306,10 @@ function createCollapsibleHero(
     wrapEl,
     setCollapsed,
     isCollapsed: () => isCollapsed,
+    syncScrollPosition: () => {
+      resetTracking();
+      syncAllScrollTops();
+    },
     scrollActiveToTop: () => {
       const targetEl =
         scrollEls.find((el) => el.offsetParent !== null) || activeScrollEl;
@@ -2120,6 +2337,7 @@ const NOOP_HERO_CTRL = {
   wrapEl: null,
   setCollapsed() {},
   isCollapsed: () => false,
+  syncScrollPosition() {},
   scrollActiveToTop() {},
 };
 
