@@ -190,7 +190,16 @@ self.addEventListener("fetch", (event) => {
         }
         return networkResponse;
       })
-      .catch(() => Response.error());
+      .catch(async () => {
+        // Safe offline fallback for SPA navigations if "./" wasn't matched directly
+        if (isNavigation) {
+          const appShell = await caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.match("./", { ignoreSearch: true }));
+          if (appShell) return appShell;
+        }
+        return Response.error();
+      });
 
   // Local dev (localhost / 127.0.0.1): Network-First for local files, Cache fallback when offline
   if (IS_LOCAL_DEV && (isNavigation || isSameOrigin)) {
@@ -206,7 +215,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Production (GitHub Pages) & cross-origin assets: Strict 0ms Cache-First (no redundant boot re-fetches)
+  // Cache-First for precached/runtime assets: instant cached paint, fetching only on cache miss
   const ignoreSearch = reqUrl.hostname !== "fonts.googleapis.com";
   const responsePromise = caches
     .open(targetCacheName)

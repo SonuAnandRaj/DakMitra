@@ -2440,6 +2440,49 @@ function initRealtimeSync() {
     )
     .on(
       "postgres_changes",
+      { event: "*", schema: "public", table: "duplicate_resolutions" },
+      (payload) => {
+        if (payload.eventType === "DELETE") {
+          const oldKey =
+            payload.old?.match_key ||
+            (typeof cachedDuplicateResolutions !== "undefined" &&
+            Array.isArray(cachedDuplicateResolutions) &&
+            payload.old?.id !== undefined
+              ? cachedDuplicateResolutions.find(
+                  (r) => String(r.id) === String(payload.old.id)
+                )?.match_key
+              : null);
+          if (oldKey && typeof removeLocalDuplicateResolution === "function") {
+            removeLocalDuplicateResolution(oldKey);
+          } else if (
+            typeof fetchDuplicateResolutionsBackground === "function"
+          ) {
+            fetchDuplicateResolutionsBackground();
+          }
+        } else if (
+          payload.new?.match_key &&
+          typeof upsertLocalDuplicateResolution === "function"
+        ) {
+          upsertLocalDuplicateResolution(payload.new);
+        } else if (typeof fetchDuplicateResolutionsBackground === "function") {
+          fetchDuplicateResolutionsBackground();
+        }
+        scheduleSyncMetaCatchup("duplicate_resolutions");
+      }
+    )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "upload_batches" },
+      () => {
+        // Refresh compact reference index & clear cached signed URLs so batch/reference updates propagate cleanly
+        if (typeof clearBatchReferenceUrlCache === "function") {
+          clearBatchReferenceUrlCache();
+        }
+        scheduleSyncMetaCatchup("upload_batches", true);
+      }
+    )
+    .on(
+      "postgres_changes",
       { event: "*", schema: "public", table: "admins" },
       async () => {
         if (!currentUserId || typeof checkIfAdmin !== "function") return;

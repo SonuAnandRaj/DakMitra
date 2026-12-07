@@ -1481,7 +1481,7 @@ function deleteFeedbackSubmission(feedbackId) {
 
 // --- ADMIN TRIAGE & OFFICIAL RESPONSE MODAL ---
 function openFeedbackAdminModal(feedbackId) {
-  if (!isCurrentUserAdmin) return;
+  if (!isCurrentUserAdmin && !isCurrentUserSuperadmin) return;
   const item = feedbackItemsById.get(String(feedbackId));
   if (!item) return;
 
@@ -1540,7 +1540,11 @@ function closeFeedbackAdminModal() {
 }
 
 async function saveFeedbackAdminUpdate() {
-  if (!isCurrentUserAdmin || !activeAdminFeedbackId) return;
+  if (
+    (!isCurrentUserAdmin && !isCurrentUserSuperadmin) ||
+    !activeAdminFeedbackId
+  )
+    return;
   if (!(await ensureOnline("Connect to internet to save changes."))) return;
 
   const status = document.getElementById("fb-admin-status")?.value || "OPEN";
