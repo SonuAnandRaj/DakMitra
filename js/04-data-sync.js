@@ -740,11 +740,113 @@ function loadPostOfficeRefIndexFromCache() {
   return false;
 }
 
+function rebuildOfficeMnemonicsMap() {
+  officeMnemonicByOfficeIdMap.clear();
+  if (!Array.isArray(cachedOfficeMnemonics)) return;
+  for (let i = 0; i < cachedOfficeMnemonics.length; i++) {
+    const row = cachedOfficeMnemonics[i];
+    if (row && row.office_id !== undefined && row.office_id !== null) {
+      officeMnemonicByOfficeIdMap.set(Number(row.office_id), row);
+    }
+  }
+}
+
+function getOfficeMnemonicByOfficeId(officeId) {
+  if (officeId === undefined || officeId === null || officeId === "") {
+    return null;
+  }
+  return officeMnemonicByOfficeIdMap.get(Number(officeId)) || null;
+}
+
+function getOfficeMnemonicByName(officeName) {
+  const off = getDeliveryOfficeByName(officeName);
+  return off ? getOfficeMnemonicByOfficeId(off.id) : null;
+}
+
+function getOfficeMnemonicForRecord(row) {
+  if (!row) return null;
+  const offId =
+    row.office_id !== undefined &&
+    row.office_id !== null &&
+    row.office_id !== ""
+      ? Number(row.office_id)
+      : getDeliveryOfficeByName(row.Office)?.id ?? null;
+  if (!offId) return null;
+  const pack = getOfficeMnemonicByOfficeId(offId);
+  if (!pack) return null;
+  const hook =
+    pack.item_hooks && typeof pack.item_hooks === "object"
+      ? pack.item_hooks[String(row.id)] || null
+      : null;
+  return { pack, hook };
+}
+
+function persistOfficeMnemonicsCache() {
+  try {
+    localStorage.setItem(
+      OFFICE_MNEMONICS_CACHE_KEY,
+      JSON.stringify(cachedOfficeMnemonics)
+    );
+  } catch (e) {
+    console.warn("Failed to persist office mnemonics cache:", e);
+  }
+}
+
+function loadOfficeMnemonicsFromCache() {
+  try {
+    const raw = localStorage.getItem(OFFICE_MNEMONICS_CACHE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      cachedOfficeMnemonics = parsed;
+      rebuildOfficeMnemonicsMap();
+      return true;
+    }
+  } catch (e) {
+    console.warn("Office mnemonics cache corrupted, will refetch.");
+  }
+  return false;
+}
+
+function upsertLocalOfficeMnemonic(row) {
+  if (!row || row.office_id === undefined || row.office_id === null) return;
+  const targetId = Number(row.office_id);
+  const idx = cachedOfficeMnemonics.findIndex(
+    (r) => Number(r.office_id) === targetId
+  );
+  if (idx > -1) {
+    cachedOfficeMnemonics[idx] = { ...cachedOfficeMnemonics[idx], ...row };
+  } else {
+    cachedOfficeMnemonics.push(row);
+  }
+  rebuildOfficeMnemonicsMap();
+  persistOfficeMnemonicsCache();
+  if (typeof onOfficeMnemonicsUpdated === "function") {
+    onOfficeMnemonicsUpdated();
+  }
+}
+
+function removeLocalOfficeMnemonic(officeId) {
+  if (officeId === undefined || officeId === null) return;
+  const targetId = Number(officeId);
+  const beforeLen = cachedOfficeMnemonics.length;
+  cachedOfficeMnemonics = cachedOfficeMnemonics.filter(
+    (r) => Number(r.office_id) !== targetId
+  );
+  if (cachedOfficeMnemonics.length === beforeLen) return;
+  rebuildOfficeMnemonicsMap();
+  persistOfficeMnemonicsCache();
+  if (typeof onOfficeMnemonicsUpdated === "function") {
+    onOfficeMnemonicsUpdated();
+  }
+}
+
 function loadOfficeStaffFromCache() {
   const loadedOffices = loadDeliveryOfficesFromCache();
   loadBranchOfficeStaffFromCache();
   loadDuplicateResolutionsFromCache();
   loadPostOfficeRefIndexFromCache();
+  loadOfficeMnemonicsFromCache();
   return loadedOffices;
 }
 
@@ -794,6 +896,8 @@ const BRANCH_OFFICE_STAFF_SELECT_COLUMNS =
   "post_office_id, office_type, bpm_name, bpm_contact, abpm_name, abpm_contact, spm_name, spm_contact, pm_name, pm_contact, pa_list, mts_list";
 const DUPLICATE_RESOLUTIONS_SELECT_COLUMNS =
   "match_key, match_type, status, resolved_office_ids, note, reviewed_by, reviewed_at";
+const OFFICE_MNEMONICS_SELECT_COLUMNS =
+  "office_id, mascot_hi, mascot_rom, border_trap_hi, border_trap_rom, stories, item_hooks, updated_at";
 
 let lastServerSyncCheckAt = 0;
 let _syncInFlightPromise = null;
@@ -1060,6 +1164,43 @@ async function fetchPostOfficeRefIndexBackground(triggerRefresh = true) {
     return true;
   } catch (err) {
     console.warn("Reference index sync failed:", err?.message || err);
+    return false;
+  }
+}
+
+async function fetchOfficeMnemonicsBackground(triggerRefresh = true) {
+  if (!navigator.onLine || !supabaseClient) return false;
+  try {
+    const { data, error } = await supabaseClient
+      .from("office_mnemonics")
+      .select(OFFICE_MNEMONICS_SELECT_COLUMNS)
+      .order("office_id", { ascending: true });
+
+    if (error) throw error;
+    const rows = Array.isArray(data) ? data : [];
+    if (
+      rows.length === 0 &&
+      cachedOfficeMnemonics.length > 0 &&
+      !(await hasActiveSupabaseSession())
+    ) {
+      console.warn("Skipping empty mnemonics overwrite: no active session.");
+      return false;
+    }
+
+    const newJson = JSON.stringify(rows);
+    const oldJson = localStorage.getItem(OFFICE_MNEMONICS_CACHE_KEY);
+
+    if (newJson !== oldJson || cachedOfficeMnemonics.length !== rows.length) {
+      cachedOfficeMnemonics = rows;
+      rebuildOfficeMnemonicsMap();
+      persistOfficeMnemonicsCache();
+      if (triggerRefresh && typeof onOfficeMnemonicsUpdated === "function") {
+        onOfficeMnemonicsUpdated();
+      }
+    }
+    return true;
+  } catch (err) {
+    console.warn("Office mnemonics sync failed:", err?.message || err);
     return false;
   }
 }
@@ -1336,6 +1477,8 @@ async function fetchFromServerBackground(force = false) {
         localStorage.getItem(DUPLICATE_RESOLUTIONS_CACHE_KEY) !== null;
       const hasLocalRefIndexCache =
         localStorage.getItem(POST_OFFICE_REF_INDEX_CACHE_KEY) !== null;
+      const hasLocalMnemonicsCache =
+        localStorage.getItem(OFFICE_MNEMONICS_CACHE_KEY) !== null;
 
       const needDeliveryOffices =
         force ||
@@ -1373,10 +1516,18 @@ async function fetchFromServerBackground(force = false) {
         serverMeta.upload_batches === undefined ||
         localMeta.upload_batches !== serverMeta.upload_batches;
 
+      const needMnemonics =
+        force ||
+        !hasLocalMnemonicsCache ||
+        !serverMeta ||
+        serverMeta.office_mnemonics === undefined ||
+        localMeta.office_mnemonics !== serverMeta.office_mnemonics;
+
       const updatedMeta = { ...localMeta };
 
       let officesOrPoChanged = false;
       let refIndexChanged = false;
+      let mnemonicsChanged = false;
 
       // 1. Always sync delivery_offices BEFORE post_offices so office_id hydration has fresh Office/Pin
       if (needDeliveryOffices) {
@@ -1483,6 +1634,20 @@ async function fetchFromServerBackground(force = false) {
         }
       }
 
+      // 6. Sync shared office mnemonics (sync_meta gated, offline-first)
+      if (needMnemonics) {
+        const prevMnJson = localStorage.getItem(OFFICE_MNEMONICS_CACHE_KEY);
+        const mnOk = await fetchOfficeMnemonicsBackground(false);
+        if (mnOk) {
+          if (localStorage.getItem(OFFICE_MNEMONICS_CACHE_KEY) !== prevMnJson) {
+            mnemonicsChanged = true;
+          }
+          if (serverMeta && serverMeta.office_mnemonics !== undefined) {
+            updatedMeta.office_mnemonics = serverMeta.office_mnemonics;
+          }
+        }
+      }
+
       if (serverMeta) {
         saveLocalSyncMeta(updatedMeta);
       }
@@ -1496,6 +1661,10 @@ async function fetchFromServerBackground(force = false) {
       } else if (refIndexChanged && cachedPostOffices.length > 0) {
         refreshSearchInPlace(true);
         refreshDirectoryInPlace();
+      }
+
+      if (mnemonicsChanged && typeof onOfficeMnemonicsUpdated === "function") {
+        onOfficeMnemonicsUpdated();
       }
 
       lastServerSyncCheckAt = Date.now();

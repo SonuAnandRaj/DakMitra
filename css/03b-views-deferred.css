@@ -3594,6 +3594,25 @@ table.data-table.dir-table tbody tr.dir-table-row.selected-chip td {
   border-color: #0284c7 !important;
 }
 
+/* 1b. Memory Trick — Violet */
+.directory-floating-bar .toolbar-btn.pill-btn-trick {
+  background: rgba(139, 92, 246, 0.13) !important;
+  color: #7c3aed !important;
+  border: 1px solid rgba(139, 92, 246, 0.3) !important;
+}
+
+[data-theme="dark"] .directory-floating-bar .toolbar-btn.pill-btn-trick {
+  background: rgba(167, 139, 250, 0.16) !important;
+  color: #c4b5fd !important;
+  border-color: rgba(167, 139, 250, 0.34) !important;
+}
+
+.directory-floating-bar .toolbar-btn.pill-btn-trick:hover {
+  background: #7c3aed !important;
+  color: #ffffff !important;
+  border-color: #7c3aed !important;
+}
+
 /* 2. Priority — Amber (Solid when ON) */
 .directory-floating-bar .toolbar-btn.pill-btn-priority {
   background: rgba(245, 158, 11, 0.14) !important;

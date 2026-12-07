@@ -84,15 +84,18 @@ function clearAppCache() {
       localStorage.removeItem(BRANCH_OFFICE_STAFF_CACHE_KEY);
       localStorage.removeItem(DUPLICATE_RESOLUTIONS_CACHE_KEY);
       localStorage.removeItem(POST_OFFICE_REF_INDEX_CACHE_KEY);
+      localStorage.removeItem(OFFICE_MNEMONICS_CACHE_KEY);
       localStorage.removeItem("dakmitra_offline_office_staff");
       localStorage.removeItem("dakmitra_sync_meta");
       cachedDeliveryOffices = [];
       cachedBranchOfficeStaff = [];
       cachedDuplicateResolutions = [];
+      cachedOfficeMnemonics = [];
       deliveryOfficeByIdMap.clear();
       deliveryOfficeByKeyMap.clear();
       branchOfficeStaffByPoIdMap.clear();
       duplicateResolutionByKeyMap.clear();
+      officeMnemonicByOfficeIdMap.clear();
       if (typeof resetPostOfficeRefIndexMemory === "function") {
         resetPostOfficeRefIndexMemory();
       } else {

@@ -5840,10 +5840,43 @@
               </div>
             </div>
 
-            <!-- ==================== TAB 1: LEARN (FLASHCARDS) ==================== -->
+            <!-- ==================== TAB 1: LEARN (FLASHCARDS & TRICKS) ==================== -->
             <div id="learn-panel-cards" class="learn-tab-panel">
-              <!-- Mastery Overview Card -->
-              <div class="dm-surface learn-overview-card">
+              <!-- Compact Sub-Switcher (Flashcards vs Memory Tricks) -->
+              <div
+                class="auth-segmented-tabs learn-submode-tabs"
+                id="learn-submode-tabs"
+                role="tablist"
+                aria-label="Learn study mode"
+              >
+                <div class="auth-tab-slider" aria-hidden="true"></div>
+                <button
+                  type="button"
+                  class="tab-btn active"
+                  id="subtab-learn-flashcards"
+                  role="tab"
+                  aria-selected="true"
+                  onclick="switchLearnSubMode('flashcards')"
+                >
+                  🃏 Flashcards
+                </button>
+                <button
+                  type="button"
+                  class="tab-btn"
+                  id="subtab-learn-tricks"
+                  role="tab"
+                  aria-selected="false"
+                  onclick="switchLearnSubMode('tricks')"
+                >
+                  📖 Tricks
+                </button>
+              </div>
+
+              <!-- Mastery Overview Card (Shown in Flashcards mode) -->
+              <div
+                id="learn-overview-card"
+                class="dm-surface learn-overview-card"
+              >
                 <div class="learn-overview-top">
                   <div class="learn-ring-wrap">
                     <svg class="learn-ring-svg" viewBox="0 0 100 100">
@@ -5980,147 +6013,157 @@
                   ></div>
                 </div>
 
-                <div
-                  id="learn-category-chips"
-                  class="dir-filter-chips"
-                  role="group"
-                  aria-label="Filter addresses by category"
-                ></div>
+                <div id="learn-fc-controls-wrap" class="learn-fc-controls-wrap">
+                  <div
+                    id="learn-category-chips"
+                    class="dir-filter-chips"
+                    role="group"
+                    aria-label="Filter addresses by category"
+                  ></div>
 
-                <div
-                  id="learn-smart-mix-bar"
-                  class="dir-filter-summary learn-smart-mix-bar hidden"
-                >
-                  <div class="learn-smart-mix-info">
-                    <strong>🔀 Smart Mix</strong>
-                    <span id="learn-smart-mix-sub">Neighbor traps</span>
-                  </div>
-                  <label
-                    class="dm-toggle-switch learn-mini-toggle"
-                    title="Mix ~25% neighboring office addresses to prevent auto-piloting"
+                  <div
+                    id="learn-smart-mix-bar"
+                    class="dir-filter-summary learn-smart-mix-bar hidden"
                   >
-                    <input
-                      type="checkbox"
-                      id="learn-opt-smart-mix"
-                      checked
-                      onchange="toggleLearnSmartMix(this.checked)"
-                    />
-                    <span class="dm-toggle-slider"></span>
-                  </label>
-                </div>
-
-                <div
-                  id="learn-real-letter-bar"
-                  class="dir-filter-summary learn-smart-mix-bar learn-real-letter-bar"
-                >
-                  <div class="learn-rl-top-row">
                     <div class="learn-smart-mix-info">
-                      <strong>✉️ Real Letter</strong>
-                      <span id="learn-real-letter-sub"
-                        >Full envelopes &amp; traps</span
-                      >
+                      <strong>🔀 Smart Mix</strong>
+                      <span id="learn-smart-mix-sub">Neighbor traps</span>
                     </div>
                     <label
                       class="dm-toggle-switch learn-mini-toggle"
-                      title="Practice realistic letters with name, BO, and wrong PIN/BO traps"
+                      title="Mix ~25% neighboring office addresses to prevent auto-piloting"
                     >
                       <input
                         type="checkbox"
-                        id="learn-opt-real-letter"
-                        onchange="toggleLearnRealLetter(this.checked)"
+                        id="learn-opt-smart-mix"
+                        checked
+                        onchange="toggleLearnSmartMix(this.checked)"
                       />
                       <span class="dm-toggle-slider"></span>
                     </label>
                   </div>
 
                   <div
-                    id="learn-real-letter-mix-row"
-                    class="appr-pill-row learn-rl-mix-pills hidden"
-                    role="group"
-                    aria-label="Real Letter trap ratio"
+                    id="learn-real-letter-bar"
+                    class="dir-filter-summary learn-smart-mix-bar learn-real-letter-bar"
                   >
+                    <div class="learn-rl-top-row">
+                      <div class="learn-smart-mix-info">
+                        <strong>✉️ Real Letter</strong>
+                        <span id="learn-real-letter-sub"
+                          >Full envelopes &amp; traps</span
+                        >
+                      </div>
+                      <label
+                        class="dm-toggle-switch learn-mini-toggle"
+                        title="Practice realistic letters with name, BO, and wrong PIN/BO traps"
+                      >
+                        <input
+                          type="checkbox"
+                          id="learn-opt-real-letter"
+                          onchange="toggleLearnRealLetter(this.checked)"
+                        />
+                        <span class="dm-toggle-slider"></span>
+                      </label>
+                    </div>
+
+                    <div
+                      id="learn-real-letter-mix-row"
+                      class="appr-pill-row learn-rl-mix-pills hidden"
+                      role="group"
+                      aria-label="Real Letter trap ratio"
+                    >
+                      <button
+                        type="button"
+                        class="appr-mini-pill active"
+                        data-rl-mix="balanced"
+                        onclick="setLearnRealLetterMix('balanced')"
+                      >
+                        ⚖️ Mix
+                      </button>
+                      <button
+                        type="button"
+                        class="appr-mini-pill"
+                        data-rl-mix="traps"
+                        onclick="setLearnRealLetterMix('traps')"
+                      >
+                        🎯 Traps Only
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- SUB-PANEL A: 3D FLASHCARDS -->
+              <div id="learn-subpanel-flashcards">
+                <!-- 3D Flip Flashcard Stage -->
+                <div
+                  id="learn-flashcard-stage"
+                  class="learn-flashcard-stage"
+                ></div>
+
+                <!-- Fixed-Height Bottom Action Slot (Zero Layout Jump on Flip) -->
+                <div id="learn-action-slot" class="learn-action-slot">
+                  <!-- Browse Nav Bar (Shown before flipping) -->
+                  <div id="learn-nav-bar" class="learn-nav-bar hidden">
                     <button
                       type="button"
-                      class="appr-mini-pill active"
-                      data-rl-mix="balanced"
-                      onclick="setLearnRealLetterMix('balanced')"
+                      id="learn-prev-btn"
+                      class="learn-nav-btn"
+                      onclick="goToPrevFlashcard()"
+                      disabled
                     >
-                      ⚖️ Mix
+                      ‹ Prev
+                    </button>
+                    <div id="learn-nav-counter" class="learn-nav-counter">
+                      Card 1
+                    </div>
+                    <button
+                      type="button"
+                      id="learn-next-btn"
+                      class="learn-nav-btn"
+                      onclick="goToNextFlashcard()"
+                    >
+                      Next ›
+                    </button>
+                  </div>
+
+                  <!-- Spaced-Repetition Rating Bar (Shown after flipping) -->
+                  <div id="learn-rating-bar" class="learn-rating-bar hidden">
+                    <button
+                      type="button"
+                      class="learn-rate-btn is-again"
+                      data-rate="again"
+                      onclick="rateLearnCard('again')"
+                    >
+                      <strong>Again</strong>
+                      <span id="fc-int-again">2 min</span>
                     </button>
                     <button
                       type="button"
-                      class="appr-mini-pill"
-                      data-rl-mix="traps"
-                      onclick="setLearnRealLetterMix('traps')"
+                      class="learn-rate-btn is-good"
+                      data-rate="good"
+                      onclick="rateLearnCard('good')"
                     >
-                      🎯 Traps Only
+                      <strong>Good</strong>
+                      <span id="fc-int-good">1 day</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="learn-rate-btn is-easy"
+                      data-rate="easy"
+                      onclick="rateLearnCard('easy')"
+                    >
+                      <strong>Easy</strong>
+                      <span id="fc-int-easy">3 days</span>
                     </button>
                   </div>
                 </div>
               </div>
 
-              <!-- 3D Flip Flashcard Stage -->
-              <div
-                id="learn-flashcard-stage"
-                class="learn-flashcard-stage"
-              ></div>
-
-              <!-- Fixed-Height Bottom Action Slot (Zero Layout Jump on Flip) -->
-              <div id="learn-action-slot" class="learn-action-slot">
-                <!-- Browse Nav Bar (Shown before flipping) -->
-                <div id="learn-nav-bar" class="learn-nav-bar hidden">
-                  <button
-                    type="button"
-                    id="learn-prev-btn"
-                    class="learn-nav-btn"
-                    onclick="goToPrevFlashcard()"
-                    disabled
-                  >
-                    ‹ Prev
-                  </button>
-                  <div id="learn-nav-counter" class="learn-nav-counter">
-                    Card 1
-                  </div>
-                  <button
-                    type="button"
-                    id="learn-next-btn"
-                    class="learn-nav-btn"
-                    onclick="goToNextFlashcard()"
-                  >
-                    Next ›
-                  </button>
-                </div>
-
-                <!-- Spaced-Repetition Rating Bar (Shown after flipping) -->
-                <div id="learn-rating-bar" class="learn-rating-bar hidden">
-                  <button
-                    type="button"
-                    class="learn-rate-btn is-again"
-                    data-rate="again"
-                    onclick="rateLearnCard('again')"
-                  >
-                    <strong>Again</strong>
-                    <span id="fc-int-again">2 min</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="learn-rate-btn is-good"
-                    data-rate="good"
-                    onclick="rateLearnCard('good')"
-                  >
-                    <strong>Good</strong>
-                    <span id="fc-int-good">1 day</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="learn-rate-btn is-easy"
-                    data-rate="easy"
-                    onclick="rateLearnCard('easy')"
-                  >
-                    <strong>Easy</strong>
-                    <span id="fc-int-easy">3 days</span>
-                  </button>
-                </div>
+              <!-- SUB-PANEL B: MEMORY TRICKS & MINI-STORIES -->
+              <div id="learn-subpanel-tricks" class="hidden">
+                <div id="learn-tricks-stage"></div>
               </div>
             </div>
 
@@ -9955,6 +9998,252 @@
           </button>
         </div>
       </div>
+    </div>
+
+    <!-- MEMORY TRICK QUICK-RECALL MODAL (All Users) -->
+    <div
+      id="mnemonic-recall-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeMnemonicRecallModal();"
+    >
+      <template>
+        <div class="modal-card edit-modal-card mn-recall-modal-card">
+          <div class="dm-header" style="margin-bottom: 12px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge priority">
+                <span style="font-size: 20px" aria-hidden="true">💡</span>
+              </div>
+              <div style="min-width: 0">
+                <h3
+                  id="mn-recall-title"
+                  class="modal-title"
+                  style="margin: 0; font-size: 18px; word-break: break-word"
+                >
+                  Memory Trick
+                </h3>
+                <span
+                  id="mn-recall-subtitle"
+                  style="
+                    display: block;
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  🏢 Office • 📍 PIN
+                </span>
+              </div>
+            </div>
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+              "
+            >
+              <button
+                type="button"
+                id="mn-recall-script-btn"
+                class="mn-script-pill-btn"
+                onclick="toggleMnemonicScript()"
+                title="Switch between हिंदी and Hinglish"
+              >
+                हिंदी
+              </button>
+              <button
+                type="button"
+                class="dm-close-btn"
+                onclick="closeMnemonicRecallModal()"
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <div id="mn-recall-body" class="mn-recall-body"></div>
+
+          <div class="modal-actions" style="margin-top: 14px; flex-shrink: 0">
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary"
+              style="flex: 0.42"
+              onclick="closeMnemonicRecallModal()"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              id="mn-recall-open-so-btn"
+              class="dm-btn dm-btn-primary"
+              style="flex: 1"
+              onclick="openSoTricksFromRecallModal()"
+            >
+              📖 Full SO Tricks
+            </button>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- SUPERADMIN MNEMONICS GENERATOR & EDITOR MODAL -->
+    <div
+      id="mnemonic-editor-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeMnemonicEditorModal();"
+    >
+      <template>
+        <div class="modal-card edit-modal-card mn-editor-modal-card">
+          <div class="dm-header" style="margin-bottom: 10px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge">
+                <span style="font-size: 19px" aria-hidden="true">✨</span>
+              </div>
+              <div style="min-width: 0">
+                <h3
+                  id="mn-editor-title"
+                  class="modal-title"
+                  style="margin: 0; font-size: 17.5px"
+                >
+                  Edit Memory Tricks
+                </h3>
+                <span
+                  id="mn-editor-subtitle"
+                  style="
+                    display: block;
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  Loading office...
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeMnemonicEditorModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="mn-editor-ai-bar">
+            <button
+              type="button"
+              id="mn-ai-gen-full-btn"
+              class="dm-btn dm-btn-primary dm-btn-sm"
+              style="flex: 1"
+              onclick="generateOfficeMnemonicsWithAI('full')"
+            >
+              ✨ AI Generate All
+            </button>
+            <button
+              type="button"
+              id="mn-ai-gen-missing-btn"
+              class="dm-btn dm-btn-secondary dm-btn-sm hidden"
+              onclick="generateOfficeMnemonicsWithAI('missing_only')"
+            >
+              ➕ Missing Only
+            </button>
+            <button
+              type="button"
+              id="mn-editor-delete-btn"
+              class="dm-btn dm-btn-danger-soft dm-btn-sm hidden"
+              onclick="confirmDeleteOfficeMnemonic()"
+              title="Delete saved mnemonic pack for this office"
+            >
+              🗑️
+            </button>
+          </div>
+
+          <div id="mn-editor-scroll" class="batch-ref-modal-scroll">
+            <div class="mn-ed-section">
+              <span class="appr-filter-label">SO Mascot &amp; PIN Anchor</span>
+              <input
+                type="text"
+                id="mn-ed-mascot-hi"
+                class="mn-ed-input"
+                placeholder="हिंदी (pure English words in Roman, e.g. 302 = अदालत में case)"
+                autocomplete="off"
+              />
+              <input
+                type="text"
+                id="mn-ed-mascot-rom"
+                class="mn-ed-input"
+                placeholder="Hinglish (e.g. Adalat mein Dhara 302 ka case)"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="mn-ed-section">
+              <span class="appr-filter-label"
+                >Border Trap Alert (Optional)</span
+              >
+              <input
+                type="text"
+                id="mn-ed-trap-hi"
+                class="mn-ed-input"
+                placeholder="हिंदी में confusable nearby BO/SO warning..."
+                autocomplete="off"
+              />
+              <input
+                type="text"
+                id="mn-ed-trap-rom"
+                class="mn-ed-input"
+                placeholder="Hinglish border trap warning..."
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="mn-ed-section">
+              <div class="mn-ed-sec-head">
+                <span class="appr-filter-label" style="margin: 0"
+                  >Mini-Stories (3–5 Addresses Each)</span
+                >
+                <button
+                  type="button"
+                  class="staff-icon-btn"
+                  onclick="addMnemonicStoryEditorCard()"
+                >
+                  ➕ Story
+                </button>
+              </div>
+              <div id="mn-ed-stories-list" class="mn-ed-list"></div>
+            </div>
+
+            <div class="mn-ed-section" style="margin-bottom: 4px">
+              <span class="appr-filter-label"
+                >1-Line Recall Hooks (Priority Order)</span
+              >
+              <div id="mn-ed-hooks-list" class="mn-ed-list"></div>
+            </div>
+          </div>
+
+          <div class="modal-actions" style="margin-top: 12px; flex-shrink: 0">
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary"
+              style="flex: 0.4"
+              onclick="closeMnemonicEditorModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="mn-editor-save-btn"
+              class="dm-btn dm-btn-primary"
+              style="flex: 1"
+              onclick="saveOfficeMnemonicFromEditor()"
+            >
+              💾 Save Tricks Live
+            </button>
+          </div>
+        </div>
+      </template>
     </div>
 
     <!-- CUSTOM ALERT MODAL -->

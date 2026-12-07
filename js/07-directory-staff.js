@@ -1628,6 +1628,32 @@ function openDirectoryChipActions(chipEl) {
   const isUnverified = isUnverifiedRecord(liveRecord);
   const isAutoTopOffice = officeType === "HO" || officeType === "SO";
 
+  const isEligibleForMnemonic = Boolean(
+    recordId &&
+      liveRecord &&
+      !isUnverified &&
+      (Boolean(officeType) || isPriority) &&
+      !isSelfParentOfficeRow(liveRecord.Address, liveRecord.Office)
+  );
+  const mnFound =
+    isEligibleForMnemonic && typeof getOfficeMnemonicForRecord === "function"
+      ? getOfficeMnemonicForRecord(liveRecord)
+      : null;
+  const hasSavedMnemonic = Boolean(
+    mnFound &&
+      (mnFound.hook?.hi ||
+        mnFound.hook?.rom ||
+        mnFound.pack?.mascot_hi ||
+        mnFound.pack?.mascot_rom)
+  );
+
+  const trickBtnHtml =
+    isEligibleForMnemonic && (hasSavedMnemonic || isCurrentUserSuperadmin)
+      ? `<button onclick="event.stopPropagation(); openMnemonicRecallModal('${escapeForOnclick(
+          recordId
+        )}')" class="toolbar-btn pill-btn-trick" title="View memory trick to recall this address"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"></path><path d="M10 22h4"></path><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"></path></svg> Trick</button>`
+      : "";
+
   const verifyBtnHtml =
     recordId && isUnverified
       ? `<button onclick="event.stopPropagation(); verifySingleRecord('${escapeForOnclick(
@@ -1651,10 +1677,11 @@ function openDirectoryChipActions(chipEl) {
       : "";
 
   bar.innerHTML = `
-        <div class="card-actions">
-          ${infoBtnHtml}
-          ${verifyBtnHtml}
-          ${priorityBtnHtml}
+          <div class="card-actions">
+            ${infoBtnHtml}
+            ${trickBtnHtml}
+            ${verifyBtnHtml}
+            ${priorityBtnHtml}
         <button onclick="event.stopPropagation(); viewHistory('${escapeForOnclick(
           recordId
         )}')" class="toolbar-btn pill-btn-history"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg> History</button>

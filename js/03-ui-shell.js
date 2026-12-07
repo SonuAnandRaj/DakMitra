@@ -1050,6 +1050,7 @@ function registerLazyAction(fnName, scriptPath, viewToMount = null) {
   ["openApprovalsForUser", "js/09-approvals-favs.js", "approvals"],
   ["undoUploadBatch", "js/09-approvals-favs.js"],
   ["practiceOfficeFromDirectory", "js/12-learn-quiz.js", "learn"],
+  ["openMnemonicRecallModal", "js/12-learn-quiz.js"],
   ["openSuperadminAlerts", "js/13-superadmin.js", "superadmin"],
 ].forEach(([fn, path, view]) => registerLazyAction(fn, path, view));
 
@@ -1200,6 +1201,8 @@ function renderDirectoryLink(
     "office-details-modal-overlay": "closeOfficeDetailsModal",
     "history-modal-overlay": "closeHistoryModal",
     "user-profile-modal-overlay": "closeUserProfileModal",
+    "mnemonic-recall-modal-overlay": "closeMnemonicRecallModal",
+    "mnemonic-editor-modal-overlay": "closeMnemonicEditorModal",
     "sa-db-modal-overlay": "closeSuperadminDbModal",
     "sa-user-modal-overlay": "closeSuperadminUserModal",
     "crop-modal-overlay": "closeCropModal",
@@ -3593,6 +3596,7 @@ const VIEW_RESETTERS = {
       );
       return Boolean(
         learnState.activeTab !== "learn" ||
+          learnState.learnSubMode === "tricks" ||
           learnState.officeScope !== "all" ||
           learnState.categoryFilter !== "all" ||
           learnState.officePickerOpenScope ||
@@ -3604,6 +3608,8 @@ const VIEW_RESETTERS = {
     reset() {
       const doReset = () => {
         if (typeof showQuizSetup === "function") showQuizSetup();
+        learnState.learnSubMode = "flashcards";
+        learnState.tricksRecallTest = false;
         learnState.officeScope = "all";
         learnState.categoryFilter = "all";
         learnState.officePickerSort = "az";
@@ -3614,6 +3620,9 @@ const VIEW_RESETTERS = {
         }
         if (typeof resetLearnFlashcardDeck === "function") {
           resetLearnFlashcardDeck();
+        }
+        if (typeof switchLearnSubMode === "function") {
+          switchLearnSubMode("flashcards", true);
         }
         if (typeof switchLearnTab === "function") switchLearnTab("learn");
         ["learn-category-chips", "quiz-category-chips"].forEach((id) => {

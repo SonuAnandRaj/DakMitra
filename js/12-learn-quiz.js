@@ -9,6 +9,7 @@ const LEARN_LEADERBOARD_CACHE_KEY = "dakmitra_learning_leaderboard_cache";
 const LEARN_SMART_MIX_KEY = "dakmitra_learn_smart_mix";
 const LEARN_REAL_LETTER_KEY = "dakmitra_learn_real_letter";
 const LEARN_REAL_LETTER_MIX_KEY = "dakmitra_learn_real_letter_mix";
+const LEARN_MNEMONIC_SCRIPT_KEY = "dakmitra_mnemonic_script";
 
 // 5-Box Leitner Intervals (Box 0 = 2m, 1 = 4h, 2 = 1d, 3 = 3d, 4 = 7d, 5 = 21d)
 const LEARN_BOX_INTERVALS_MS = [
@@ -31,6 +32,12 @@ const LEARN_BOX_LABELS = [
 
 const learnState = {
   activeTab: "learn", // 'learn' | 'quiz' | 'mastery'
+  learnSubMode: "flashcards", // 'flashcards' | 'tricks'
+  mnemonicScript:
+    localStorage.getItem(LEARN_MNEMONIC_SCRIPT_KEY) === "rom" ? "rom" : "hi",
+  tricksRecallTest: false,
+  tricksFocusStoryIdx: -1,
+  fcHintStage: 0, // 0 = hidden | 1 = spoiler-free clue | 2 = full 1-line hook
   officeScope: "all", // 'all' | exact Delivery Office name (e.g. 'Amwar SO')
   categoryFilter: "all", // 'all' | 'office' | 'priority' | 'regular' | 'weak'
   smartMix: localStorage.getItem(LEARN_SMART_MIX_KEY) !== "false",
@@ -1089,7 +1096,12 @@ function setLearnOfficeScope(newOffice) {
   renderLearnOverview();
   renderLearnFilterChips();
   if (learnState.activeTab === "learn") {
-    loadNextFlashcard("none");
+    if (learnState.learnSubMode === "tricks") {
+      learnState.tricksFocusStoryIdx = -1;
+      renderLearnTricksPanel();
+    } else {
+      loadNextFlashcard("none");
+    }
   }
 }
 
@@ -2371,6 +2383,7 @@ function renderFlashcardEntry(entry, animDir = "none") {
   learnState.fcCurrentRecord = liveRec;
   learnState.fcCurrentIsTrap = Boolean(entry.isTrap);
   learnState.fcFlipped = false;
+  learnState.fcHintStage = 0;
 
   const idKey = String(liveRec.id);
   learnState.fcRecentIds = learnState.fcRecentIds.filter((id) => id !== idKey);
@@ -2471,80 +2484,106 @@ function renderFlashcardEntry(entry, animDir = "none") {
       }">${escapeHTML(activeLetter.trapExplanation)}</div>`
     : "";
 
+  const mnDisplay = getMnemonicDisplayForRecord(liveRec);
+  const frontHintBtnHtml = mnDisplay.hasAny
+    ? `<button
+              type="button"
+              id="learn-fc-hint-btn"
+              class="learn-speak-btn mn-fc-hint-trigger"
+              onclick="event.stopPropagation(); toggleFlashcardMnemonicHint()"
+              title="Forgot? Tap for memory clue"
+              aria-label="Show memory clue"
+            >
+              💡
+            </button>`
+    : "";
+
+  const backMnemonicHtml = mnDisplay.hasAny
+    ? `<div id="learn-fc-back-mnemonic" class="mn-fc-back-box" onclick="event.stopPropagation()">${buildFlashcardBackMnemonicInnerHTML(
+        liveRec,
+        mnDisplay
+      )}</div>`
+    : "";
+
   stage.innerHTML = `
-        <div id="learn-card-swipe-wrap" class="learn-card-swipe-wrap ${enterCls}">
-          <div
-            id="learn-active-flashcard"
-            class="learn-flashcard"
-            role="button"
-            tabindex="0"
-            aria-label="Flashcard for ${safeAddr}. Tap to reveal sorting office, or swipe left and right."
-          >
-            <!-- FRONT FACE (Zero trap giveaway) -->
-            <div class="dm-surface learn-card-face learn-card-front">
-              <div class="learn-card-top-row">
-                <div class="learn-card-badges">
-                  ${typeBadgeHtml}
-                  <span class="learn-box-pill">${boxLabel}</span>
-                  ${ratedBadgeHtml}
-                </div>
-                <button
-                  type="button"
-                  class="learn-speak-btn"
-                  onclick="event.stopPropagation(); ${frontSpeakCall}"
-                  title="Hear address"
-                  aria-label="Hear address"
-                >
-                  🔊
-                </button>
-              </div>
-    
-              ${frontBodyHtml}
-    
-              <div class="learn-card-footer">
-                <span>👆 Tap to flip • Swipe ‹ ›</span>
-              </div>
-            </div>
-    
-            <!-- BACK FACE -->
-            <div class="dm-surface learn-card-face learn-card-back">
-              <div class="learn-card-top-row">
-                <div class="learn-card-badges">
-                  <span class="learn-box-pill">${safeAddr}</span>
-                  ${ratedBadgeHtml}
-                </div>
-                <button
-                  type="button"
-                  class="learn-speak-btn"
-                  onclick="event.stopPropagation(); speakLearnText('${escapeForOnclick(
-                    liveRec.Address
-                  )}', '${escapeForOnclick(
+             <div id="learn-card-swipe-wrap" class="learn-card-swipe-wrap ${enterCls}">
+               <div
+                 id="learn-active-flashcard"
+                 class="learn-flashcard"
+                 role="button"
+                 tabindex="0"
+                 aria-label="Flashcard for ${safeAddr}. Tap to reveal sorting office, or swipe left and right."
+               >
+                 <!-- FRONT FACE (Zero trap giveaway) -->
+                 <div class="dm-surface learn-card-face learn-card-front">
+                   <div class="learn-card-top-row">
+                     <div class="learn-card-badges">
+                       ${typeBadgeHtml}
+                       <span class="learn-box-pill">${boxLabel}</span>
+                       ${ratedBadgeHtml}
+                     </div>
+                     <div class="learn-card-top-actions">
+                       ${frontHintBtnHtml}
+                       <button
+                         type="button"
+                         class="learn-speak-btn"
+                         onclick="event.stopPropagation(); ${frontSpeakCall}"
+                         title="Hear address"
+                         aria-label="Hear address"
+                       >
+                         🔊
+                       </button>
+                     </div>
+                   </div>
+         
+                   ${frontBodyHtml}
+                   <div id="learn-fc-hint-box" class="mn-fc-hint-box hidden" onclick="event.stopPropagation()"></div>
+         
+                   <div class="learn-card-footer">
+                     <span>👆 Tap to flip • Swipe ‹ ›</span>
+                   </div>
+                 </div>
+         
+                 <!-- BACK FACE -->
+                 <div class="dm-surface learn-card-face learn-card-back">
+                   <div class="learn-card-top-row">
+                     <div class="learn-card-badges">
+                       <span class="learn-box-pill">${safeAddr}</span>
+                       ${ratedBadgeHtml}
+                     </div>
+                     <button
+                       type="button"
+                       class="learn-speak-btn"
+                       onclick="event.stopPropagation(); speakLearnText('${escapeForOnclick(
+                         liveRec.Address
+                       )}', '${escapeForOnclick(
     liveRec.Office
   )}', '${escapeForOnclick(liveRec.Pin || "")}')"
-                  title="Hear full routing"
-                  aria-label="Hear full routing"
-                >
-                  🔊
-                </button>
-              </div>
-    
-              <div class="learn-card-body">
-                ${trapBackBadgeHtml}
-                <div class="learn-card-back-office">🏢 ${safeOff}</div>
-                <div class="learn-card-back-badges">
-                  <span class="badge badge-primary" style="margin:0;">📍 PIN: ${safePin}</span>
-                  ${typeBadgeHtml}
-                </div>
-                ${backLetterExplainHtml}
-              </div>
-    
-              <div class="learn-card-footer">
-                <span>Rate recall below or swipe ‹ ›</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
+                       title="Hear full routing"
+                       aria-label="Hear full routing"
+                     >
+                       🔊
+                     </button>
+                   </div>
+         
+                   <div class="learn-card-body">
+                     ${trapBackBadgeHtml}
+                     <div class="learn-card-back-office">🏢 ${safeOff}</div>
+                     <div class="learn-card-back-badges">
+                       <span class="badge badge-primary" style="margin:0;">📍 PIN: ${safePin}</span>
+                       ${typeBadgeHtml}
+                     </div>
+                     ${backLetterExplainHtml}
+                     ${backMnemonicHtml}
+                   </div>
+         
+                   <div class="learn-card-footer">
+                     <span>Rate recall below or swipe ‹ ›</span>
+                   </div>
+                 </div>
+               </div>
+             </div>
+           `;
 
   if (typeof bindFlashcardSwipeGestures === "function") {
     bindFlashcardSwipeGestures();
@@ -2981,7 +3020,12 @@ function switchLearnTab(tab) {
   if (learnState.activeTab === "learn") {
     renderLearnOverview();
     renderLearnFilterChips();
-    if (!learnState.fcCurrentRecord) loadNextFlashcard();
+    syncLearnSubModeUI();
+    if (learnState.learnSubMode === "tricks") {
+      renderLearnTricksPanel();
+    } else if (!learnState.fcCurrentRecord) {
+      loadNextFlashcard();
+    }
   } else if (learnState.activeTab === "quiz") {
     renderLearnFilterChips();
     if (typeof renderQuizSetupView === "function") {
@@ -3148,6 +3192,14 @@ function handleLearnBackNavigation() {
     return true;
   }
 
+  if (
+    learnState.activeTab === "learn" &&
+    learnState.learnSubMode === "tricks"
+  ) {
+    switchLearnSubMode("flashcards");
+    return true;
+  }
+
   if (learnState.activeTab !== "learn") {
     switchLearnTab("learn");
     return true;
@@ -3171,14 +3223,18 @@ function onLearnDatabaseUpdated() {
   renderLearnFilterChips();
 
   if (learnState.activeTab === "learn") {
-    const cur = learnState.fcCurrentRecord;
-    const stillValid =
-      cur &&
-      cachedPostOffices.some(
-        (r) => String(r.id) === String(cur.id) && !isUnverifiedRecord(r)
-      );
-    if (!stillValid) {
-      loadNextFlashcard();
+    if (learnState.learnSubMode === "tricks") {
+      renderLearnTricksPanel();
+    } else {
+      const cur = learnState.fcCurrentRecord;
+      const stillValid =
+        cur &&
+        cachedPostOffices.some(
+          (r) => String(r.id) === String(cur.id) && !isUnverifiedRecord(r)
+        );
+      if (!stillValid) {
+        loadNextFlashcard();
+      }
     }
   } else if (
     learnState.activeTab === "mastery" &&
@@ -3199,6 +3255,10 @@ function resetLearnMemoryState() {
   learnState.officePickerOpenScope = null;
   learnState.officePickerSort = "az";
   learnState.activeTab = "learn";
+  learnState.learnSubMode = "flashcards";
+  learnState.tricksRecallTest = false;
+  learnState.tricksFocusStoryIdx = -1;
+  learnState.fcHintStage = 0;
   resetLearnFlashcardDeck();
   learnLeaderboardMemCache = { ts: 0, rows: null };
   const badge = document.getElementById("sidebar-learn-badge");
@@ -4331,15 +4391,19 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText, anchorEl = null) {
   const noteEl = document.getElementById("quiz-feedback-note");
   const nextWrap = document.getElementById("quiz-next-wrap");
   if (noteEl) {
+    let feedbackHtml = `<div>${escapeHTML(noteText)}</div>`;
     if (curItem?.letter) {
-      noteEl.innerHTML = `<div>${escapeHTML(
-        noteText
-      )}</div><div style="margin-top:4px; font-weight:600; font-size:12px; opacity:0.92;">${escapeHTML(
+      feedbackHtml += `<div style="margin-top:4px; font-weight:600; font-size:12px; opacity:0.92;">${escapeHTML(
         curItem.letter.trapExplanation
       )}</div>`;
-    } else {
-      noteEl.textContent = noteText;
     }
+    if (!isCorrect && targetRecord) {
+      const mnQuiz = getMnemonicDisplayForRecord(targetRecord);
+      if (mnQuiz.hasAny) {
+        feedbackHtml += buildQuizMistakeMnemonicHTML(targetRecord, mnQuiz);
+      }
+    }
+    noteEl.innerHTML = feedbackHtml;
     noteEl.className = `quiz-feedback-note ${
       isCorrect ? "is-correct" : "is-wrong"
     }`;
@@ -5176,3 +5240,1644 @@ function bindFlashcardSwipeGestures() {
     }
   });
 })();
+
+// =========================================================
+// Part 4: Memory Tricks (4-Tier Priority, Sub-Mode, Hints & Recall Modal)
+// =========================================================
+
+// Strict 4-Tier Classifier:
+// 1 = Non-Delivery SO | 2 = Priority BO | 3 = Priority Only | 4 = BO Only
+// Regular villages (priority = 0) & Unverified (priority = -1) return null.
+function classifyMnemonicRecord(row) {
+  if (!row || isUnverifiedRecord(row)) return null;
+  if (isSelfParentOfficeRow(row.Address, row.Office)) return null;
+
+  const ot = detectOfficeType(row.Address);
+  const isPrio = Number(row.priority) >= 1;
+
+  if (ot === "SO" || ot === "HO") {
+    return {
+      rank: 1,
+      tier: "non_delivery_so",
+      badge: "🏢 ND-SO",
+      cls: "is-ndso",
+    };
+  }
+  if (ot === "BO" && isPrio) {
+    return {
+      rank: 2,
+      tier: "priority_bo",
+      badge: "📮⚡ Priority BO",
+      cls: "is-priobo",
+    };
+  }
+  if (!ot && isPrio) {
+    return {
+      rank: 3,
+      tier: "priority_only",
+      badge: "⚡ Priority",
+      cls: "is-prio",
+    };
+  }
+  if (ot === "BO") {
+    return { rank: 4, tier: "bo_only", badge: "📮 BO", cls: "is-bo" };
+  }
+  return null;
+}
+
+function getEligibleMnemonicRecordsForOffice(officeName) {
+  const offLower = String(officeName || "")
+    .trim()
+    .toLowerCase();
+  if (!offLower || !Array.isArray(cachedPostOffices)) return [];
+
+  const list = [];
+  for (let i = 0; i < cachedPostOffices.length; i++) {
+    const r = cachedPostOffices[i];
+    if (
+      String(r.Office || "")
+        .trim()
+        .toLowerCase() !== offLower
+    ) {
+      continue;
+    }
+    const meta = classifyMnemonicRecord(r);
+    if (!meta) continue;
+    list.push({ record: r, ...meta });
+  }
+
+  list.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      String(a.record.Address || "").localeCompare(
+        String(b.record.Address || "")
+      )
+  );
+  return list;
+}
+
+function pickMnemonicScriptText(hiText, romText) {
+  const hi = String(hiText || "").trim();
+  const rom = String(romText || "").trim();
+  if (learnState.mnemonicScript === "rom") return rom || hi;
+  return hi || rom;
+}
+
+function getMnemonicScriptLabel() {
+  return learnState.mnemonicScript === "rom" ? "Hinglish" : "हिंदी";
+}
+
+function getMnemonicDisplayForRecord(row) {
+  if (!row || !classifyMnemonicRecord(row)) {
+    return {
+      hasAny: false,
+      hookText: "",
+      clueText: "",
+      mascotText: "",
+      pack: null,
+      hook: null,
+    };
+  }
+  const found =
+    typeof getOfficeMnemonicForRecord === "function"
+      ? getOfficeMnemonicForRecord(row)
+      : null;
+  if (!found || !found.pack) {
+    return {
+      hasAny: false,
+      hookText: "",
+      clueText: "",
+      mascotText: "",
+      pack: null,
+      hook: null,
+    };
+  }
+  const { pack, hook } = found;
+  const hookText = hook ? pickMnemonicScriptText(hook.hi, hook.rom) : "";
+  const clueText = hook
+    ? pickMnemonicScriptText(hook.clue_hi, hook.clue_rom)
+    : "";
+  const mascotText = pickMnemonicScriptText(pack.mascot_hi, pack.mascot_rom);
+  const hasAny = Boolean(hookText || mascotText);
+  return { hasAny, hookText, clueText, mascotText, pack, hook };
+}
+
+function speakMnemonicText(rawText) {
+  if (!("speechSynthesis" in window)) {
+    return showToast("Voice playback is not supported on this browser.");
+  }
+  const clean = String(rawText || "").trim();
+  if (!clean) return;
+  window.speechSynthesis.cancel();
+
+  const hasDevanagari = /[\u0900-\u097F]/.test(clean);
+  const utter = new SpeechSynthesisUtterance(
+    hasDevanagari ? clean : formatTextForPostalTTS(clean)
+  );
+  const voices = window.speechSynthesis.getVoices();
+  if (hasDevanagari) {
+    const hiVoice = voices.find((v) =>
+      String(v.lang || "")
+        .toLowerCase()
+        .startsWith("hi")
+    );
+    if (hiVoice) utter.voice = hiVoice;
+    utter.lang = "hi-IN";
+  } else if (
+    typeof preferredIndianVoice !== "undefined" &&
+    preferredIndianVoice
+  ) {
+    utter.voice = preferredIndianVoice;
+  } else {
+    utter.lang = "en-IN";
+  }
+  utter.rate = 0.92;
+  window.speechSynthesis.speak(utter);
+}
+
+// --- FLASHCARD HINT & BACK TRICK + QUIZ MISTAKE HOOK ---
+function buildFlashcardBackMnemonicInnerHTML(row, mnDisplay) {
+  const mainText = mnDisplay.hookText || mnDisplay.mascotText;
+  const scriptLbl = getMnemonicScriptLabel();
+  const safeIdJs = escapeForOnclick(row.id);
+  const safeOffJs = escapeForOnclick(row.Office || "");
+
+  return `
+    <div class="mn-fc-back-head">
+      <span class="mn-fc-back-title">💡 Memory Trick</span>
+      <div class="mn-fc-back-actions">
+        <button
+          type="button"
+          class="mn-mini-chip-btn"
+          onclick="event.stopPropagation(); toggleMnemonicScript()"
+          title="Switch between हिंदी and Hinglish"
+        >${scriptLbl}</button>
+        <button
+          type="button"
+          class="mn-mini-chip-btn"
+          onclick="event.stopPropagation(); speakMnemonicText('${escapeForOnclick(
+            mainText
+          )}')"
+          title="Listen to trick"
+          aria-label="Listen to trick"
+        >🔊</button>
+        <button
+          type="button"
+          class="mn-mini-chip-btn is-story"
+          onclick="event.stopPropagation(); jumpToRecordStoryFromLearn('${safeIdJs}', '${safeOffJs}')"
+          title="Read mini-story for this address"
+        >📖 Story</button>
+      </div>
+    </div>
+    <div class="mn-fc-back-text">${escapeHTML(mainText)}</div>
+  `;
+}
+
+function buildQuizMistakeMnemonicHTML(row, mnDisplay) {
+  const mainText = mnDisplay.hookText || mnDisplay.mascotText;
+  const scriptLbl = getMnemonicScriptLabel();
+  return `
+    <div class="mn-quiz-hook-wrap" data-mn-quiz-po-id="${escapeHTML(row.id)}">
+      <div class="mn-quiz-hook-head">
+        <span>💡 Memory Trick</span>
+        <button
+          type="button"
+          class="mn-mini-chip-btn"
+          onclick="toggleMnemonicScript()"
+        >${scriptLbl}</button>
+      </div>
+      <div class="mn-quiz-hook-text">${escapeHTML(mainText)}</div>
+    </div>`;
+}
+
+function renderFlashcardFrontHintBox() {
+  const box = document.getElementById("learn-fc-hint-box");
+  const btn = document.getElementById("learn-fc-hint-btn");
+  const rec = learnState.fcCurrentRecord;
+  if (!box || !rec) return;
+
+  if (learnState.fcHintStage === 0) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    btn?.classList.remove("is-active");
+    return;
+  }
+
+  const mn = getMnemonicDisplayForRecord(rec);
+  if (!mn.hasAny) {
+    box.classList.add("hidden");
+    return;
+  }
+
+  btn?.classList.add("is-active");
+  const scriptLbl = getMnemonicScriptLabel();
+
+  if (learnState.fcHintStage === 1 && mn.clueText) {
+    box.innerHTML = `
+      <div class="mn-fc-hint-row">
+        <span class="mn-fc-hint-label">💡 Clue (No Spoiler)</span>
+        <button type="button" class="mn-mini-chip-btn" onclick="event.stopPropagation(); toggleMnemonicScript()">${scriptLbl}</button>
+      </div>
+      <div class="mn-fc-hint-text">${escapeHTML(mn.clueText)}</div>
+      <button
+        type="button"
+        class="mn-fc-reveal-full-btn"
+        onclick="event.stopPropagation(); revealFullFlashcardMnemonicHint()"
+      >Still blank? Reveal full trick →</button>
+    `;
+  } else {
+    const fullText = mn.hookText || mn.mascotText;
+    box.innerHTML = `
+      <div class="mn-fc-hint-row">
+        <span class="mn-fc-hint-label">💡 Full Memory Trick</span>
+        <button type="button" class="mn-mini-chip-btn" onclick="event.stopPropagation(); toggleMnemonicScript()">${scriptLbl}</button>
+      </div>
+      <div class="mn-fc-hint-text">${escapeHTML(fullText)}</div>
+    `;
+  }
+
+  box.classList.remove("hidden");
+}
+
+function toggleFlashcardMnemonicHint() {
+  const rec = learnState.fcCurrentRecord;
+  if (!rec) return;
+  const mn = getMnemonicDisplayForRecord(rec);
+  if (!mn.hasAny) return;
+
+  if (learnState.fcHintStage === 0) {
+    learnState.fcHintStage = mn.clueText ? 1 : 2;
+  } else if (learnState.fcHintStage === 1) {
+    learnState.fcHintStage = 2;
+  } else {
+    learnState.fcHintStage = 0;
+  }
+  if (navigator.vibrate) navigator.vibrate(15);
+  renderFlashcardFrontHintBox();
+}
+
+function revealFullFlashcardMnemonicHint() {
+  learnState.fcHintStage = 2;
+  if (navigator.vibrate) navigator.vibrate(15);
+  renderFlashcardFrontHintBox();
+}
+
+function toggleMnemonicScript() {
+  learnState.mnemonicScript = learnState.mnemonicScript === "hi" ? "rom" : "hi";
+  try {
+    localStorage.setItem(LEARN_MNEMONIC_SCRIPT_KEY, learnState.mnemonicScript);
+  } catch (_) {}
+
+  if (navigator.vibrate) navigator.vibrate(14);
+
+  // Live-refresh every currently mounted mnemonic surface without losing state
+  if (
+    learnState.activeTab === "learn" &&
+    learnState.learnSubMode === "tricks"
+  ) {
+    renderLearnTricksPanel();
+  }
+  if (learnState.fcCurrentRecord) {
+    if (learnState.fcHintStage > 0) renderFlashcardFrontHintBox();
+    const backBox = document.getElementById("learn-fc-back-mnemonic");
+    if (backBox) {
+      const mn = getMnemonicDisplayForRecord(learnState.fcCurrentRecord);
+      if (mn.hasAny) {
+        backBox.innerHTML = buildFlashcardBackMnemonicInnerHTML(
+          learnState.fcCurrentRecord,
+          mn
+        );
+      }
+    }
+  }
+  const quizHookWrap = document.querySelector(
+    "#quiz-feedback-note .mn-quiz-hook-wrap"
+  );
+  if (quizHookWrap) {
+    const poId = quizHookWrap.getAttribute("data-mn-quiz-po-id");
+    const rec = (cachedPostOffices || []).find(
+      (r) => String(r.id) === String(poId)
+    );
+    if (rec) {
+      const mn = getMnemonicDisplayForRecord(rec);
+      if (mn.hasAny) {
+        const temp = document.createElement("div");
+        temp.innerHTML = buildQuizMistakeMnemonicHTML(rec, mn);
+        if (temp.firstElementChild) {
+          quizHookWrap.replaceWith(temp.firstElementChild);
+        }
+      }
+    }
+  }
+  if (
+    document
+      .getElementById("mnemonic-recall-modal-overlay")
+      ?.classList.contains("show")
+  ) {
+    renderMnemonicRecallModalBody();
+  }
+}
+
+// =========================================================
+// Part 5: Superadmin Mnemonics AI Generator & Editor Modal
+// =========================================================
+
+const mnemonicEditorState = {
+  officeId: null,
+  officeName: "",
+  pin: "",
+  eligibleItems: [],
+  existingPack: null,
+  stories: [],
+  itemHooks: {},
+  isBusy: false,
+};
+
+function getMnemonicMissingEligibleItems() {
+  return mnemonicEditorState.eligibleItems.filter((e) => {
+    const h = mnemonicEditorState.itemHooks[String(e.record.id)];
+    return !(h && (String(h.hi || "").trim() || String(h.rom || "").trim()));
+  });
+}
+
+function syncMnemonicEditorHeaderButtons() {
+  const missingBtn = document.getElementById("mn-ai-gen-missing-btn");
+  const deleteBtn = document.getElementById("mn-editor-delete-btn");
+  const hasExisting = Boolean(mnemonicEditorState.existingPack);
+  const missingCount = getMnemonicMissingEligibleItems().length;
+  const hasAnyFilled = mnemonicEditorState.eligibleItems.length > missingCount;
+
+  if (missingBtn) {
+    const showMissing = hasAnyFilled && missingCount > 0;
+    missingBtn.classList.toggle("hidden", !showMissing);
+    if (showMissing && !missingBtn.classList.contains("is-loading")) {
+      missingBtn.textContent = `➕ Missing (${missingCount})`;
+      delete missingBtn.dataset.originalHtml;
+    }
+  }
+  if (deleteBtn) {
+    deleteBtn.classList.toggle("hidden", !hasExisting);
+  }
+}
+
+function openMnemonicEditorModal(officeId, autoRunMode = null) {
+  if (!isCurrentUserSuperadmin) {
+    return showToast("🚫 Unauthorized action.", "warning");
+  }
+
+  const offRec =
+    typeof getDeliveryOfficeById === "function"
+      ? getDeliveryOfficeById(officeId)
+      : null;
+  if (!offRec) {
+    return showToast("⚠️ Delivery Office not found.", "warning");
+  }
+
+  window.ensureModalMounted?.("mnemonic-editor-modal-overlay");
+
+  const eligible = getEligibleMnemonicRecordsForOffice(offRec.office_name);
+  if (eligible.length === 0) {
+    return showToast(
+      `ℹ️ ${offRec.office_name} has no BO, Non-Delivery SO, or Priority addresses yet.`,
+      "info"
+    );
+  }
+
+  const existing = getOfficeMnemonicByOfficeId(offRec.id) || null;
+
+  mnemonicEditorState.officeId = Number(offRec.id);
+  mnemonicEditorState.officeName = offRec.office_name;
+  mnemonicEditorState.pin = offRec.pin ? String(offRec.pin) : "";
+  mnemonicEditorState.eligibleItems = eligible;
+  mnemonicEditorState.existingPack = existing;
+  mnemonicEditorState.isBusy = false;
+
+  mnemonicEditorState.stories = Array.isArray(existing?.stories)
+    ? existing.stories.map((s) => ({
+        title_hi: String(s?.title_hi || ""),
+        title_rom: String(s?.title_rom || ""),
+        text_hi: String(s?.text_hi || ""),
+        text_rom: String(s?.text_rom || ""),
+        item_ids: Array.isArray(s?.item_ids) ? s.item_ids.map(String) : [],
+      }))
+    : [];
+
+  mnemonicEditorState.itemHooks = {};
+  if (existing?.item_hooks && typeof existing.item_hooks === "object") {
+    Object.keys(existing.item_hooks).forEach((k) => {
+      const h = existing.item_hooks[k];
+      if (!h || typeof h !== "object") return;
+      mnemonicEditorState.itemHooks[String(k)] = {
+        hi: String(h.hi || ""),
+        rom: String(h.rom || ""),
+        clue_hi: String(h.clue_hi || ""),
+        clue_rom: String(h.clue_rom || ""),
+      };
+    });
+  }
+
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.value = v || "";
+      window.syncInputClearButton?.(el);
+    }
+  };
+
+  document.getElementById("mn-editor-title").textContent =
+    offRec.office_name || "Edit Memory Tricks";
+  document.getElementById("mn-editor-subtitle").textContent = `📍 ${
+    mnemonicEditorState.pin || "N/A"
+  } • ${eligible.length} eligible (ND-SO / BO / Priority)`;
+
+  setVal("mn-ed-mascot-hi", existing?.mascot_hi || "");
+  setVal("mn-ed-mascot-rom", existing?.mascot_rom || "");
+  setVal("mn-ed-trap-hi", existing?.border_trap_hi || "");
+  setVal("mn-ed-trap-rom", existing?.border_trap_rom || "");
+
+  const saveBtn = document.getElementById("mn-editor-save-btn");
+  if (saveBtn) {
+    delete saveBtn.dataset.originalHtml;
+    setButtonState(saveBtn, "idle", "💾 Save Tricks Live");
+  }
+  const genFullBtn = document.getElementById("mn-ai-gen-full-btn");
+  if (genFullBtn) {
+    delete genFullBtn.dataset.originalHtml;
+    setButtonState(genFullBtn, "idle", "✨ AI Generate All");
+  }
+
+  renderMnemonicEditorStories();
+  renderMnemonicEditorHooks();
+  syncMnemonicEditorHeaderButtons();
+
+  const scrollEl = document.getElementById("mn-editor-scroll");
+  if (scrollEl) scrollEl.scrollTop = 0;
+
+  document
+    .getElementById("mnemonic-editor-modal-overlay")
+    ?.classList.add("show");
+
+  if (autoRunMode === "missing_only") {
+    setTimeout(() => generateOfficeMnemonicsWithAI("missing_only"), 120);
+  }
+}
+
+function closeMnemonicEditorModal() {
+  document
+    .getElementById("mnemonic-editor-modal-overlay")
+    ?.classList.remove("show");
+  mnemonicEditorState.isBusy = false;
+}
+
+function syncMnemonicEditorDraftFromDom() {
+  const storyCards = document.querySelectorAll(
+    "#mn-ed-stories-list .mn-ed-story-card"
+  );
+  if (storyCards.length > 0) {
+    const nextStories = [];
+    storyCards.forEach((card) => {
+      const idx = Number(card.getAttribute("data-story-idx"));
+      const prevIds = Array.isArray(mnemonicEditorState.stories[idx]?.item_ids)
+        ? [...mnemonicEditorState.stories[idx].item_ids]
+        : [];
+      nextStories.push({
+        title_hi: card.querySelector(".mn-ed-st-title-hi")?.value || "",
+        title_rom: card.querySelector(".mn-ed-st-title-rom")?.value || "",
+        text_hi: card.querySelector(".mn-ed-st-text-hi")?.value || "",
+        text_rom: card.querySelector(".mn-ed-st-text-rom")?.value || "",
+        item_ids: prevIds,
+      });
+    });
+    mnemonicEditorState.stories = nextStories;
+  }
+
+  const hookCards = document.querySelectorAll(
+    "#mn-ed-hooks-list .mn-ed-hook-card"
+  );
+  if (hookCards.length > 0) {
+    hookCards.forEach((card) => {
+      const poId = card.getAttribute("data-hook-id");
+      if (!poId) return;
+      const hi = card.querySelector(".mn-ed-hk-hi")?.value || "";
+      const rom = card.querySelector(".mn-ed-hk-rom")?.value || "";
+      const clueHi = card.querySelector(".mn-ed-hk-clue-hi")?.value || "";
+      const clueRom = card.querySelector(".mn-ed-hk-clue-rom")?.value || "";
+
+      if (hi.trim() || rom.trim() || clueHi.trim() || clueRom.trim()) {
+        mnemonicEditorState.itemHooks[poId] = {
+          hi,
+          rom,
+          clue_hi: clueHi,
+          clue_rom: clueRom,
+        };
+      } else {
+        delete mnemonicEditorState.itemHooks[poId];
+      }
+    });
+  }
+}
+
+function renderMnemonicEditorStories() {
+  const container = document.getElementById("mn-ed-stories-list");
+  if (!container) return;
+
+  const stories = mnemonicEditorState.stories;
+  if (stories.length === 0) {
+    container.innerHTML = `<div class="mn-ed-empty">No mini-stories yet. Tap <b>✨ AI Generate All</b> or <b>➕ Story</b>.</div>`;
+    return;
+  }
+
+  const eligible = mnemonicEditorState.eligibleItems;
+
+  container.innerHTML = stories
+    .map((st, idx) => {
+      const selectedSet = new Set((st.item_ids || []).map(String));
+      const chipsHtml = eligible
+        .map((e) => {
+          const idStr = String(e.record.id);
+          const isSel = selectedSet.has(idStr);
+          return `<button
+            type="button"
+            class="mn-ed-link-chip ${isSel ? "is-selected" : ""}"
+            onclick="toggleMnemonicStoryItem(${idx}, '${escapeForOnclick(
+            idStr
+          )}', this)"
+          >${escapeHTML(e.record.Address)}</button>`;
+        })
+        .join("");
+
+      return `
+        <div class="mn-ed-story-card" data-story-idx="${idx}">
+          <div class="mn-ed-card-head">
+            <span class="mn-scene-badge">Scene ${idx + 1}</span>
+            <button
+              type="button"
+              class="staff-remove-btn"
+              onclick="removeMnemonicStoryEditorCard(${idx})"
+            >✕ Remove</button>
+          </div>
+          <div class="mn-ed-two-col">
+            <input type="text" class="mn-ed-input mn-ed-st-title-hi" placeholder="Scene title (हिंदी)" value="${escapeHTML(
+              st.title_hi
+            )}" autocomplete="off" />
+            <input type="text" class="mn-ed-input mn-ed-st-title-rom" placeholder="Scene title (Hinglish)" value="${escapeHTML(
+              st.title_rom
+            )}" autocomplete="off" />
+          </div>
+          <textarea class="mn-ed-textarea mn-ed-st-text-hi" placeholder="Mini-story in हिंदी (pure English words in Roman)...">${escapeHTML(
+            st.text_hi
+          )}</textarea>
+          <textarea class="mn-ed-textarea mn-ed-st-text-rom" placeholder="Matching mini-story in Hinglish...">${escapeHTML(
+            st.text_rom
+          )}</textarea>
+          <div class="mn-ed-links-label">Linked addresses (tap to toggle):</div>
+          <div class="mn-ed-link-chips">${chipsHtml}</div>
+        </div>`;
+    })
+    .join("");
+}
+
+function addMnemonicStoryEditorCard() {
+  syncMnemonicEditorDraftFromDom();
+  mnemonicEditorState.stories.push({
+    title_hi: "",
+    title_rom: "",
+    text_hi: "",
+    text_rom: "",
+    item_ids: [],
+  });
+  renderMnemonicEditorStories();
+}
+
+function removeMnemonicStoryEditorCard(idx) {
+  syncMnemonicEditorDraftFromDom();
+  mnemonicEditorState.stories.splice(idx, 1);
+  renderMnemonicEditorStories();
+}
+
+function toggleMnemonicStoryItem(storyIdx, poIdStr, chipEl) {
+  const st = mnemonicEditorState.stories[storyIdx];
+  if (!st) return;
+  const id = String(poIdStr);
+  const pos = st.item_ids.indexOf(id);
+  if (pos > -1) {
+    st.item_ids.splice(pos, 1);
+    chipEl?.classList.remove("is-selected");
+  } else {
+    st.item_ids.push(id);
+    chipEl?.classList.add("is-selected");
+  }
+}
+
+function renderMnemonicEditorHooks() {
+  const container = document.getElementById("mn-ed-hooks-list");
+  if (!container) return;
+
+  const eligible = mnemonicEditorState.eligibleItems;
+  container.innerHTML = eligible
+    .map((e) => {
+      const idStr = String(e.record.id);
+      const h = mnemonicEditorState.itemHooks[idStr] || {
+        hi: "",
+        rom: "",
+        clue_hi: "",
+        clue_rom: "",
+      };
+      const hasHook = Boolean(h.hi.trim() || h.rom.trim());
+
+      return `
+        <div class="mn-ed-hook-card ${
+          hasHook ? "" : "is-missing"
+        }" data-hook-id="${escapeHTML(idStr)}">
+          <div class="mn-ed-card-head">
+            <strong style="font-size:13px; color:var(--text);">${escapeHTML(
+              e.record.Address
+            )}</strong>
+            <span class="mn-tier-pill ${e.cls}">${e.badge}</span>
+          </div>
+          <input type="text" class="mn-ed-input mn-ed-hk-hi" placeholder="1-line hook (हिंदी, English words in Roman)" value="${escapeHTML(
+            h.hi
+          )}" autocomplete="off" />
+          <input type="text" class="mn-ed-input mn-ed-hk-rom" placeholder="1-line hook (Hinglish)" value="${escapeHTML(
+            h.rom
+          )}" autocomplete="off" />
+          <div class="mn-ed-two-col">
+            <input type="text" class="mn-ed-input mn-ed-hk-clue-hi" placeholder="No-spoiler clue (हिंदी)" value="${escapeHTML(
+              h.clue_hi
+            )}" autocomplete="off" />
+            <input type="text" class="mn-ed-input mn-ed-hk-clue-rom" placeholder="No-spoiler clue (Hinglish)" value="${escapeHTML(
+              h.clue_rom
+            )}" autocomplete="off" />
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
+async function generateOfficeMnemonicsWithAI(mode = "full") {
+  if (!isCurrentUserSuperadmin || mnemonicEditorState.isBusy) return;
+  if (
+    !(await ensureOnline("Connect to internet to generate tricks with AI."))
+  ) {
+    return;
+  }
+
+  syncMnemonicEditorDraftFromDom();
+
+  const isMissingOnly = mode === "missing_only";
+  const targetEntries = isMissingOnly
+    ? getMnemonicMissingEligibleItems()
+    : mnemonicEditorState.eligibleItems;
+
+  if (targetEntries.length === 0) {
+    return showToast(
+      "✅ All eligible addresses already have memory hooks!",
+      "info"
+    );
+  }
+
+  const activeBtn = document.getElementById(
+    isMissingOnly ? "mn-ai-gen-missing-btn" : "mn-ai-gen-full-btn"
+  );
+  const otherBtn = document.getElementById(
+    isMissingOnly ? "mn-ai-gen-full-btn" : "mn-ai-gen-missing-btn"
+  );
+  const saveBtn = document.getElementById("mn-editor-save-btn");
+
+  mnemonicEditorState.isBusy = true;
+  if (otherBtn) otherBtn.disabled = true;
+  if (saveBtn) saveBtn.disabled = true;
+  setButtonState(
+    activeBtn,
+    "loading",
+    isMissingOnly ? "Generating..." : "Generating AI..."
+  );
+
+  try {
+    await ensureSupabaseReady();
+
+    const nearby = getPhysicallyNearbyOffices(
+      mnemonicEditorState.officeName,
+      mnemonicEditorState.pin,
+      5
+    ).map((n) => ({ office: n.office, pin: n.pin }));
+
+    const payload = {
+      mode: isMissingOnly ? "missing_only" : "full",
+      officeName: mnemonicEditorState.officeName,
+      pin: mnemonicEditorState.pin,
+      items: targetEntries.map((e) => ({
+        id: String(e.record.id),
+        address: e.record.Address,
+        tier: e.tier,
+      })),
+      nearbyOffices: nearby,
+      existing: {
+        mascot_hi:
+          document.getElementById("mn-ed-mascot-hi")?.value.trim() || "",
+        mascot_rom:
+          document.getElementById("mn-ed-mascot-rom")?.value.trim() || "",
+      },
+    };
+
+    const { data, error } = await supabaseClient.functions.invoke(
+      "generate-office-mnemonics",
+      { body: payload }
+    );
+
+    if (error) {
+      let msg = error.message || "AI generation failed.";
+      try {
+        const errBody = await error.context?.json();
+        if (errBody?.error) msg = errBody.error;
+      } catch (_) {}
+      throw new Error(msg);
+    }
+
+    const gen = data?.data;
+    if (!gen || typeof gen !== "object") {
+      throw new Error(data?.error || "Empty AI response.");
+    }
+
+    const setValIf = (id, val, force) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (force || !el.value.trim()) {
+        el.value = String(val || "").trim();
+        window.syncInputClearButton?.(el);
+      }
+    };
+
+    setValIf("mn-ed-mascot-hi", gen.mascot_hi, !isMissingOnly);
+    setValIf("mn-ed-mascot-rom", gen.mascot_rom, !isMissingOnly);
+    if (!isMissingOnly) {
+      setValIf("mn-ed-trap-hi", gen.border_trap_hi || "", true);
+      setValIf("mn-ed-trap-rom", gen.border_trap_rom || "", true);
+    }
+
+    const validIds = new Set(
+      mnemonicEditorState.eligibleItems.map((e) => String(e.record.id))
+    );
+    const incomingStories = (Array.isArray(gen.stories) ? gen.stories : []).map(
+      (s) => ({
+        title_hi: String(s?.title_hi || "").trim(),
+        title_rom: String(s?.title_rom || "").trim(),
+        text_hi: String(s?.text_hi || "").trim(),
+        text_rom: String(s?.text_rom || "").trim(),
+        item_ids: (Array.isArray(s?.item_ids) ? s.item_ids : [])
+          .map(String)
+          .filter((id) => validIds.has(id)),
+      })
+    );
+
+    if (isMissingOnly) {
+      mnemonicEditorState.stories = [
+        ...mnemonicEditorState.stories,
+        ...incomingStories,
+      ];
+    } else {
+      mnemonicEditorState.stories = incomingStories;
+      mnemonicEditorState.itemHooks = {};
+    }
+
+    if (gen.item_hooks && typeof gen.item_hooks === "object") {
+      Object.keys(gen.item_hooks).forEach((k) => {
+        const idStr = String(k);
+        if (!validIds.has(idStr)) return;
+        const h = gen.item_hooks[k];
+        if (!h || typeof h !== "object") return;
+        mnemonicEditorState.itemHooks[idStr] = {
+          hi: String(h.hi || "").trim(),
+          rom: String(h.rom || "").trim(),
+          clue_hi: String(h.clue_hi || "").trim(),
+          clue_rom: String(h.clue_rom || "").trim(),
+        };
+      });
+    }
+
+    renderMnemonicEditorStories();
+    renderMnemonicEditorHooks();
+    syncMnemonicEditorHeaderButtons();
+    showToast(
+      "✨ Draft generated! Review and tap Save Tricks Live.",
+      "success"
+    );
+  } catch (err) {
+    showToast("❌ " + (err?.message || "AI generation failed."), "error");
+  } finally {
+    mnemonicEditorState.isBusy = false;
+    setButtonState(activeBtn, "idle");
+    if (otherBtn) otherBtn.disabled = false;
+    if (saveBtn) saveBtn.disabled = false;
+    syncMnemonicEditorHeaderButtons();
+  }
+}
+
+async function saveOfficeMnemonicFromEditor() {
+  if (!isCurrentUserSuperadmin || mnemonicEditorState.isBusy) return;
+  if (!(await ensureOnline("Connect to internet to save memory tricks."))) {
+    return;
+  }
+
+  syncMnemonicEditorDraftFromDom();
+
+  const mascotHi = (
+    document.getElementById("mn-ed-mascot-hi")?.value || ""
+  ).trim();
+  const mascotRom = (
+    document.getElementById("mn-ed-mascot-rom")?.value || ""
+  ).trim();
+  const trapHi = (document.getElementById("mn-ed-trap-hi")?.value || "").trim();
+  const trapRom = (
+    document.getElementById("mn-ed-trap-rom")?.value || ""
+  ).trim();
+
+  if (!mascotHi && !mascotRom) {
+    return showToast(
+      "⚠️ Enter an SO Mascot & PIN anchor (or tap AI Generate All).",
+      "warning"
+    );
+  }
+
+  const cleanStories = mnemonicEditorState.stories
+    .map((s) => ({
+      title_hi: String(s.title_hi || "").trim(),
+      title_rom: String(s.title_rom || "").trim(),
+      text_hi: String(s.text_hi || "").trim(),
+      text_rom: String(s.text_rom || "").trim(),
+      item_ids: Array.isArray(s.item_ids)
+        ? Array.from(new Set(s.item_ids.map(String)))
+        : [],
+    }))
+    .filter((s) => s.text_hi || s.text_rom);
+
+  const cleanHooks = {};
+  Object.keys(mnemonicEditorState.itemHooks).forEach((k) => {
+    const h = mnemonicEditorState.itemHooks[k];
+    if (!h) return;
+    const hi = String(h.hi || "").trim();
+    const rom = String(h.rom || "").trim();
+    const clueHi = String(h.clue_hi || "").trim();
+    const clueRom = String(h.clue_rom || "").trim();
+    if (hi || rom || clueHi || clueRom) {
+      cleanHooks[String(k)] = {
+        hi,
+        rom,
+        clue_hi: clueHi,
+        clue_rom: clueRom,
+      };
+    }
+  });
+
+  const saveBtn = document.getElementById("mn-editor-save-btn");
+  mnemonicEditorState.isBusy = true;
+  setButtonState(saveBtn, "loading", "Saving...");
+
+  try {
+    await ensureSupabaseReady();
+    const { data, error } = await supabaseClient.rpc(
+      "superadmin_save_office_mnemonic",
+      {
+        p_office_id: mnemonicEditorState.officeId,
+        p_mascot_hi: mascotHi,
+        p_mascot_rom: mascotRom,
+        p_border_trap_hi: trapHi || null,
+        p_border_trap_rom: trapRom || null,
+        p_stories: cleanStories,
+        p_item_hooks: cleanHooks,
+      }
+    );
+    if (error) throw error;
+
+    if (data && typeof upsertLocalOfficeMnemonic === "function") {
+      upsertLocalOfficeMnemonic(data);
+    }
+    if (typeof scheduleSyncMetaCatchup === "function") {
+      scheduleSyncMetaCatchup("office_mnemonics");
+    }
+
+    setButtonState(saveBtn, "success", "Published!");
+    showToast(
+      `✅ Tricks saved live for ${mnemonicEditorState.officeName}!`,
+      "success"
+    );
+
+    setTimeout(() => {
+      closeMnemonicEditorModal();
+      setButtonState(saveBtn, "idle", "💾 Save Tricks Live");
+    }, 550);
+  } catch (err) {
+    mnemonicEditorState.isBusy = false;
+    setButtonState(saveBtn, "idle", "💾 Save Tricks Live");
+    showToast("❌ " + (err?.message || "Failed to save tricks."), "error");
+  }
+}
+
+function confirmDeleteOfficeMnemonic() {
+  if (!isCurrentUserSuperadmin || !mnemonicEditorState.officeId) return;
+  const offId = mnemonicEditorState.officeId;
+  const offName = mnemonicEditorState.officeName;
+
+  showCustomConfirm(
+    `Delete Tricks for ${offName}?`,
+    "Removes all shared mini-stories and 1-line recall hooks for this office.",
+    "Delete Tricks",
+    async () => {
+      if (!(await ensureOnline("Connect to internet to delete tricks."))) {
+        return;
+      }
+      try {
+        await ensureSupabaseReady();
+        const { error } = await supabaseClient.rpc(
+          "superadmin_delete_office_mnemonic",
+          { p_office_id: offId }
+        );
+        if (error) throw error;
+
+        if (typeof removeLocalOfficeMnemonic === "function") {
+          removeLocalOfficeMnemonic(offId);
+        }
+        if (typeof scheduleSyncMetaCatchup === "function") {
+          scheduleSyncMetaCatchup("office_mnemonics");
+        }
+        closeMnemonicEditorModal();
+        showToast(`🗑️ Tricks deleted for ${offName}.`, "success");
+      } catch (err) {
+        showToast("❌ " + (err?.message || "Failed to delete."), "error");
+      }
+    },
+    { tone: "danger" }
+  );
+}
+
+// --- SUB-MODE SWITCHER (FLASHCARDS | TRICKS) ---
+function syncLearnSubModeUI() {
+  const isTricks = learnState.learnSubMode === "tricks";
+
+  const tabsEl = document.getElementById("learn-submode-tabs");
+  tabsEl?.classList.toggle("is-signup", isTricks);
+
+  const fcBtn = document.getElementById("subtab-learn-flashcards");
+  const trBtn = document.getElementById("subtab-learn-tricks");
+  if (fcBtn) {
+    fcBtn.classList.toggle("active", !isTricks);
+    fcBtn.setAttribute("aria-selected", !isTricks ? "true" : "false");
+  }
+  if (trBtn) {
+    trBtn.classList.toggle("active", isTricks);
+    trBtn.setAttribute("aria-selected", isTricks ? "true" : "false");
+  }
+
+  document
+    .getElementById("learn-overview-card")
+    ?.classList.toggle("hidden", isTricks);
+  document
+    .getElementById("learn-fc-controls-wrap")
+    ?.classList.toggle("hidden", isTricks);
+  document
+    .getElementById("learn-subpanel-flashcards")
+    ?.classList.toggle("hidden", isTricks);
+  document
+    .getElementById("learn-subpanel-tricks")
+    ?.classList.toggle("hidden", !isTricks);
+}
+
+function switchLearnSubMode(mode, silent = false) {
+  const next = mode === "tricks" ? "tricks" : "flashcards";
+  learnState.learnSubMode = next;
+  syncLearnSubModeUI();
+
+  if (!silent && navigator.vibrate) navigator.vibrate(15);
+
+  if (next === "tricks") {
+    renderLearnTricksPanel();
+  } else {
+    renderLearnOverview();
+    renderLearnFilterChips();
+    if (!learnState.fcCurrentRecord) loadNextFlashcard("none");
+  }
+}
+
+function jumpToRecordStoryFromLearn(recordId, officeName) {
+  if (!officeName) return;
+  learnState.officeScope = officeName;
+  learnState.categoryFilter = "all";
+  learnState.learnSubMode = "tricks";
+
+  const offRec =
+    typeof getDeliveryOfficeByName === "function"
+      ? getDeliveryOfficeByName(officeName)
+      : null;
+  const pack = offRec ? getOfficeMnemonicByOfficeId(offRec.id) : null;
+  const stories = Array.isArray(pack?.stories) ? pack.stories : [];
+  const foundIdx = stories.findIndex(
+    (s) =>
+      Array.isArray(s.item_ids) &&
+      s.item_ids.map(String).includes(String(recordId))
+  );
+  learnState.tricksFocusStoryIdx = foundIdx;
+  learnState.tricksRecallTest = false;
+
+  renderLearnFilterChips();
+  syncLearnSubModeUI();
+  renderLearnTricksPanel();
+
+  if (foundIdx >= 0) {
+    setTimeout(() => {
+      const card = document.getElementById(`mn-story-card-${foundIdx}`);
+      card?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+  }
+}
+
+// --- RECALL TEST BLANKING HELPERS ---
+function escapeRegExpForMnemonic(str) {
+  return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function renderStoryTextHTML(rawText, linkedAddresses, recallTestMode) {
+  const text = String(rawText || "");
+  if (!text) return "";
+
+  const names = (Array.isArray(linkedAddresses) ? linkedAddresses : [])
+    .map((a) => String(a || "").trim())
+    .filter((a) => a.length >= 2)
+    .sort((a, b) => b.length - a.length);
+
+  if (names.length === 0) return escapeHTML(text);
+
+  const rx = new RegExp(
+    `(${names.map(escapeRegExpForMnemonic).join("|")})`,
+    "gi"
+  );
+
+  const parts = text.split(rx);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 0) return escapeHTML(part);
+      if (recallTestMode) {
+        return `<button type="button" class="mn-blank-pill" data-reveal="${escapeHTML(
+          part
+        )}" onclick="revealMnemonicBlank(this)">Tap to reveal</button>`;
+      }
+      return `<strong class="mn-addr-highlight">${escapeHTML(part)}</strong>`;
+    })
+    .join("");
+}
+
+function revealMnemonicBlank(btnEl) {
+  if (!btnEl) return;
+  const revealed = btnEl.classList.toggle("is-revealed");
+  const val = btnEl.getAttribute("data-reveal") || "";
+  btnEl.textContent = revealed ? val : "Tap to reveal";
+  if (navigator.vibrate) navigator.vibrate(12);
+}
+
+function toggleTricksRecallTest(enabled) {
+  learnState.tricksRecallTest = Boolean(enabled);
+  if (navigator.vibrate) navigator.vibrate(15);
+  renderLearnTricksPanel();
+}
+
+function speakActiveOfficeStories() {
+  if (!isSingleOfficeLearnScope()) return;
+  const pack = getOfficeMnemonicByName(learnState.officeScope);
+  if (!pack) return;
+  const parts = [];
+  const mascot = pickMnemonicScriptText(pack.mascot_hi, pack.mascot_rom);
+  if (mascot) parts.push(mascot);
+  const stories = Array.isArray(pack.stories) ? pack.stories : [];
+  stories.forEach((s, idx) => {
+    const t = pickMnemonicScriptText(s.title_hi, s.title_rom);
+    const body = pickMnemonicScriptText(s.text_hi, s.text_rom);
+    if (body) parts.push(`Scene ${idx + 1}. ${t ? t + ". " : ""}${body}`);
+  });
+  speakMnemonicText(parts.join(" "));
+}
+
+// --- TRICKS PANEL RENDERER (ALL-OFFICES SHEET & SINGLE-SO VIEW) ---
+function renderLearnTricksPanel() {
+  const stage = document.getElementById("learn-tricks-stage");
+  if (!stage) return;
+
+  const isHi = learnState.mnemonicScript !== "rom";
+  const scriptToggleHtml = `
+    <div class="mn-script-switch" role="group" aria-label="Mnemonic language script">
+      <button type="button" class="mn-script-opt ${
+        isHi ? "active" : ""
+      }" onclick="if(learnState.mnemonicScript!=='hi') toggleMnemonicScript()">हिंदी</button>
+      <button type="button" class="mn-script-opt ${
+        !isHi ? "active" : ""
+      }" onclick="if(learnState.mnemonicScript!=='rom') toggleMnemonicScript()">Hinglish</button>
+    </div>`;
+
+  // MODE 1: ALL OFFICES -> MASCOT & PIN CHEAT SHEET
+  if (!isSingleOfficeLearnScope()) {
+    const offices = (
+      Array.isArray(cachedDeliveryOffices) ? cachedDeliveryOffices : []
+    )
+      .filter((d) => d && !d.is_home_hub)
+      .sort((a, b) =>
+        String(a.office_name || "").localeCompare(String(b.office_name || ""))
+      );
+
+    let readyCount = 0;
+    const cardsHtml = offices
+      .map((d) => {
+        const eligible = getEligibleMnemonicRecordsForOffice(d.office_name);
+        if (eligible.length === 0) return "";
+        const pack = getOfficeMnemonicByOfficeId(d.id);
+        const hooks = pack?.item_hooks || {};
+        const covered = eligible.filter((e) =>
+          Boolean(hooks[String(e.record.id)])
+        ).length;
+        const missing = eligible.length - covered;
+        if (pack) readyCount++;
+
+        const mascotText = pack
+          ? pickMnemonicScriptText(pack.mascot_hi, pack.mascot_rom)
+          : "";
+        const pinLast3 = /^\d{6}$/.test(String(d.pin || ""))
+          ? String(d.pin).slice(-3)
+          : String(d.pin || "");
+        const safeOffJs = escapeForOnclick(d.office_name);
+
+        const statusPill = pack
+          ? missing > 0
+            ? `<span class="mn-cov-pill is-partial">${covered}/${eligible.length}</span>`
+            : `<span class="mn-cov-pill is-done">✓ ${covered}/${eligible.length}</span>`
+          : `<span class="mn-cov-pill">0/${eligible.length}</span>`;
+
+        return `
+          <div class="dm-surface mn-so-summary-card" onclick="setLearnOfficeScope('${safeOffJs}')">
+            <div class="mn-so-summary-top">
+              <div class="mn-so-summary-name">
+                <span>🏢 ${escapeHTML(d.office_name)}</span>
+                ${
+                  pinLast3
+                    ? `<span class="mn-pin-chip">${escapeHTML(pinLast3)}</span>`
+                    : ""
+                }
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                ${statusPill}
+                ${
+                  isCurrentUserSuperadmin
+                    ? `<button
+                         type="button"
+                         class="mn-mini-chip-btn"
+                         onclick="event.stopPropagation(); openMnemonicEditorModal(${Number(
+                           d.id
+                         )})"
+                         title="Generate or edit tricks for ${escapeHTML(
+                           d.office_name
+                         )}"
+                       >${pack ? "✏️" : "✨"}</button>`
+                    : ""
+                }
+              </div>
+            </div>
+            <div class="mn-so-summary-mascot ${pack ? "" : "is-empty"}">
+              ${
+                mascotText
+                  ? escapeHTML(mascotText)
+                  : "No memory tricks added yet — tap to view BO & Priority list"
+              }
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    stage.innerHTML = `
+      <div class="mn-toolbar-row">
+        <div class="mn-toolbar-title">
+          <strong>🗺️ SO Mascots &amp; PIN Sheet</strong>
+          <span>${readyCount} / ${
+      offices.length
+    } offices ready • Tap any SO for stories</span>
+        </div>
+        ${scriptToggleHtml}
+      </div>
+      <div class="mn-so-sheet-list">
+        ${
+          cardsHtml ||
+          `<div class="list-empty" style="margin:0;">No Delivery Offices loaded yet.</div>`
+        }
+      </div>
+    `;
+    return;
+  }
+
+  // MODE 2: SPECIFIC DELIVERY SO -> MASCOT, BORDER TRAP, MINI-STORIES & 1-LINE HOOKS
+  const officeName = learnState.officeScope;
+  const offRec =
+    typeof getDeliveryOfficeByName === "function"
+      ? getDeliveryOfficeByName(officeName)
+      : null;
+  const eligible = getEligibleMnemonicRecordsForOffice(officeName);
+  const pack = offRec ? getOfficeMnemonicByOfficeId(offRec.id) : null;
+  const hooksMap = pack?.item_hooks || {};
+  const missingItems = eligible.filter((e) => !hooksMap[String(e.record.id)]);
+  const byId = new Map(eligible.map((e) => [String(e.record.id), e]));
+
+  const superadminBarHtml =
+    isCurrentUserSuperadmin && offRec
+      ? `<div class="mn-admin-bar">
+           <button
+             type="button"
+             class="dm-btn dm-btn-primary dm-btn-sm"
+             style="flex: 1"
+             onclick="openMnemonicEditorModal(${Number(offRec.id)})"
+           >${
+             pack ? "✏️ Edit / AI Regenerate" : "✨ Generate Tricks with AI"
+           }</button>
+           ${
+             pack && missingItems.length > 0
+               ? `<button
+                    type="button"
+                    class="dm-btn dm-btn-secondary dm-btn-sm"
+                    onclick="openMnemonicEditorModal(${Number(
+                      offRec.id
+                    )}, 'missing_only')"
+                  >➕ ${missingItems.length} New</button>`
+               : ""
+           }
+         </div>`
+      : "";
+
+  if (!pack) {
+    const eligibleChipsHtml = eligible
+      .map(
+        (e) =>
+          `<span class="mn-tier-pill ${e.cls}">${e.badge} • ${escapeHTML(
+            e.record.Address
+          )}</span>`
+      )
+      .join("");
+
+    stage.innerHTML = `
+      ${superadminBarHtml}
+      <div class="dm-surface mn-empty-card">
+        <div style="font-size: 30px; margin-bottom: 6px;">📖</div>
+        <strong>No Memory Tricks for ${escapeHTML(officeName)} yet</strong>
+        <p>${
+          eligible.length
+        } high-priority addresses (ND-SO, BO &amp; ⚡ Priority) are ready to memorize.</p>
+        ${
+          eligible.length > 0
+            ? `<div class="mn-eligible-preview">${eligibleChipsHtml}</div>`
+            : ""
+        }
+        <button
+          type="button"
+          class="dm-btn dm-btn-secondary dm-btn-sm"
+          style="margin-top: 12px;"
+          onclick="switchLearnSubMode('flashcards')"
+        >🃏 Practice Flashcards Instead</button>
+      </div>`;
+    return;
+  }
+
+  const mascotText = pickMnemonicScriptText(pack.mascot_hi, pack.mascot_rom);
+  const borderTrapText = pickMnemonicScriptText(
+    pack.border_trap_hi,
+    pack.border_trap_rom
+  );
+  const stories = Array.isArray(pack.stories) ? pack.stories : [];
+  const recallOn = Boolean(learnState.tricksRecallTest);
+  const pinStr = offRec?.pin ? String(offRec.pin) : "";
+
+  const storiesHtml = stories
+    .map((st, idx) => {
+      const title = pickMnemonicScriptText(st.title_hi, st.title_rom);
+      const body = pickMnemonicScriptText(st.text_hi, st.text_rom);
+      const ids = Array.isArray(st.item_ids) ? st.item_ids.map(String) : [];
+      const linkedEntries = ids.map((id) => byId.get(id)).filter(Boolean);
+      const linkedNames = linkedEntries.map((e) => e.record.Address);
+      const isFocused = idx === learnState.tricksFocusStoryIdx;
+
+      const chipsHtml = linkedEntries
+        .map(
+          (e) =>
+            `<span class="mn-story-chip ${e.cls}">${escapeHTML(
+              e.record.Address
+            )}</span>`
+        )
+        .join("");
+
+      return `
+        <div id="mn-story-card-${idx}" class="dm-surface mn-story-card ${
+        isFocused ? "is-focused" : ""
+      }">
+          <div class="mn-story-head">
+            <span class="mn-scene-badge">Scene ${idx + 1}</span>
+            <strong class="mn-story-title">${escapeHTML(
+              title || `Story ${idx + 1}`
+            )}</strong>
+            <button
+              type="button"
+              class="learn-speak-btn"
+              style="width:30px; height:30px; font-size:13px;"
+              onclick="speakMnemonicText('${escapeForOnclick(
+                `${title ? title + ". " : ""}${body}`
+              )}')"
+              title="Listen to Scene ${idx + 1}"
+              aria-label="Listen to Scene ${idx + 1}"
+            >🔊</button>
+          </div>
+          <div class="mn-story-text">${renderStoryTextHTML(
+            body,
+            linkedNames,
+            recallOn
+          )}</div>
+          ${
+            !recallOn && chipsHtml
+              ? `<div class="mn-story-chips">${chipsHtml}</div>`
+              : ""
+          }
+        </div>`;
+    })
+    .join("");
+
+  const hooksHtml = eligible
+    .map((e) => {
+      const h = hooksMap[String(e.record.id)];
+      const hookText = h ? pickMnemonicScriptText(h.hi, h.rom) : "";
+      const clueText = h ? pickMnemonicScriptText(h.clue_hi, h.clue_rom) : "";
+      const safeHookJs = escapeForOnclick(hookText);
+
+      return `
+        <div class="mn-hook-row">
+          <div class="mn-hook-row-top">
+            <strong>${escapeHTML(e.record.Address)}</strong>
+            <span class="mn-tier-pill ${e.cls}">${e.badge}</span>
+          </div>
+          ${
+            hookText
+              ? recallOn
+                ? `<div class="mn-hook-recall-wrap">
+                     ${
+                       clueText
+                         ? `<span class="mn-hook-clue">Clue: ${escapeHTML(
+                             clueText
+                           )}</span>`
+                         : ""
+                     }
+                     <button type="button" class="mn-blank-pill" data-reveal="${escapeHTML(
+                       hookText
+                     )}" onclick="revealMnemonicBlank(this)">Tap to reveal trick</button>
+                   </div>`
+                : `<div class="mn-hook-text-row">
+                     <span>${escapeHTML(hookText)}</span>
+                     <button type="button" class="mn-mini-chip-btn" onclick="speakMnemonicText('${safeHookJs}')" title="Listen">🔊</button>
+                   </div>`
+              : `<div class="mn-hook-missing">No 1-line hook yet</div>`
+          }
+        </div>`;
+    })
+    .join("");
+
+  stage.innerHTML = `
+    ${superadminBarHtml}
+
+    <div class="mn-toolbar-row">
+      <button
+        type="button"
+        class="mn-mini-chip-btn"
+        onclick="setLearnOfficeScope('all')"
+      >‹ All SOs</button>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button
+          type="button"
+          class="mn-mini-chip-btn"
+          onclick="speakActiveOfficeStories()"
+          title="Listen to all scenes"
+        >🔊 Listen</button>
+        ${scriptToggleHtml}
+      </div>
+    </div>
+
+    <div class="dm-surface mn-mascot-hero">
+      <div class="mn-mascot-kicker">
+        <span>🏢 ${escapeHTML(officeName)}</span>
+        ${
+          pinStr
+            ? `<span class="mn-pin-chip">📍 ${escapeHTML(pinStr)}</span>`
+            : ""
+        }
+      </div>
+      <div class="mn-mascot-text">${escapeHTML(mascotText)}</div>
+      <div class="mn-recall-toggle-row">
+        <div>
+          <strong>👁️ Recall Test Mode</strong>
+          <span>Hide addresses in stories &amp; tap blanks to check memory</span>
+        </div>
+        <label class="dm-toggle-switch learn-mini-toggle">
+          <input
+            type="checkbox"
+            ${recallOn ? "checked" : ""}
+            onchange="toggleTricksRecallTest(this.checked)"
+          />
+          <span class="dm-toggle-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    ${
+      borderTrapText
+        ? `<div class="mn-border-trap-box">
+             <strong>⚠️ Border Trap Alert</strong>
+             <div>${escapeHTML(borderTrapText)}</div>
+           </div>`
+        : ""
+    }
+
+    ${
+      storiesHtml
+        ? `<div class="mn-section-label">📖 Mini-Stories (${stories.length} ${
+            stories.length === 1 ? "Scene" : "Scenes"
+          })</div>
+           <div class="mn-stories-list">${storiesHtml}</div>`
+        : ""
+    }
+
+    <div class="mn-section-label">💡 1-Line Recall Hooks (${
+      eligible.length
+    } Priority &amp; BOs)</div>
+    <div class="dm-surface mn-hooks-card">${hooksHtml}</div>
+
+    <div class="mn-bottom-ctas">
+      <button
+        type="button"
+        class="dm-btn dm-btn-secondary"
+        style="flex: 1"
+        onclick="switchLearnSubMode('flashcards')"
+      >🃏 Flashcards</button>
+      <button
+        type="button"
+        class="dm-btn dm-btn-primary"
+        style="flex: 1"
+        onclick="switchLearnTab('quiz')"
+      >⚡ Quiz This SO</button>
+    </div>
+  `;
+}
+
+// --- QUICK-RECALL MODAL (USED BY SEARCH & DIRECTORY FLOATING BAR) ---
+let activeMnemonicRecallRecord = null;
+
+function openMnemonicRecallModal(recordId) {
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  const rec = (cachedPostOffices || []).find(
+    (r) => String(r.id) === String(recordId)
+  );
+  if (!rec) return showToast("⚠️ Address not found.", "warning");
+
+  window.ensureModalMounted?.("mnemonic-recall-modal-overlay");
+  activeMnemonicRecallRecord = rec;
+  renderMnemonicRecallModalBody();
+
+  document
+    .getElementById("mnemonic-recall-modal-overlay")
+    ?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+
+function closeMnemonicRecallModal() {
+  document
+    .getElementById("mnemonic-recall-modal-overlay")
+    ?.classList.remove("show");
+  activeMnemonicRecallRecord = null;
+}
+
+function renderMnemonicRecallModalBody() {
+  const rec = activeMnemonicRecallRecord;
+  if (!rec) return;
+
+  const titleEl = document.getElementById("mn-recall-title");
+  const subEl = document.getElementById("mn-recall-subtitle");
+  const scriptBtn = document.getElementById("mn-recall-script-btn");
+  const bodyEl = document.getElementById("mn-recall-body");
+
+  if (titleEl) titleEl.textContent = rec.Address || "Memory Trick";
+  if (subEl) {
+    subEl.textContent = `🏢 ${rec.Office || "N/A"} • 📍 ${rec.Pin || "N/A"}`;
+  }
+  if (scriptBtn) scriptBtn.textContent = getMnemonicScriptLabel();
+  if (!bodyEl) return;
+
+  const mn = getMnemonicDisplayForRecord(rec);
+  const tierMeta = classifyMnemonicRecord(rec);
+
+  if (!mn.hasAny) {
+    const offRec =
+      typeof getDeliveryOfficeByName === "function"
+        ? getDeliveryOfficeByName(rec.Office)
+        : null;
+    bodyEl.innerHTML = `
+      <div class="list-empty" style="margin:0; padding: 24px 14px; gap: 10px;">
+        <span>No memory trick saved for <b>${escapeHTML(
+          rec.Address
+        )}</b> yet.</span>
+        ${
+          isCurrentUserSuperadmin && offRec
+            ? `<button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="closeMnemonicRecallModal(); openMnemonicEditorModal(${Number(
+                offRec.id
+              )})">✨ Generate Tricks for ${escapeHTML(rec.Office)}</button>`
+            : ""
+        }
+      </div>`;
+    return;
+  }
+
+  const stories = Array.isArray(mn.pack?.stories) ? mn.pack.stories : [];
+  const matchingStory = stories.find(
+    (s) =>
+      Array.isArray(s.item_ids) &&
+      s.item_ids.map(String).includes(String(rec.id))
+  );
+  const storyTitle = matchingStory
+    ? pickMnemonicScriptText(matchingStory.title_hi, matchingStory.title_rom)
+    : "";
+  const storyText = matchingStory
+    ? pickMnemonicScriptText(matchingStory.text_hi, matchingStory.text_rom)
+    : "";
+
+  const mainHook = mn.hookText || mn.mascotText;
+
+  bodyEl.innerHTML = `
+    ${
+      tierMeta
+        ? `<div style="margin-bottom:8px;"><span class="mn-tier-pill ${tierMeta.cls}">${tierMeta.badge}</span></div>`
+        : ""
+    }
+    <div class="mn-recall-hook-card">
+      <div class="mn-recall-card-head">
+        <span>💡 1-Line Recall Hook</span>
+        <button type="button" class="mn-mini-chip-btn" onclick="speakMnemonicText('${escapeForOnclick(
+          mainHook
+        )}')">🔊 Listen</button>
+      </div>
+      <div class="mn-recall-hook-text">${escapeHTML(mainHook)}</div>
+    </div>
+
+    ${
+      mn.mascotText
+        ? `<div class="mn-recall-mascot-box">
+             <strong>🎯 ${escapeHTML(rec.Office)} Mascot</strong>
+             <div>${escapeHTML(mn.mascotText)}</div>
+           </div>`
+        : ""
+    }
+
+    ${
+      storyText
+        ? `<div class="mn-recall-story-box">
+             <strong>📖 ${escapeHTML(storyTitle || "Mini-Story Scene")}</strong>
+             <div>${renderStoryTextHTML(storyText, [rec.Address], false)}</div>
+           </div>`
+        : ""
+    }
+  `;
+}
+
+function openSoTricksFromRecallModal() {
+  const rec = activeMnemonicRecallRecord;
+  if (!rec) return;
+  closeMnemonicRecallModal();
+  if (typeof switchDashboardView === "function") {
+    switchDashboardView("learn");
+  }
+  setTimeout(() => {
+    jumpToRecordStoryFromLearn(rec.id, rec.Office);
+  }, 40);
+}
+
+function onOfficeMnemonicsUpdated() {
+  if (
+    document.getElementById("view-learn")?.classList.contains("active") &&
+    learnState.activeTab === "learn"
+  ) {
+    if (learnState.learnSubMode === "tricks") {
+      renderLearnTricksPanel();
+    } else if (learnState.fcCurrentRecord) {
+      const backBox = document.getElementById("learn-fc-back-mnemonic");
+      const mn = getMnemonicDisplayForRecord(learnState.fcCurrentRecord);
+      if (backBox && mn.hasAny) {
+        backBox.innerHTML = buildFlashcardBackMnemonicInnerHTML(
+          learnState.fcCurrentRecord,
+          mn
+        );
+      }
+    }
+  }
+  if (
+    document
+      .getElementById("mnemonic-recall-modal-overlay")
+      ?.classList.contains("show")
+  ) {
+    renderMnemonicRecallModalBody();
+  }
+}
