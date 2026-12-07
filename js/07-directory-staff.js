@@ -2374,15 +2374,11 @@ function addMtsInputRow(name = "", contact = "") {
 }
 
 async function saveOfficeStaffDetails() {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
   if (activeOfficeMode === "parent") {
     if (!activeParentOfficeMeta.office) return;
   } else {
     if (!activeOfficeRecord || !activeOfficeRecord.id) return;
   }
-
-  const saveBtn = document.getElementById("save-office-staff-btn");
-  setButtonState(saveBtn, "loading", "Saving...");
 
   let updatePayload = {};
 
@@ -2456,87 +2452,173 @@ async function saveOfficeStaffDetails() {
     }
   }
 
-  try {
-    if (activeOfficeMode === "parent") {
-      const officeName = activeParentOfficeMeta.office;
-      const officeKey =
-        activeOfficeKey ||
-        (typeof normalizeOfficeKey === "function"
-          ? normalizeOfficeKey(officeName)
-          : officeName.toLowerCase());
-      const targetId = activeOfficeRecord?.id ?? activeParentOfficeMeta?.id;
+  const modeSnap = activeOfficeMode;
+  const typeSnap = activeOfficeType;
+  const keySnap = activeOfficeKey;
+  const parentMetaSnap = { ...activeParentOfficeMeta };
+  const recordSnap = {
+    ...(activeOfficeRecord || {}),
+    pa_list: Array.isArray(activeOfficeRecord?.pa_list)
+      ? activeOfficeRecord.pa_list.map((x) => ({ ...x }))
+      : [],
+    mts_list: Array.isArray(activeOfficeRecord?.mts_list)
+      ? activeOfficeRecord.mts_list.map((x) => ({ ...x }))
+      : [],
+  };
+  const payloadSnap = {
+    ...updatePayload,
+    pa_list: Array.isArray(updatePayload.pa_list)
+      ? updatePayload.pa_list.map((x) => ({ ...x }))
+      : undefined,
+    mts_list: Array.isArray(updatePayload.mts_list)
+      ? updatePayload.mts_list.map((x) => ({ ...x }))
+      : undefined,
+  };
+  const titleLabel =
+    modeSnap === "parent"
+      ? parentMetaSnap.office
+      : recordSnap.Address || "office";
 
-      let query = supabaseClient.from("delivery_offices").update(updatePayload);
-      query =
-        targetId !== undefined && targetId !== null
-          ? query.eq("id", targetId)
-          : query.eq("office_key", officeKey);
+  // Close Staff modal immediately so user can continue working
+  closeOfficeDetailsModal();
 
-      const { data: savedRow, error } = await query
-        .select(DELIVERY_OFFICES_SELECT_COLUMNS)
-        .single();
+  runBackgroundJob({
+    label: `Saving staff for ${titleLabel}...`,
+    run: async () => {
+      if (!(await ensureOnline("Connect to internet to save changes."))) {
+        throw new Error("No internet connection.");
+      }
 
-      if (error) throw error;
+      if (modeSnap === "parent") {
+        const officeName = parentMetaSnap.office;
+        const officeKey =
+          keySnap ||
+          (typeof normalizeOfficeKey === "function"
+            ? normalizeOfficeKey(officeName)
+            : officeName.toLowerCase());
+        const targetId = recordSnap?.id ?? parentMetaSnap?.id;
 
-      activeOfficeRecord = savedRow || {
-        ...activeOfficeRecord,
-        ...updatePayload,
+        let query = supabaseClient.from("delivery_offices").update(payloadSnap);
+        query =
+          targetId !== undefined && targetId !== null
+            ? query.eq("id", targetId)
+            : query.eq("office_key", officeKey);
+
+        const { data: savedRow, error } = await query
+          .select(DELIVERY_OFFICES_SELECT_COLUMNS)
+          .single();
+        if (error) throw error;
+
+        const merged = savedRow || { ...recordSnap, ...payloadSnap };
+        if (activeOfficeMode === "parent" && activeOfficeKey === keySnap) {
+          activeOfficeRecord = merged;
+        }
+        if (typeof upsertLocalDeliveryOffice === "function") {
+          upsertLocalDeliveryOffice(merged);
+        }
+      } else {
+        const { error } = await supabaseClient.rpc(
+          "update_post_office_staff_details",
+          {
+            p_post_office_id: recordSnap.id,
+            p_office_type: typeSnap,
+            p_payload: payloadSnap,
+          }
+        );
+        if (error) throw error;
+
+        if (
+          activeOfficeMode === "child" &&
+          String(activeOfficeRecord?.id) === String(recordSnap.id)
+        ) {
+          Object.assign(activeOfficeRecord, payloadSnap);
+        }
+
+        const isNowEmpty =
+          typeSnap === "BO"
+            ? !payloadSnap.bpm_name &&
+              !payloadSnap.bpm_contact &&
+              !payloadSnap.abpm_name &&
+              !payloadSnap.abpm_contact
+            : typeSnap === "SO"
+            ? !payloadSnap.spm_name &&
+              !payloadSnap.spm_contact &&
+              (!payloadSnap.pa_list || payloadSnap.pa_list.length === 0) &&
+              (!payloadSnap.mts_list || payloadSnap.mts_list.length === 0)
+            : !payloadSnap.pm_name &&
+              !payloadSnap.pm_contact &&
+              (!payloadSnap.pa_list || payloadSnap.pa_list.length === 0) &&
+              (!payloadSnap.mts_list || payloadSnap.mts_list.length === 0);
+
+        if (isNowEmpty) {
+          if (typeof removeLocalBranchOfficeStaff === "function") {
+            removeLocalBranchOfficeStaff(recordSnap.id);
+          }
+        } else if (typeof upsertLocalBranchOfficeStaff === "function") {
+          upsertLocalBranchOfficeStaff({
+            post_office_id: recordSnap.id,
+            office_type: typeSnap,
+            ...payloadSnap,
+          });
+        }
+      }
+
+      showToast("✅ Office details updated!");
+    },
+    restore: () => {
+      if (modeSnap === "parent") {
+        showParentOfficeDetailsModal(parentMetaSnap.office, parentMetaSnap.pin);
+      } else {
+        showOfficeDetailsModal(recordSnap.Address, recordSnap.Office);
+      }
+      activeOfficeRecord = { ...recordSnap, ...payloadSnap };
+      openOfficeStaffEditor();
+
+      const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = v || "";
       };
-      if (typeof upsertLocalDeliveryOffice === "function") {
-        upsertLocalDeliveryOffice(activeOfficeRecord);
-      }
-    } else {
-      const { error } = await supabaseClient.rpc(
-        "update_post_office_staff_details",
-        {
-          p_post_office_id: activeOfficeRecord.id,
-          p_office_type: activeOfficeType,
-          p_payload: updatePayload,
+      if (typeSnap === "BO") {
+        setVal("crud-bpm-name", payloadSnap.bpm_name);
+        setVal("crud-bpm-contact", payloadSnap.bpm_contact);
+        setVal("crud-abpm-name", payloadSnap.abpm_name);
+        setVal("crud-abpm-contact", payloadSnap.abpm_contact);
+      } else {
+        if (typeSnap === "SO") {
+          setVal("crud-spm-name", payloadSnap.spm_name);
+          setVal("crud-spm-contact", payloadSnap.spm_contact);
+        } else if (typeSnap === "HO") {
+          setVal("crud-pm-name", payloadSnap.pm_name);
+          setVal("crud-pm-contact", payloadSnap.pm_contact);
         }
-      );
-
-      if (error) throw error;
-
-      Object.assign(activeOfficeRecord, updatePayload);
-      const isNowEmpty =
-        activeOfficeType === "BO"
-          ? !updatePayload.bpm_name &&
-            !updatePayload.bpm_contact &&
-            !updatePayload.abpm_name &&
-            !updatePayload.abpm_contact
-          : activeOfficeType === "SO"
-          ? !updatePayload.spm_name &&
-            !updatePayload.spm_contact &&
-            (!updatePayload.pa_list || updatePayload.pa_list.length === 0) &&
-            (!updatePayload.mts_list || updatePayload.mts_list.length === 0)
-          : !updatePayload.pm_name &&
-            !updatePayload.pm_contact &&
-            (!updatePayload.pa_list || updatePayload.pa_list.length === 0) &&
-            (!updatePayload.mts_list || updatePayload.mts_list.length === 0);
-
-      if (isNowEmpty) {
-        if (typeof removeLocalBranchOfficeStaff === "function") {
-          removeLocalBranchOfficeStaff(activeOfficeRecord.id);
+        const assistantShort =
+          typeSnap === "NSH" || typeSnap === "ICH" ? "SA" : "PA";
+        const paWrap = document.getElementById("crud-pa-list-container");
+        if (
+          paWrap &&
+          Array.isArray(payloadSnap.pa_list) &&
+          payloadSnap.pa_list.length > 0
+        ) {
+          paWrap.innerHTML = "";
+          payloadSnap.pa_list.forEach((pa) =>
+            addPaInputRow(pa.name, pa.contact, assistantShort)
+          );
         }
-      } else if (typeof upsertLocalBranchOfficeStaff === "function") {
-        upsertLocalBranchOfficeStaff({
-          post_office_id: activeOfficeRecord.id,
-          office_type: activeOfficeType,
-          ...updatePayload,
-        });
+        const mtsWrap = document.getElementById("crud-mts-list-container");
+        if (
+          mtsWrap &&
+          Array.isArray(payloadSnap.mts_list) &&
+          payloadSnap.mts_list.length > 0
+        ) {
+          mtsWrap.innerHTML = "";
+          payloadSnap.mts_list.forEach((mts) =>
+            addMtsInputRow(mts.name, mts.contact)
+          );
+        }
       }
-    }
-
-    showToast("✅ Office details updated!");
-    setButtonState(saveBtn, "success", "Saved!");
-    setTimeout(() => {
-      setButtonState(saveBtn, "idle");
-      renderOfficeStaffViewMode();
-    }, 550);
-  } catch (err) {
-    setButtonState(saveBtn, "idle");
-    alert("Failed to update office details: " + err.message);
-  }
+      showToast("↩️ Restored staff edit draft.", "info");
+    },
+  });
 }
 
 function closeOfficeDetailsModal() {
@@ -2749,125 +2831,104 @@ async function executeQuickAddSubmit({
   batchDesc,
   referenceFile = null,
 }) {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
-
-  const {
-    data: { session },
-  } = await supabaseClient.auth.getSession();
-
-  if (!session || !session.user) {
-    closeQuickAddModal();
-    checkUserSession();
-    return alert("Your session has expired. Please sign in again.");
-  }
-
-  const saveBtn = document.getElementById("quick-add-save-btn");
-  const saveBtnContent = document.getElementById("quick-add-save-btn-content");
-
-  saveBtn.classList.add("is-loading");
-  saveBtn.disabled = true;
-  saveBtnContent.innerHTML = `
-      <div class="btn-spinner"></div>
-      <span>Saving...</span>
-    `;
-
+  const offDraft = { ...officeRec };
+  const addrSnapshot = [...addresses];
   const prioText = priority === 1 ? "Priority " : "";
+  const addrWord = addrSnapshot.length === 1 ? "address" : "addresses";
+  const pinStr = String(offDraft.pin ?? "");
 
-  try {
-    const batch = await createUploadBatchRecord({
-      uploadType: "quick_add",
-      description: batchDesc,
-      targetOffice: officeRec.office_name,
-      rowCount: addresses.length,
-      userId: session.user.id,
-      referenceFile,
-    });
-
-    const payloads = addresses.map((addr) => ({
-      action_type: "ADD",
-      proposed_data: {
-        Address: addr,
-        office_id: officeRec.id,
-        Office: officeRec.office_name,
-        Pin: officeRec.pin,
-        priority,
-        upload_method: "quick_add",
-        batch_id: batch.id,
-        ...(batch.description ? { batch_description: batch.description } : {}),
-        ...(batch.reference_path
-          ? {
-              reference_path: batch.reference_path,
-              reference_name: batch.reference_name,
-              reference_mime: batch.reference_mime,
-              reference_size: batch.reference_size,
-            }
-          : {}),
-      },
-      requested_by: session.user.id,
-    }));
-
-    if (canAdminOffice(officeRec.id)) {
-      const { error } = await supabaseClient.rpc("admin_direct_submit", {
-        request_payloads: payloads,
-      });
-      if (error) throw error;
-
-      await fetchAllPostOffices(true);
-      invalidateApprovalsCache();
-
-      saveBtn.classList.remove("is-loading");
-      saveBtn.classList.add("is-success");
-      saveBtnContent.innerHTML = `
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-            <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
-          </svg>
-          <span>Added!</span>
-        `;
-      showToast(
-        `✨ Added ${addresses.length} ${prioText}${
-          addresses.length === 1 ? "address" : "addresses"
-        } (${batch.id})!`
-      );
-    } else {
-      const { error } = await supabaseClient
-        .from("edit_requests")
-        .insert(payloads);
-      if (error) throw error;
-
-      invalidateApprovalsCache();
-
-      saveBtn.classList.remove("is-loading");
-      saveBtn.classList.add("is-success");
-      saveBtnContent.innerHTML = `
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-            <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
-          </svg>
-          <span>Submitted!</span>
-        `;
-      showToast(
-        `✅ ${addresses.length} ${prioText}${
-          addresses.length === 1 ? "address" : "addresses"
-        } submitted (${batch.id})!`
-      );
-    }
-
-    clearQuickAddAddresses();
-    const qaDescEl = document.getElementById("quick-add-batch-description");
-    if (qaDescEl) qaDescEl.value = "";
-    if (typeof clearBatchRefFile === "function") clearBatchRefFile("quick-add");
-    setQuickAddPriority(0, true);
-
-    setTimeout(() => {
-      closeQuickAddModal();
-    }, 650);
-  } catch (err) {
-    saveBtn.classList.remove("is-loading", "is-success");
-    saveBtn.disabled = false;
-    saveBtnContent.innerHTML = getQuickAddBtnDefaultHTML(
-      parseQuickAddAddresses().length
-    );
-    alert("Error adding addresses: " + err.message);
+  // Reset & close Quick-Add modal immediately
+  clearQuickAddAddresses();
+  const qaDescEl = document.getElementById("quick-add-batch-description");
+  if (qaDescEl) qaDescEl.value = "";
+  if (typeof clearBatchRefFile === "function") {
+    clearBatchRefFile("quick-add", Boolean(referenceFile));
   }
+  setQuickAddPriority(0, true);
+  closeQuickAddModal();
+
+  runBackgroundJob({
+    label: `Saving ${addrSnapshot.length} ${addrWord} (${offDraft.office_name})...`,
+    run: async () => {
+      if (!(await ensureOnline("Connect to internet to save changes."))) {
+        throw new Error("No internet connection.");
+      }
+      const {
+        data: { session },
+      } = await supabaseClient.auth.getSession();
+      if (!session || !session.user) {
+        checkUserSession();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
+
+      const batch = await createUploadBatchRecord({
+        uploadType: "quick_add",
+        description: batchDesc,
+        targetOffice: offDraft.office_name,
+        rowCount: addrSnapshot.length,
+        userId: session.user.id,
+        referenceFile,
+      });
+
+      const payloads = addrSnapshot.map((addr) => ({
+        action_type: "ADD",
+        proposed_data: {
+          Address: addr,
+          office_id: offDraft.id,
+          Office: offDraft.office_name,
+          Pin: offDraft.pin,
+          priority,
+          upload_method: "quick_add",
+          batch_id: batch.id,
+          ...(batch.description
+            ? { batch_description: batch.description }
+            : {}),
+          ...(batch.reference_path
+            ? {
+                reference_path: batch.reference_path,
+                reference_name: batch.reference_name,
+                reference_mime: batch.reference_mime,
+                reference_size: batch.reference_size,
+              }
+            : {}),
+        },
+        requested_by: session.user.id,
+      }));
+
+      if (canAdminOffice(offDraft.id)) {
+        const { error } = await supabaseClient.rpc("admin_direct_submit", {
+          request_payloads: payloads,
+        });
+        if (error) throw error;
+        await fetchAllPostOffices(true);
+        showToast(
+          `✨ Added ${addrSnapshot.length} ${prioText}${addrWord} (${batch.id})!`
+        );
+      } else {
+        const { error } = await supabaseClient
+          .from("edit_requests")
+          .insert(payloads);
+        if (error) throw error;
+        showToast(
+          `✅ ${addrSnapshot.length} ${prioText}${addrWord} submitted (${batch.id})!`
+        );
+      }
+      invalidateApprovalsCache();
+    },
+    restore: () => {
+      quickAddForOffice(offDraft.office_name, pinStr);
+      setQuickAddPriority(priority, true);
+      const textarea = document.getElementById("quick-add-addresses-input");
+      if (textarea) textarea.value = addrSnapshot.join("\n");
+      const dEl = document.getElementById("quick-add-batch-description");
+      if (dEl) dEl.value = batchDesc || "";
+      if (referenceFile && typeof applyBatchRefFileToScope === "function") {
+        applyBatchRefFileToScope("quick-add", referenceFile);
+      }
+      updateQuickAddPreview();
+      showToast("↩️ Restored Quick-Add draft.", "info");
+    },
+  });
 }
 
 // --- DIRECTORY QUICK-DELETE MULTIPLE ADDRESSES MODAL ---
@@ -3383,97 +3444,61 @@ function confirmQuickDeleteModal() {
 }
 
 async function executeQuickDeleteModal() {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
-
   const idsToDelete = Array.from(activeQuickDeleteSelectedIds);
   if (idsToDelete.length === 0) return;
 
-  const {
-    data: { session },
-  } = await supabaseClient.auth.getSession();
+  const officeName = activeQuickDeleteOffice.office || "Selected Office";
+  const isDirectAdmin = canDirectAdminOfficeName(officeName);
+  const count = idsToDelete.length;
+  const addrWord = count === 1 ? "address" : "addresses";
 
-  if (!session || !session.user) {
-    closeQuickDeleteModal();
-    checkUserSession();
-    return alert("Your session has expired. Please sign in again.");
-  }
+  // Close Quick-Delete modal immediately
+  closeQuickDeleteModal();
 
-  const submitBtn = document.getElementById("quick-delete-submit-btn");
-  const submitBtnContent = document.getElementById(
-    "quick-delete-submit-btn-content"
-  );
+  runBackgroundJob({
+    label: isDirectAdmin
+      ? `Deleting ${count} ${addrWord} (${officeName})...`
+      : `Submitting ${count} delete ${count === 1 ? "request" : "requests"}...`,
+    run: async () => {
+      if (!(await ensureOnline("Connect to internet to save changes."))) {
+        throw new Error("No internet connection.");
+      }
+      const {
+        data: { session },
+      } = await supabaseClient.auth.getSession();
+      if (!session || !session.user) {
+        checkUserSession();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
 
-  submitBtn.classList.add("is-loading");
-  submitBtn.disabled = true;
-  submitBtnContent.innerHTML = `
-      <div class="btn-spinner"></div>
-      <span>Deleting...</span>
-    `;
+      const payloads = idsToDelete.map((id) => ({
+        post_office_id: id,
+        action_type: "DELETE",
+        proposed_data: {},
+        requested_by: session.user.id,
+      }));
 
-  const payloads = idsToDelete.map((id) => ({
-    post_office_id: id,
-    action_type: "DELETE",
-    proposed_data: {},
-    requested_by: session.user.id,
-  }));
-
-  try {
-    if (canDirectAdminOfficeName(activeQuickDeleteOffice.office)) {
-      const { error } = await supabaseClient.rpc("admin_direct_submit", {
-        request_payloads: payloads,
-      });
-      if (error) throw error;
-
-      idsToDelete.forEach((id) => removeLocalPostOffice(id));
+      if (isDirectAdmin) {
+        const { error } = await supabaseClient.rpc("admin_direct_submit", {
+          request_payloads: payloads,
+        });
+        if (error) throw error;
+        idsToDelete.forEach((id) => removeLocalPostOffice(id));
+        showToast(`🗑️ Admin: Deleted ${count} ${addrWord} from ${officeName}.`);
+      } else {
+        const { error } = await supabaseClient
+          .from("edit_requests")
+          .insert(payloads);
+        if (error) throw error;
+        showToast(
+          `📝 ${count} deletion ${
+            count === 1 ? "request" : "requests"
+          } submitted for approval!`
+        );
+      }
       invalidateApprovalsCache();
-
-      submitBtn.classList.remove("is-loading");
-      submitBtn.classList.add("is-success");
-      submitBtnContent.innerHTML = `
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-            <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
-          </svg>
-          <span>Deleted!</span>
-        `;
-      showToast(
-        `🗑️ Admin: Deleted ${idsToDelete.length} ${
-          idsToDelete.length === 1 ? "address" : "addresses"
-        } from ${activeQuickDeleteOffice.office}.`
-      );
-    } else {
-      const { error } = await supabaseClient
-        .from("edit_requests")
-        .insert(payloads);
-      if (error) throw error;
-
-      invalidateApprovalsCache();
-
-      submitBtn.classList.remove("is-loading");
-      submitBtn.classList.add("is-success");
-      submitBtnContent.innerHTML = `
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-            <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
-          </svg>
-          <span>Submitted!</span>
-        `;
-      showToast(
-        `📝 ${idsToDelete.length} deletion ${
-          idsToDelete.length === 1 ? "request" : "requests"
-        } submitted for approval!`
-      );
-    }
-
-    setTimeout(() => {
-      closeQuickDeleteModal();
-    }, 650);
-  } catch (err) {
-    submitBtn.classList.remove("is-loading", "is-success");
-    submitBtn.disabled = false;
-    submitBtnContent.innerHTML = getQuickDeleteBtnDefaultHTML(
-      idsToDelete.length
-    );
-    alert("Error deleting addresses: " + err.message);
-  }
+    },
+  });
 }
 
 // --- 1-TAP SILENT VERIFY (OPTIMISTIC UI + ROLLBACK) ---
@@ -3998,85 +4023,69 @@ async function executeQuickPrioritySave({ promoteIds, demoteIds }) {
   const totalChanges = promoteIds.length + demoteIds.length;
   if (totalChanges === 0) return;
 
-  const saveBtn = document.getElementById("quick-priority-save-btn");
-  const saveBtnContent = document.getElementById(
-    "quick-priority-save-btn-content"
-  );
+  const promoteSnap = [...promoteIds];
+  const demoteSnap = [...demoteIds];
+  const officeLabel = activeQuickPriorityOffice.office || "office";
 
-  // Lock immediately to prevent taps during ensureOnline()
-  saveBtn.classList.add("is-loading");
-  saveBtn.disabled = true;
-  saveBtnContent.innerHTML = `<div class="btn-spinner"></div><span>Saving...</span>`;
+  // Close modal immediately so user can keep working
+  closeQuickPriorityModal();
 
-  if (!(await ensureOnline("Connect to internet to save priority changes."))) {
-    saveBtn.classList.remove("is-loading");
-    saveBtn.disabled = false;
-    saveBtnContent.innerHTML = getQuickPrioritySaveBtnHTML(totalChanges);
-    return;
-  }
-
-  try {
-    const { data: updatedCount, error } = await supabaseClient.rpc(
-      "update_address_priorities",
-      {
-        promote_ids: promoteIds,
-        demote_ids: demoteIds,
+  runBackgroundJob({
+    label: `Saving ${totalChanges} priority ${
+      totalChanges === 1 ? "change" : "changes"
+    } (${officeLabel})...`,
+    run: async () => {
+      if (
+        !(await ensureOnline("Connect to internet to save priority changes."))
+      ) {
+        throw new Error("No internet connection.");
       }
-    );
-    if (error) throw error;
 
-    // Update local cache
-    const promoteSet = new Set(promoteIds.map(String));
-    const demoteSet = new Set(demoteIds.map(String));
+      const { data: updatedCount, error } = await supabaseClient.rpc(
+        "update_address_priorities",
+        {
+          promote_ids: promoteSnap,
+          demote_ids: demoteSnap,
+        }
+      );
+      if (error) throw error;
 
-    cachedPostOffices.forEach((row) => {
-      const idStr = String(row.id);
-      if (promoteSet.has(idStr)) {
-        row.priority = 1;
-        updateSearchIndexRow(row);
-      } else if (demoteSet.has(idStr)) {
-        row.priority = 0;
-        updateSearchIndexRow(row);
+      const promoteSet = new Set(promoteSnap.map(String));
+      const demoteSet = new Set(demoteSnap.map(String));
+
+      cachedPostOffices.forEach((row) => {
+        const idStr = String(row.id);
+        if (promoteSet.has(idStr)) {
+          row.priority = 1;
+          updateSearchIndexRow(row);
+        } else if (demoteSet.has(idStr)) {
+          row.priority = 0;
+          updateSearchIndexRow(row);
+        }
+      });
+
+      persistPostOfficeCache();
+      refreshSearchInPlace();
+      refreshDirectoryInPlace();
+      if (typeof onLearnDatabaseUpdated === "function") {
+        onLearnDatabaseUpdated();
       }
-    });
 
-    persistPostOfficeCache();
-    refreshSearchInPlace();
-    refreshDirectoryInPlace();
-    if (typeof onLearnDatabaseUpdated === "function") onLearnDatabaseUpdated();
-
-    if (typeof updatedCount === "number" && updatedCount !== totalChanges) {
-      showToast(
-        `⚠️ Server updated ${updatedCount} of ${totalChanges}. Syncing latest state...`,
-        "warning"
-      );
-      await fetchAllPostOffices(true);
-    } else {
-      showToast(
-        `⚡ Updated ${totalChanges} ${
-          totalChanges === 1 ? "address" : "addresses"
-        } for all staff!`
-      );
-    }
-
-    saveBtn.classList.remove("is-loading");
-    saveBtn.classList.add("is-success");
-    saveBtnContent.innerHTML = `
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-        <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
-      </svg>
-      <span>Saved!</span>
-    `;
-
-    setTimeout(() => {
-      closeQuickPriorityModal();
-    }, 600);
-  } catch (err) {
-    saveBtn.classList.remove("is-loading", "is-success");
-    saveBtn.disabled = false;
-    saveBtnContent.innerHTML = getQuickPrioritySaveBtnHTML(totalChanges);
-    alert("Error updating priorities: " + err.message);
-  }
+      if (typeof updatedCount === "number" && updatedCount !== totalChanges) {
+        showToast(
+          `⚠️ Server updated ${updatedCount} of ${totalChanges}. Syncing latest state...`,
+          "warning"
+        );
+        await fetchAllPostOffices(true);
+      } else {
+        showToast(
+          `⚡ Updated ${totalChanges} ${
+            totalChanges === 1 ? "address" : "addresses"
+          } for all staff!`
+        );
+      }
+    },
+  });
 }
 
 // --- DIRECTORY BULK VERIFY & UNDO VERIFICATION MODAL ---
@@ -4620,102 +4629,88 @@ async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
   const totalChanges = verifyIds.length + unverifyIds.length;
   if (totalChanges === 0) return;
 
-  const saveBtn = document.getElementById("quick-verify-save-btn");
-  const saveBtnContent = document.getElementById(
-    "quick-verify-save-btn-content"
-  );
+  const verifySnap = [...verifyIds];
+  const unverifySnap = [...unverifyIds];
+  const officeLabel = activeQuickVerifyOffice.office || "office";
 
-  saveBtn.classList.add("is-loading");
-  saveBtn.disabled = true;
-  saveBtnContent.innerHTML = `<div class="btn-spinner"></div><span>Saving...</span>`;
+  // Close modal immediately so user can keep working
+  closeQuickVerifyModal();
 
-  if (
-    !(await ensureOnline("Connect to internet to save verification changes."))
-  ) {
-    saveBtn.classList.remove("is-loading");
-    saveBtn.disabled = false;
-    saveBtnContent.innerHTML = getQuickVerifySaveBtnHTML(totalChanges);
-    return;
-  }
-
-  try {
-    const { data: updatedCount, error } = await supabaseClient.rpc(
-      "update_address_verifications",
-      {
-        verify_ids: verifyIds,
-        unverify_ids: unverifyIds,
-      }
-    );
-    if (error) throw error;
-
-    const verifySet = new Set(verifyIds.map(String));
-    const unverifySet = new Set(unverifyIds.map(String));
-
-    cachedPostOffices.forEach((row) => {
-      const idStr = String(row.id);
-      if (verifySet.has(idStr) && Number(row.priority) === -1) {
-        row.priority = 0;
-        updateSearchIndexRow(row);
-      } else if (
-        unverifySet.has(idStr) &&
-        Number(row.priority) === 0 &&
-        !detectOfficeType(row.Address)
+  runBackgroundJob({
+    label: `Saving ${totalChanges} verification ${
+      totalChanges === 1 ? "change" : "changes"
+    } (${officeLabel})...`,
+    run: async () => {
+      if (
+        !(await ensureOnline(
+          "Connect to internet to save verification changes."
+        ))
       ) {
-        row.priority = -1;
-        updateSearchIndexRow(row);
+        throw new Error("No internet connection.");
       }
-    });
 
-    persistPostOfficeCache();
-    refreshSearchInPlace();
-    refreshDirectoryInPlace();
-    if (typeof onLearnDatabaseUpdated === "function") onLearnDatabaseUpdated();
+      const { data: updatedCount, error } = await supabaseClient.rpc(
+        "update_address_verifications",
+        {
+          verify_ids: verifySnap,
+          unverify_ids: unverifySnap,
+        }
+      );
+      if (error) throw error;
 
-    if (typeof updatedCount === "number" && updatedCount !== totalChanges) {
-      showToast(
-        `⚠️ Server updated ${updatedCount} of ${totalChanges}. Syncing latest state...`,
-        "warning"
-      );
-      await fetchAllPostOffices(true);
-    } else if (verifyIds.length > 0 && unverifyIds.length > 0) {
-      showToast(
-        `✅ Verified ${verifyIds.length} & unverified ${unverifyIds.length} in ${activeQuickVerifyOffice.office}!`,
-        "success"
-      );
-    } else if (verifyIds.length > 0) {
-      showToast(
-        `✅ Verified ${verifyIds.length} ${
-          verifyIds.length === 1 ? "address" : "addresses"
-        } in ${activeQuickVerifyOffice.office}!`,
-        "success"
-      );
-    } else {
-      showToast(
-        `↩️ Unverified ${unverifyIds.length} ${
-          unverifyIds.length === 1 ? "address" : "addresses"
-        } in ${activeQuickVerifyOffice.office}!`,
-        "info"
-      );
-    }
+      const verifySet = new Set(verifySnap.map(String));
+      const unverifySet = new Set(unverifySnap.map(String));
 
-    saveBtn.classList.remove("is-loading");
-    saveBtn.classList.add("is-success");
-    saveBtnContent.innerHTML = `
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-        <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
-      </svg>
-      <span>Saved!</span>
-    `;
+      cachedPostOffices.forEach((row) => {
+        const idStr = String(row.id);
+        if (verifySet.has(idStr) && Number(row.priority) === -1) {
+          row.priority = 0;
+          updateSearchIndexRow(row);
+        } else if (
+          unverifySet.has(idStr) &&
+          Number(row.priority) === 0 &&
+          !detectOfficeType(row.Address)
+        ) {
+          row.priority = -1;
+          updateSearchIndexRow(row);
+        }
+      });
 
-    setTimeout(() => {
-      closeQuickVerifyModal();
-    }, 600);
-  } catch (err) {
-    saveBtn.classList.remove("is-loading", "is-success");
-    saveBtn.disabled = false;
-    saveBtnContent.innerHTML = getQuickVerifySaveBtnHTML(totalChanges);
-    alert("Error updating verifications: " + err.message);
-  }
+      persistPostOfficeCache();
+      refreshSearchInPlace();
+      refreshDirectoryInPlace();
+      if (typeof onLearnDatabaseUpdated === "function") {
+        onLearnDatabaseUpdated();
+      }
+
+      if (typeof updatedCount === "number" && updatedCount !== totalChanges) {
+        showToast(
+          `⚠️ Server updated ${updatedCount} of ${totalChanges}. Syncing latest state...`,
+          "warning"
+        );
+        await fetchAllPostOffices(true);
+      } else if (verifySnap.length > 0 && unverifySnap.length > 0) {
+        showToast(
+          `✅ Verified ${verifySnap.length} & unverified ${unverifySnap.length} in ${officeLabel}!`,
+          "success"
+        );
+      } else if (verifySnap.length > 0) {
+        showToast(
+          `✅ Verified ${verifySnap.length} ${
+            verifySnap.length === 1 ? "address" : "addresses"
+          } in ${officeLabel}!`,
+          "success"
+        );
+      } else {
+        showToast(
+          `↩️ Unverified ${unverifySnap.length} ${
+            unverifySnap.length === 1 ? "address" : "addresses"
+          } in ${officeLabel}!`,
+          "info"
+        );
+      }
+    },
+  });
 }
 
 // =========================================================

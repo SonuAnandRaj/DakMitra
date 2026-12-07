@@ -213,101 +213,82 @@ async function executeInlineEditSave({
   newAddress,
   officeRec,
 }) {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+  const snap = { ...recordSnapshot };
+  const addrDraft = newAddress;
+  const offDraft = { ...officeRec };
+  const editedId = snap.id;
+  const newOffice = offDraft.office_name;
+  const isDirect = canDirectEditRecord(snap.oldOffice, newOffice);
 
-  const {
-    data: { session },
-  } = await supabaseClient.auth.getSession();
+  // Close edit modal immediately so user can continue working
+  closeEditRecordModal();
 
-  if (!session || !session.user) {
-    closeEditRecordModal();
-    checkUserSession();
-    return alert("Your session has expired. Please sign in again.");
-  }
+  runBackgroundJob({
+    label: isDirect
+      ? `Saving "${addrDraft}"...`
+      : `Submitting edit for "${addrDraft}"...`,
+    run: async () => {
+      if (!(await ensureOnline("Connect to internet to save changes."))) {
+        throw new Error("No internet connection.");
+      }
+      const {
+        data: { session },
+      } = await supabaseClient.auth.getSession();
+      if (!session || !session.user) {
+        checkUserSession();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
 
-  const saveBtn = document.getElementById("inline-edit-save-btn");
-  const saveBtnContent = document.getElementById(
-    "inline-edit-save-btn-content"
-  );
-  const editedId = recordSnapshot.id;
-  const newOffice = officeRec.office_name;
+      const reqData = {
+        post_office_id: editedId,
+        action_type: "EDIT",
+        proposed_data: {
+          Address: addrDraft,
+          office_id: offDraft.id,
+          Office: newOffice,
+          Pin: offDraft.pin,
+        },
+        original_data: {
+          Address: snap.oldAddress,
+          Office: snap.oldOffice,
+          Pin: snap.oldPin || null,
+        },
+        requested_by: session.user.id,
+      };
 
-  saveBtn.classList.add("is-loading");
-  saveBtn.disabled = true;
-  saveBtnContent.innerHTML = `
-    <div class="btn-spinner"></div>
-    <span>Saving...</span>
-  `;
+      if (isDirect) {
+        const { error } = await supabaseClient.rpc("admin_direct_submit", {
+          request_payloads: [reqData],
+        });
+        if (error) throw error;
 
-  const reqData = {
-    post_office_id: editedId,
-    action_type: "EDIT",
-    proposed_data: {
-      Address: newAddress,
-      office_id: officeRec.id,
-      Office: newOffice,
-      Pin: officeRec.pin,
-    },
-    original_data: {
-      Address: recordSnapshot.oldAddress,
-      Office: recordSnapshot.oldOffice,
-      Pin: recordSnapshot.oldPin || null,
-    },
-    requested_by: session.user.id,
-  };
-
-  try {
-    if (canDirectEditRecord(recordSnapshot.oldOffice, newOffice)) {
-      const { error } = await supabaseClient.rpc("admin_direct_submit", {
-        request_payloads: [reqData],
-      });
-      if (error) throw error;
-
-      applyLocalRecordEdit(editedId, newAddress, officeRec);
-      invalidateApprovalsCache();
-
-      saveBtn.classList.remove("is-loading");
-      saveBtn.classList.add("is-success");
-      saveBtnContent.innerHTML = `
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-          <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
-        </svg>
-        <span>Saved!</span>
-      `;
-      showToast("✨ Changes saved instantly!");
-
-      setTimeout(() => {
-        closeEditRecordModal();
+        applyLocalRecordEdit(editedId, addrDraft, offDraft);
+        invalidateApprovalsCache();
         highlightUpdatedRecord(editedId);
-      }, 650);
-    } else {
-      const { error } = await supabaseClient
-        .from("edit_requests")
-        .insert([reqData]);
-      if (error) throw error;
+        showToast("✨ Changes saved instantly!");
+      } else {
+        const { error } = await supabaseClient
+          .from("edit_requests")
+          .insert([reqData]);
+        if (error) throw error;
 
-      invalidateApprovalsCache();
-
-      saveBtn.classList.remove("is-loading");
-      saveBtn.classList.add("is-success");
-      saveBtnContent.innerHTML = `
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-          <polyline class="checkmark-path" points="20 6 9 17 4 12"></polyline>
-        </svg>
-        <span>Submitted!</span>
-      `;
-      showToast("✅ Edit request submitted for approval!");
-
-      setTimeout(() => {
-        closeEditRecordModal();
-      }, 650);
-    }
-  } catch (err) {
-    saveBtn.classList.remove("is-loading", "is-success");
-    saveBtn.disabled = false;
-    saveBtnContent.innerHTML = getInlineSaveBtnDefaultHTML();
-    alert("Error saving edit: " + err.message);
-  }
+        invalidateApprovalsCache();
+        showToast("✅ Edit request submitted for approval!");
+      }
+    },
+    restore: () => {
+      updateRecord(snap.id, snap.oldAddress, snap.oldOffice, snap.oldPin);
+      const addrInput = document.getElementById("inline-edit-address");
+      const offInput = document.getElementById("inline-edit-office");
+      const pinInput = document.getElementById("inline-edit-pin");
+      const clearOffBtn = document.getElementById("inline-edit-office-clear");
+      if (addrInput) addrInput.value = addrDraft;
+      setOfficeInputLocked(offInput, true, newOffice, clearOffBtn);
+      if (pinInput) pinInput.value = String(offDraft.pin ?? "");
+      refreshInlineEditSaveBtnLabel();
+      showToast("↩️ Restored your edit draft.", "info");
+    },
+  });
 }
 
 function highlightUpdatedRecord(id) {
@@ -344,44 +325,50 @@ function deleteRecord(id) {
     btnText = "Delete Instantly";
   }
 
-  showCustomConfirm(title, message, btnText, async () => {
-    if (!(await ensureOnline("Connect to internet to save changes."))) return;
-    const {
-      data: { session },
-    } = await supabaseClient.auth.getSession();
+  showCustomConfirm(title, message, btnText, () => {
+    closeAllDirectoryActionTrays();
+    const recLabel = liveRec?.Address ? `"${liveRec.Address}"` : "record";
 
-    if (!session || !session.user) {
-      checkUserSession();
-      return alert("Your session has expired. Please sign in again.");
-    }
+    runBackgroundJob({
+      label: isEffDelAdmin
+        ? `Deleting ${recLabel}...`
+        : `Submitting delete request for ${recLabel}...`,
+      run: async () => {
+        if (!(await ensureOnline("Connect to internet to save changes."))) {
+          throw new Error("No internet connection.");
+        }
+        const {
+          data: { session },
+        } = await supabaseClient.auth.getSession();
+        if (!session || !session.user) {
+          checkUserSession();
+          throw new Error("Your session has expired. Please sign in again.");
+        }
 
-    const reqData = {
-      post_office_id: id,
-      action_type: "DELETE",
-      proposed_data: {},
-      requested_by: session.user.id,
-    };
+        const reqData = {
+          post_office_id: id,
+          action_type: "DELETE",
+          proposed_data: {},
+          requested_by: session.user.id,
+        };
 
-    if (isEffDelAdmin) {
-      try {
-        const { error } = await supabaseClient.rpc("admin_direct_submit", {
-          request_payloads: [reqData],
-        });
-        if (error) throw error;
-        removeLocalPostOffice(id);
-        closeAllDirectoryActionTrays();
-        showToast("🗑️ Admin: Record deleted instantly.");
-      } catch (err) {
-        alert("Error: " + err.message);
-      }
-    } else {
-      const { error } = await supabaseClient
-        .from("edit_requests")
-        .insert(reqData);
-      if (error) alert("Error: " + error.message);
-      else showToast("📝 Deletion request submitted for approval.");
-    }
-    invalidateApprovalsCache();
+        if (isEffDelAdmin) {
+          const { error } = await supabaseClient.rpc("admin_direct_submit", {
+            request_payloads: [reqData],
+          });
+          if (error) throw error;
+          removeLocalPostOffice(id);
+          showToast("🗑️ Admin: Record deleted instantly.");
+        } else {
+          const { error } = await supabaseClient
+            .from("edit_requests")
+            .insert(reqData);
+          if (error) throw error;
+          showToast("📝 Deletion request submitted for approval.");
+        }
+        invalidateApprovalsCache();
+      },
+    });
   });
 }
 
@@ -1818,78 +1805,100 @@ async function submitMultipleRecords() {
 }
 
 async function executeMultipleRecordsSubmit(finalItems, priority = 0) {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
-
-  const {
-    data: { session },
-  } = await supabaseClient.auth.getSession();
-
-  if (!session || !session.user) {
-    checkUserSession();
-    return alert("Your session has expired. Please sign in again.");
-  }
-
   const normalizedPrio = Number(priority) === 1 ? 1 : 0;
   const prioText = normalizedPrio === 1 ? "Priority " : "";
-
-  const payloads = finalItems.map((it) => ({
-    action_type: "ADD",
-    proposed_data: {
-      Address: it.address,
-      office_id: it.officeRec.id,
-      Office: it.officeRec.office_name,
-      Pin: it.officeRec.pin,
-      priority: it.priority ?? normalizedPrio,
-    },
-    requested_by: session.user.id,
-  }));
-
-  const btn = document.getElementById("submit-multiple-btn");
-  delete btn.dataset.originalHtml;
-  setButtonState(btn, "loading", "Submitting...");
-
+  const itemsSnapshot = finalItems.map((it) => ({ ...it }));
+  const count = itemsSnapshot.length;
   const isEffManualAdmin =
-    finalItems.length > 0 &&
-    finalItems.every(
+    count > 0 &&
+    itemsSnapshot.every(
       (it) =>
         typeof canAdminOffice === "function" && canAdminOffice(it.officeRec.id)
     );
 
-  try {
-    if (isEffManualAdmin) {
-      const { error } = await supabaseClient.rpc("admin_direct_submit", {
-        request_payloads: payloads,
-      });
-      if (error) throw error;
-      showToast(
-        `✅ Admin: Added ${payloads.length} ${prioText}${
-          payloads.length === 1 ? "record" : "records"
-        } instantly!`
-      );
-      await fetchAllPostOffices(true);
-    } else {
-      const { error } = await supabaseClient
-        .from("edit_requests")
-        .insert(payloads);
-      if (error) throw error;
-      showToast(
-        `✅ ${payloads.length} ${prioText}${
-          payloads.length === 1 ? "request" : "requests"
-        } submitted for approval!`
-      );
-    }
-
-    invalidateApprovalsCache();
-    setManualRowsPriority(0, true);
-    document.getElementById("manual-entries-container").innerHTML =
-      getManualEntryRowHTML(1);
-    switchDashboardView("search");
-  } catch (err) {
-    alert("Error submitting request: " + err.message);
-  }
-
-  setButtonState(btn, "idle");
+  // Reset form & auto-switch to Search immediately
+  setManualRowsPriority(0, true);
+  const container = document.getElementById("manual-entries-container");
+  if (container) container.innerHTML = getManualEntryRowHTML(1);
   updateManualSubmitCount();
+  switchDashboardView("search");
+
+  runBackgroundJob({
+    label: `Saving ${count} ${count === 1 ? "record" : "records"}...`,
+    run: async () => {
+      if (!(await ensureOnline("Connect to internet to save changes."))) {
+        throw new Error("No internet connection.");
+      }
+      const {
+        data: { session },
+      } = await supabaseClient.auth.getSession();
+      if (!session || !session.user) {
+        checkUserSession();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
+
+      const payloads = itemsSnapshot.map((it) => ({
+        action_type: "ADD",
+        proposed_data: {
+          Address: it.address,
+          office_id: it.officeRec.id,
+          Office: it.officeRec.office_name,
+          Pin: it.officeRec.pin,
+          priority: it.priority ?? normalizedPrio,
+        },
+        requested_by: session.user.id,
+      }));
+
+      if (isEffManualAdmin) {
+        const { error } = await supabaseClient.rpc("admin_direct_submit", {
+          request_payloads: payloads,
+        });
+        if (error) throw error;
+        await fetchAllPostOffices(true);
+        showToast(
+          `✅ Admin: Added ${payloads.length} ${prioText}${
+            payloads.length === 1 ? "record" : "records"
+          } instantly!`
+        );
+      } else {
+        const { error } = await supabaseClient
+          .from("edit_requests")
+          .insert(payloads);
+        if (error) throw error;
+        showToast(
+          `✅ ${payloads.length} ${prioText}${
+            payloads.length === 1 ? "request" : "requests"
+          } submitted for approval!`
+        );
+      }
+      invalidateApprovalsCache();
+    },
+    restore: () => {
+      switchDashboardView("upload");
+      switchManualUploadTab("rows");
+      setManualRowsPriority(normalizedPrio, true);
+      const wrap = document.getElementById("manual-entries-container");
+      if (wrap) {
+        wrap.innerHTML = itemsSnapshot
+          .map((_, idx) => getManualEntryRowHTML(idx + 1))
+          .join("");
+        const rowEls = wrap.querySelectorAll(".manual-entry-row");
+        itemsSnapshot.forEach((it, idx) => {
+          const row = rowEls[idx];
+          if (!row) return;
+          const addrEl = row.querySelector(".manual-address");
+          const offEl = row.querySelector(".manual-office");
+          const pinEl = row.querySelector(".manual-Pin");
+          const clearBtn = row.querySelector(".clear-btn");
+          if (addrEl) addrEl.value = it.address || "";
+          setOfficeInputLocked(offEl, true, it.officeRec.office_name, clearBtn);
+          if (pinEl) pinEl.value = String(it.officeRec.pin ?? "");
+        });
+      }
+      updateManualSubmitCount();
+      showToast("↩️ Restored manual rows to Upload form.", "info");
+    },
+  });
 }
 
 // --- SHARED BATCH REFERENCE FILE PICKER STATE (BULK, QUICK-ADD & EXCEL) ---
@@ -1963,8 +1972,8 @@ async function handleBatchRefFileSelect(scope, event) {
   }
 }
 
-function clearBatchRefFile(scope) {
-  if (batchRefFiles[scope]?.previewUrl) {
+function clearBatchRefFile(scope, keepBlobUrl = false) {
+  if (!keepBlobUrl && batchRefFiles[scope]?.previewUrl) {
     URL.revokeObjectURL(batchRefFiles[scope].previewUrl);
   }
   batchRefFiles[scope] = null;
@@ -2249,91 +2258,107 @@ async function executeBulkSameOfficeSubmit({
   batchDesc,
   referenceFile = null,
 }) {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
-
-  const {
-    data: { session },
-  } = await supabaseClient.auth.getSession();
-
-  if (!session || !session.user) {
-    checkUserSession();
-    return alert("Your session has expired. Please sign in again.");
-  }
-
   const office = officeRec.office_name;
   const prioText = priority === 1 ? "Priority " : "";
   const addrWord = addresses.length === 1 ? "address" : "addresses";
-  const btn = document.getElementById("submit-bulk-btn");
-  delete btn.dataset.originalHtml;
-  setButtonState(btn, "loading", `Submitting ${addresses.length}...`);
+  const addressesSnapshot = [...addresses];
 
-  try {
-    const batch = await createUploadBatchRecord({
-      uploadType: "bulk_same_office",
-      description: batchDesc,
-      targetOffice: office,
-      rowCount: addresses.length,
-      userId: session.user.id,
-      referenceFile,
-    });
+  // Reset form & auto-switch to Search immediately
+  setBulkPriority(0, true);
+  clearBulkOffice(false);
+  clearBulkAddresses();
+  clearBatchRefFile("bulk", Boolean(referenceFile));
+  const descEl = document.getElementById("bulk-batch-description");
+  if (descEl) descEl.value = "";
+  updateBulkAddressPreview();
+  switchDashboardView("search");
 
-    const payloads = addresses.map((addr) => ({
-      action_type: "ADD",
-      proposed_data: {
-        Address: addr,
-        office_id: officeRec.id,
-        Office: office,
-        Pin: officeRec.pin,
-        priority,
-        upload_method: "bulk_same_office",
-        batch_id: batch.id,
-        ...(batch.description ? { batch_description: batch.description } : {}),
-        ...(batch.reference_path
-          ? {
-              reference_path: batch.reference_path,
-              reference_name: batch.reference_name,
-              reference_mime: batch.reference_mime,
-              reference_size: batch.reference_size,
-            }
-          : {}),
-      },
-      requested_by: session.user.id,
-    }));
+  runBackgroundJob({
+    label: `Saving ${addressesSnapshot.length} ${addrWord} (${office})...`,
+    run: async () => {
+      if (!(await ensureOnline("Connect to internet to save changes."))) {
+        throw new Error("No internet connection.");
+      }
+      const {
+        data: { session },
+      } = await supabaseClient.auth.getSession();
+      if (!session || !session.user) {
+        checkUserSession();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
 
-    if (canAdminOffice(officeRec.id)) {
-      const { error } = await supabaseClient.rpc("admin_direct_submit", {
-        request_payloads: payloads,
+      const batch = await createUploadBatchRecord({
+        uploadType: "bulk_same_office",
+        description: batchDesc,
+        targetOffice: office,
+        rowCount: addressesSnapshot.length,
+        userId: session.user.id,
+        referenceFile,
       });
-      if (error) throw error;
-      showToast(
-        `✅ Admin: Added ${addresses.length} ${prioText}${addrWord} (${batch.id})!`
-      );
-      await fetchAllPostOffices(true);
-    } else {
-      const { error } = await supabaseClient
-        .from("edit_requests")
-        .insert(payloads);
-      if (error) throw error;
-      showToast(
-        `✅ ${addresses.length} ${prioText}${addrWord} submitted (${batch.id})!`
-      );
-    }
 
-    invalidateApprovalsCache();
-    setBulkPriority(0, true);
-    clearBulkOffice(false);
-    clearBulkAddresses();
-    clearBatchRefFile("bulk");
-    const descEl = document.getElementById("bulk-batch-description");
-    if (descEl) descEl.value = "";
+      const payloads = addressesSnapshot.map((addr) => ({
+        action_type: "ADD",
+        proposed_data: {
+          Address: addr,
+          office_id: officeRec.id,
+          Office: office,
+          Pin: officeRec.pin,
+          priority,
+          upload_method: "bulk_same_office",
+          batch_id: batch.id,
+          ...(batch.description
+            ? { batch_description: batch.description }
+            : {}),
+          ...(batch.reference_path
+            ? {
+                reference_path: batch.reference_path,
+                reference_name: batch.reference_name,
+                reference_mime: batch.reference_mime,
+                reference_size: batch.reference_size,
+              }
+            : {}),
+        },
+        requested_by: session.user.id,
+      }));
 
-    switchDashboardView("search");
-  } catch (err) {
-    alert("Error submitting addresses: " + err.message);
-  } finally {
-    setButtonState(btn, "idle");
-    updateBulkAddressPreview();
-  }
+      if (canAdminOffice(officeRec.id)) {
+        const { error } = await supabaseClient.rpc("admin_direct_submit", {
+          request_payloads: payloads,
+        });
+        if (error) throw error;
+        await fetchAllPostOffices(true);
+        showToast(
+          `✅ Admin: Added ${addressesSnapshot.length} ${prioText}${addrWord} (${batch.id})!`
+        );
+      } else {
+        const { error } = await supabaseClient
+          .from("edit_requests")
+          .insert(payloads);
+        if (error) throw error;
+        showToast(
+          `✅ ${addressesSnapshot.length} ${prioText}${addrWord} submitted (${batch.id})!`
+        );
+      }
+      invalidateApprovalsCache();
+    },
+    restore: () => {
+      switchDashboardView("upload");
+      switchManualUploadTab("bulk");
+      setBulkPriority(priority, true);
+      const offInput = document.getElementById("bulk-office-input");
+      const pinInput = document.getElementById("bulk-pin-input");
+      const clearBtn = document.getElementById("bulk-office-clear");
+      setOfficeInputLocked(offInput, true, office, clearBtn);
+      if (pinInput) pinInput.value = String(officeRec.pin ?? "");
+      const textarea = document.getElementById("bulk-addresses-input");
+      if (textarea) textarea.value = addressesSnapshot.join("\n");
+      const dEl = document.getElementById("bulk-batch-description");
+      if (dEl) dEl.value = batchDesc || "";
+      if (referenceFile) applyBatchRefFileToScope("bulk", referenceFile);
+      updateBulkAddressPreview();
+      showToast("↩️ Restored bulk draft to Upload form.", "info");
+    },
+  });
 }
 
 // --- UNIFIED OFFICE AUTOCOMPLETE DROPDOWNS ---
@@ -3335,85 +3360,95 @@ async function executeExcelUpload({
   batchDesc,
   referenceFile = null,
 }) {
-  if (!(await ensureOnline("Connect to internet to save changes."))) return;
+  const entriesSnapshot = entries.map((it) => ({ ...it }));
+  const total = entriesSnapshot.length;
 
-  const uploadBtn = document.getElementById("upload-excel-btn");
+  // Reset Excel form & auto-switch to Search immediately
   const fileInput = document.getElementById("excel-file");
-  setButtonState(uploadBtn, "loading", "Uploading...");
+  if (fileInput) fileInput.value = "";
+  clearExcelFileSelection();
+  clearBatchRefFile("excel", Boolean(referenceFile));
+  const selfRefChk = document.getElementById("excel-save-self-ref");
+  if (selfRefChk) selfRefChk.checked = false;
+  toggleExcelSelfReference(false);
+  const excelDescEl = document.getElementById("excel-batch-description");
+  if (excelDescEl) excelDescEl.value = "";
+  const verifyChkEl = document.getElementById("excel-mark-verified");
+  if (verifyChkEl) verifyChkEl.checked = false;
+  switchDashboardView("search");
 
-  try {
-    const {
-      data: { session },
-    } = await supabaseClient.auth.getSession();
-
-    if (!session || !session.user) {
-      setButtonState(uploadBtn, "idle");
-      checkUserSession();
-      return alert("Your session has expired. Please sign in again.");
-    }
-
-    const batch = await createUploadBatchRecord({
-      uploadType: "excel_bulk",
-      description: batchDesc,
-      fileName,
-      rowCount: entries.length,
-      userId: session.user.id,
-      referenceFile,
-    });
-
-    const formattedData = entries.map((it) => ({
-      Address: it.address,
-      office_id: it.officeRec.id,
-      priority: it.priority,
-      user_id: session.user.id,
-      last_modified_by: session.user.id,
-      last_approved_by: session.user.id,
-      upload_method: "excel_bulk",
-      batch_id: batch.id,
-      is_deleted: false,
-    }));
-
-    const CHUNK_SIZE = 500;
-    let uploadedCount = 0;
-    for (let start = 0; start < formattedData.length; start += CHUNK_SIZE) {
-      const chunk = formattedData.slice(start, start + CHUNK_SIZE);
-      setButtonState(
-        uploadBtn,
-        "loading",
-        `Uploading ${Math.min(start + chunk.length, formattedData.length)} / ${
-          formattedData.length
-        }...`
-      );
-      const { error } = await supabaseClient.from("post_offices").insert(chunk);
-      if (error) {
-        alert(`Upload failed after ${uploadedCount} rows: ${error.message}`);
-        if (uploadedCount > 0) await fetchAllPostOffices(true);
-        setButtonState(uploadBtn, "idle");
-        return;
+  runBackgroundJob({
+    label: `Uploading ${total} Excel ${total === 1 ? "row" : "rows"}...`,
+    run: async (updateLabel) => {
+      if (!(await ensureOnline("Connect to internet to save changes."))) {
+        throw new Error("No internet connection.");
       }
-      uploadedCount += chunk.length;
-    }
+      const {
+        data: { session },
+      } = await supabaseClient.auth.getSession();
+      if (!session || !session.user) {
+        checkUserSession();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
 
-    setButtonState(uploadBtn, "success", "Uploaded!");
-    showToast(`✅ Uploaded ${uploadedCount} rows (${batch.id})!`);
-    if (fileInput) fileInput.value = "";
-    clearExcelFileSelection();
-    clearBatchRefFile("excel");
-    const selfRefChk = document.getElementById("excel-save-self-ref");
-    if (selfRefChk) selfRefChk.checked = false;
-    toggleExcelSelfReference(false);
-    const excelDescEl = document.getElementById("excel-batch-description");
-    if (excelDescEl) excelDescEl.value = "";
-    const verifyChkEl = document.getElementById("excel-mark-verified");
-    if (verifyChkEl) verifyChkEl.checked = false;
-    await fetchAllPostOffices(true);
-    setTimeout(() => {
-      setButtonState(uploadBtn, "idle");
-    }, 2000);
-  } catch (err) {
-    alert("Error uploading Excel data: " + err.message);
-    setButtonState(uploadBtn, "idle");
-  }
+      const batch = await createUploadBatchRecord({
+        uploadType: "excel_bulk",
+        description: batchDesc,
+        fileName,
+        rowCount: total,
+        userId: session.user.id,
+        referenceFile,
+      });
+
+      const formattedData = entriesSnapshot.map((it) => ({
+        Address: it.address,
+        office_id: it.officeRec.id,
+        priority: it.priority,
+        user_id: session.user.id,
+        last_modified_by: session.user.id,
+        last_approved_by: session.user.id,
+        upload_method: "excel_bulk",
+        batch_id: batch.id,
+        is_deleted: false,
+      }));
+
+      const CHUNK_SIZE = 500;
+      let uploadedCount = 0;
+      for (let start = 0; start < formattedData.length; start += CHUNK_SIZE) {
+        const chunk = formattedData.slice(start, start + CHUNK_SIZE);
+        updateLabel(
+          `Uploading Excel ${Math.min(
+            start + chunk.length,
+            formattedData.length
+          )} / ${formattedData.length}...`
+        );
+        const { error } = await supabaseClient
+          .from("post_offices")
+          .insert(chunk);
+        if (error) {
+          if (uploadedCount > 0) await fetchAllPostOffices(true);
+          throw new Error(
+            `Upload failed after ${uploadedCount} rows: ${error.message}`
+          );
+        }
+        uploadedCount += chunk.length;
+      }
+
+      await fetchAllPostOffices(true);
+      showToast(`✅ Uploaded ${uploadedCount} rows (${batch.id})!`);
+    },
+    restore: () => {
+      switchDashboardView("upload");
+      switchManualUploadTab("excel");
+      const dEl = document.getElementById("excel-batch-description");
+      if (dEl) dEl.value = batchDesc || "";
+      if (referenceFile) applyBatchRefFileToScope("excel", referenceFile);
+      showToast(
+        "↩️ Restored Excel note/reference — re-select the Excel file to re-upload.",
+        "info"
+      );
+    },
+  });
 }
 
 async function downloadSampleExcel() {

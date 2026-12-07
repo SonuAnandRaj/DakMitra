@@ -1945,6 +1945,9 @@ function clearSessionCachesAndState() {
   if (typeof clearBatchReferenceUrlCache === "function") {
     clearBatchReferenceUrlCache();
   }
+  if (typeof clearBackgroundJobs === "function") {
+    clearBackgroundJobs();
+  }
   if (typeof clearReferenceFilesCache === "function") {
     clearReferenceFilesCache();
   } else if ("caches" in window && typeof REF_FILES_CACHE_NAME === "string") {

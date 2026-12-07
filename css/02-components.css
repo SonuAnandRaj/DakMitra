@@ -943,6 +943,144 @@ body.keyboard-open .toast {
   border-color: rgba(129, 140, 248, 0.45);
 }
 
+/* --- PERSISTENT BACKGROUND JOB FLOATING PILL --- */
+.bg-job-pill {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  width: min(calc(100vw - 24px), 440px);
+  z-index: 940;
+  padding: 10px 13px;
+  border-radius: 18px;
+  background: var(--dm-glass-bg);
+  color: var(--text);
+  border: 1px solid var(--dm-border-tint);
+  box-shadow: var(--dm-shadow-modal);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: fadeInDown 0.24s var(--dm-ease-smooth);
+}
+
+.bg-job-pill.is-error {
+  background: rgba(254, 242, 242, 0.96);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+[data-theme="dark"] .bg-job-pill.is-error {
+  background: rgba(69, 10, 10, 0.92);
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+body.keyboard-open .bg-job-pill {
+  bottom: calc(14px + var(--kb-fixed-offset, 0px));
+}
+
+.bg-job-pill-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.bg-job-pill-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bg-job-pill.is-error .bg-job-pill-text {
+  color: #991b1b;
+}
+
+[data-theme="dark"] .bg-job-pill.is-error .bg-job-pill-text {
+  color: #fecaca;
+}
+
+.bg-job-pill-count {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(79, 70, 229, 0.14);
+  color: var(--primary);
+}
+
+.bg-job-pill.is-error .bg-job-pill-count {
+  background: rgba(239, 68, 68, 0.16);
+  color: #dc2626;
+}
+
+[data-theme="dark"] .bg-job-pill.is-error .bg-job-pill-count {
+  color: #fca5a5;
+}
+
+.bg-job-pill-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bg-job-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: transform 0.14s ease, background 0.18s ease, color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.bg-job-btn:active {
+  transform: scale(0.94);
+}
+
+.bg-job-btn.is-primary {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+.bg-job-btn.is-restore {
+  background: rgba(245, 158, 11, 0.15);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+[data-theme="dark"] .bg-job-btn.is-restore {
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.4);
+}
+
+.bg-job-btn.is-dismiss {
+  margin-left: auto;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-light);
+}
+
+.bg-job-btn.is-dismiss:hover {
+  color: #ef4444;
+}
+
 /* --- CUSTOM MODALS (UNIFIED DAKMITRA STYLE) --- */
 .modal-overlay {
   position: fixed;

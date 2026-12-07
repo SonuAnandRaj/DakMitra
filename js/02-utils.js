@@ -2445,3 +2445,146 @@ function confirmBulkSameOfficeUpload({
     }
   );
 }
+
+/* --- PERSISTENT BACKGROUND JOB MANAGER --- */
+let backgroundJobs = [];
+let bgJobSeq = 0;
+
+function renderBackgroundJobPill() {
+  const pill = document.getElementById("bg-job-pill");
+  if (!pill) return;
+
+  if (!backgroundJobs.length) {
+    pill.classList.add("hidden");
+    pill.classList.remove("is-error");
+    pill.innerHTML = "";
+    return;
+  }
+
+  // Prioritize showing failed jobs so errors are never missed
+  const activeJob =
+    backgroundJobs.find((j) => j.status === "error") || backgroundJobs[0];
+  const extraCount = backgroundJobs.length - 1;
+  const countBadge =
+    extraCount > 0
+      ? `<span class="bg-job-pill-count">+${extraCount} more</span>`
+      : "";
+
+  pill.classList.remove("hidden");
+  pill.classList.toggle("is-error", activeJob.status === "error");
+
+  if (activeJob.status === "running") {
+    pill.innerHTML = `
+      <div class="bg-job-pill-top">
+        <span aria-hidden="true">⏳</span>
+        <span class="bg-job-pill-text">${escapeHTML(activeJob.label)}</span>
+        ${countBadge}
+      </div>
+    `;
+    return;
+  }
+
+  const safeId = escapeForOnclick(activeJob.id);
+  const restoreBtn =
+    typeof activeJob.restore === "function"
+      ? `<button type="button" class="bg-job-btn is-restore" onclick="restoreBackgroundJob('${safeId}')">↩️ Restore</button>`
+      : "";
+
+  pill.innerHTML = `
+    <div class="bg-job-pill-top">
+      <span aria-hidden="true">⚠️</span>
+      <span class="bg-job-pill-text">Failed: ${escapeHTML(
+        activeJob.label
+      )}</span>
+      ${countBadge}
+    </div>
+    <div class="bg-job-pill-actions">
+      <button type="button" class="bg-job-btn is-primary" onclick="retryBackgroundJob('${safeId}')">🔄 Retry</button>
+      <button type="button" class="bg-job-btn" onclick="viewBackgroundJobError('${safeId}')">Details</button>
+      ${restoreBtn}
+      <button type="button" class="bg-job-btn is-dismiss" onclick="dismissBackgroundJob('${safeId}')" aria-label="Dismiss">✕</button>
+    </div>
+  `;
+}
+
+async function executeBackgroundJob(job) {
+  if (!job) return;
+  job.status = "running";
+  job.error = "";
+  renderBackgroundJobPill();
+
+  const updateLabel = (nextLabel) => {
+    if (!nextLabel) return;
+    job.label = String(nextLabel);
+    renderBackgroundJobPill();
+  };
+
+  try {
+    await job.run(updateLabel);
+    backgroundJobs = backgroundJobs.filter((j) => j.id !== job.id);
+    renderBackgroundJobPill();
+  } catch (err) {
+    console.error("Background job failed:", job.label, err);
+    job.status = "error";
+    job.error = isNetworkError(err)
+      ? "Network connection lost. Tap Retry when you are back online, or Restore to edit."
+      : err?.message || String(err || "Unexpected error");
+    renderBackgroundJobPill();
+    showToast(`Failed: ${job.label}`, "error");
+  }
+}
+
+function runBackgroundJob({ label, run, restore = null }) {
+  const job = {
+    id: `bgjob_${Date.now()}_${++bgJobSeq}`,
+    label: String(label || "Saving changes..."),
+    status: "running",
+    error: "",
+    run,
+    restore,
+  };
+  backgroundJobs.push(job);
+  renderBackgroundJobPill();
+  executeBackgroundJob(job);
+  return job.id;
+}
+
+function retryBackgroundJob(jobId) {
+  const job = backgroundJobs.find((j) => j.id === jobId);
+  if (!job || job.status === "running") return;
+  executeBackgroundJob(job);
+}
+
+function viewBackgroundJobError(jobId) {
+  const job = backgroundJobs.find((j) => j.id === jobId);
+  if (!job) return;
+  showCustomAlert(
+    "Background Save Failed",
+    `${job.label}\n\n${job.error || "Unknown error"}`
+  );
+}
+
+function restoreBackgroundJob(jobId) {
+  const job = backgroundJobs.find((j) => j.id === jobId);
+  if (!job) return;
+  backgroundJobs = backgroundJobs.filter((j) => j.id !== jobId);
+  renderBackgroundJobPill();
+  if (typeof job.restore === "function") {
+    try {
+      job.restore();
+    } catch (err) {
+      console.error("Failed to restore background job draft:", err);
+      showToast("Could not restore draft.", "error");
+    }
+  }
+}
+
+function dismissBackgroundJob(jobId) {
+  backgroundJobs = backgroundJobs.filter((j) => j.id !== jobId);
+  renderBackgroundJobPill();
+}
+
+function clearBackgroundJobs() {
+  backgroundJobs = [];
+  renderBackgroundJobPill();
+}
