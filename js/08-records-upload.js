@@ -2309,6 +2309,8 @@ async function executeBulkSameOfficeSubmit({
   updateBulkAddressPreview();
   switchDashboardView("search");
 
+  let createdBatch = null;
+
   runBackgroundJob({
     label: `Saving ${addressesSnapshot.length} ${addrWord} (${office})...`,
     run: async () => {
@@ -2323,14 +2325,17 @@ async function executeBulkSameOfficeSubmit({
         throw new Error("Your session has expired. Please sign in again.");
       }
 
-      const batch = await createUploadBatchRecord({
-        uploadType: "bulk_same_office",
-        description: batchDesc,
-        targetOffice: office,
-        rowCount: addressesSnapshot.length,
-        userId: session.user.id,
-        referenceFile,
-      });
+      if (!createdBatch) {
+        createdBatch = await createUploadBatchRecord({
+          uploadType: "bulk_same_office",
+          description: batchDesc,
+          targetOffice: office,
+          rowCount: addressesSnapshot.length,
+          userId: session.user.id,
+          referenceFile,
+        });
+      }
+      const batch = createdBatch;
 
       const payloads = addressesSnapshot.map((addr) => ({
         action_type: "ADD",
@@ -2377,6 +2382,10 @@ async function executeBulkSameOfficeSubmit({
         showToast(
           `✅ ${addressesSnapshot.length} ${prioText}${addrWord} submitted (${batch.id})!`
         );
+      }
+      if (referenceFile?.previewUrl) {
+        URL.revokeObjectURL(referenceFile.previewUrl);
+        referenceFile.previewUrl = null;
       }
       invalidateApprovalsCache();
     },
@@ -3451,6 +3460,10 @@ async function executeExcelUpload({
   if (verifyChkEl) verifyChkEl.checked = false;
   switchDashboardView("search");
 
+  let createdBatch = null;
+  let normalDone = 0;
+  let overrideDone = 0;
+
   runBackgroundJob({
     label: `Uploading ${total} Excel ${total === 1 ? "row" : "rows"}...`,
     run: async (updateLabel) => {
@@ -3465,14 +3478,17 @@ async function executeExcelUpload({
         throw new Error("Your session has expired. Please sign in again.");
       }
 
-      const batch = await createUploadBatchRecord({
-        uploadType: "excel_bulk",
-        description: batchDesc,
-        fileName,
-        rowCount: total,
-        userId: session.user.id,
-        referenceFile,
-      });
+      if (!createdBatch) {
+        createdBatch = await createUploadBatchRecord({
+          uploadType: "excel_bulk",
+          description: batchDesc,
+          fileName,
+          rowCount: total,
+          userId: session.user.id,
+          referenceFile,
+        });
+      }
+      const batch = createdBatch;
 
       const normalEntries = entriesSnapshot.filter(
         (it) => !it.allowPhoneticDup
@@ -3482,9 +3498,9 @@ async function executeExcelUpload({
       );
 
       const CHUNK_SIZE = 500;
-      let uploadedCount = 0;
+      let uploadedCount = normalDone + overrideDone;
 
-      if (normalEntries.length > 0) {
+      if (normalEntries.length > normalDone) {
         const formattedData = normalEntries.map((it) => ({
           Address: it.address,
           office_id: it.officeRec.id,
@@ -3497,7 +3513,11 @@ async function executeExcelUpload({
           is_deleted: false,
         }));
 
-        for (let start = 0; start < formattedData.length; start += CHUNK_SIZE) {
+        for (
+          let start = normalDone;
+          start < formattedData.length;
+          start += CHUNK_SIZE
+        ) {
           const chunk = formattedData.slice(start, start + CHUNK_SIZE);
           updateLabel(
             `Uploading Excel ${Math.min(
@@ -3514,11 +3534,12 @@ async function executeExcelUpload({
               `Upload failed after ${uploadedCount} rows: ${error.message}`
             );
           }
-          uploadedCount += chunk.length;
+          normalDone += chunk.length;
+          uploadedCount = normalDone + overrideDone;
         }
       }
 
-      if (overrideEntries.length > 0) {
+      if (overrideEntries.length > overrideDone) {
         const OVERRIDE_CHUNK = 200;
         const overridePayload = overrideEntries.map((it) => ({
           Address: it.address,
@@ -3529,7 +3550,7 @@ async function executeExcelUpload({
         }));
 
         for (
-          let start = 0;
+          let start = overrideDone;
           start < overridePayload.length;
           start += OVERRIDE_CHUNK
         ) {
@@ -3550,10 +3571,15 @@ async function executeExcelUpload({
               `Upload failed after ${uploadedCount} rows: ${error.message}`
             );
           }
-          uploadedCount += chunk.length;
+          overrideDone += chunk.length;
+          uploadedCount = normalDone + overrideDone;
         }
       }
 
+      if (referenceFile?.previewUrl) {
+        URL.revokeObjectURL(referenceFile.previewUrl);
+        referenceFile.previewUrl = null;
+      }
       await fetchAllPostOffices(true);
       showToast(`✅ Uploaded ${uploadedCount} rows (${batch.id})!`);
     },

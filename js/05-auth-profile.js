@@ -320,6 +320,8 @@ function handleProfileOfficeDesignationChange(
 
   if (allowedTypes.length === 0) {
     st.officeType = "";
+    typeSelect.innerHTML = "";
+    typeSelect.value = "";
     clearProfileOfficeField(scope, false);
     typeGroup?.classList.add("hidden");
     offGroup?.classList.add("hidden");
@@ -709,6 +711,11 @@ function hydrateEditProfileOfficePicker(profileData) {
   }
 
   handleProfileOfficeDesignationChange("edit-profile", true);
+
+  const desigEl = document.getElementById("edit-profile-designation");
+  const typeEl = document.getElementById("edit-profile-office-type");
+  st.origDesignation = desigEl ? desigEl.value || "" : desig;
+  st.origOfficeType = typeEl ? typeEl.value || "" : oType;
 
   const offInput = document.getElementById("edit-profile-office-input");
   const offClear = document.getElementById("edit-profile-office-clear");
@@ -1989,6 +1996,9 @@ function clearSessionCachesAndState() {
   }
   if (typeof approvalsItemsById !== "undefined") approvalsItemsById.clear();
   if (typeof historyEntriesById !== "undefined") historyEntriesById.clear();
+  if (typeof pastBatchSummaryCache !== "undefined") {
+    pastBatchSummaryCache.clear();
+  }
   if (typeof feedbackItemsById !== "undefined") feedbackItemsById.clear();
   if (typeof feedbackSignedUrlCache !== "undefined") {
     feedbackSignedUrlCache.clear();

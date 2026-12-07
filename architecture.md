@@ -20,7 +20,7 @@
 | `fuse.js@7.0.0`           | Lazy-loaded on search focus / Stage-2 typos (`ensureFuseReady()`)  | Typo fallback for client-side postal search                                    |
 | `xlsx` (SheetJS)          | Lazy-loaded on demand (`ensureXLSXLoaded()`), persisted in SW      | Chunked Excel bulk upload, 3-sheet sample template, full DB export, Ref Viewer |
 | `pdfjs-dist@3.11.174`     | Lazy-loaded on demand (`ensurePdfJsLoaded()`), persisted in SW     | In-app PDF rendering, text search & highlight overlay in Reference Viewer      |
-| Google Fonts (`Inter`)    | Non-blocking `display=optional` (direct once cached in SW)         | UI typography                                                                  |
+| Google Fonts (`Inter`)    | Non-blocking `display=swap` (direct once cached in SW)             | UI typography                                                                  |
 
 ---
 
@@ -102,14 +102,14 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 - **Splash, Theme, Changelog & Help:** `showSplashScreen()`, `hideSplashScreen()`, `initAppVersion()`, `checkForAppUpdate()`, `openChangelogModal()`, `filterHelpGuide()`, `applyTheme()`, SW registration (`./sw.js`).
 - **Unified Back & Escape Controller (`initPwaBackNavigation`):** Shares `MODAL_CLOSE_HANDLERS` across `Escape` and `popstate` so every modal runs its proper cleanup (revoking Object URLs, destroying `pdfDoc`, clearing recovery sessions). Intercepts modals → floating popover → sidebar → Learn quiz/sub-tab → previous view → root exit guard.
-- **Native UX Controllers:** `initGlobalKeyboardHandler()`, `initGlobalOverlayScrollLock()`, `createCollapsibleHero()`, `initSwipeNavigation()`, `initSidebarDragOpen()`, `initSmartEnterNavigation()`, `initInnerToOuterTopScrollChain()`, and `initGlobalInputClearButtons()` (with `window.syncInputClearButton`).
+- **Native UX Controllers:** `initGlobalKeyboardHandler()`, `initGlobalOverlayScrollLock()`, `createCollapsibleHero()`, `initSwipeNavigation()`, `initSidebarDragOpen()`, `initSmartEnterNavigation()`, `initInnerToOuterTopScrollChain()`, `initGlobalInputClearButtons()` (with `window.syncInputClearButton`), contextual top-bar Page Reset, and non-blocking Background Job pill (`runBackgroundJob()` / `#bg-job-pill` with Retry & Restore).
 
 ### `js/04-data-sync.js` — Normalized Data Store, Indexing & Realtime Sync
 
 - **Normalized Caches:** `delivery_offices` (parent HO/SO/NSH/ICH + `is_home_hub` + PIN + staff), `branch_office_staff` (sparse BO/SO/HO contacts), `duplicate_resolutions`, compact `upload_batches` reference-file index (`get_post_office_ref_index`, warmed in idle slices), and slim `post_offices` rows hydrated in memory with `Office`/`Pin`.
 - **Boot & Session Protection:** Single-RPC `fetchBootState()` (`get_boot_state`) + `hasActiveSupabaseSession()` guard + `resolveProfileOfficeNames()` helper.
 - **Sync & Indexes:** `sync_meta`-gated `fetchFromServerBackground()`, `buildPinSuffixIndex()`, `parseSmartSearchQuery()`, cached `Fuse` pool, `searchIndexMap` warmed in background chunks, and registered-staff matching for Office Staff cards.
-- **Realtime & Reconnect:** Subscribes to `post_offices`, `delivery_offices`, `branch_office_staff`, `edit_requests`, `request_approvals`, `feedback_items`, `feedback_votes`, `app_settings`, `admins`, `profiles` (live-syncing Office Assignment & Office Admin status), and Superadmin `auth_alerts`.
+- **Realtime & Reconnect:** Subscribes to `post_offices`, `delivery_offices`, `branch_office_staff`, `duplicate_resolutions`, `upload_batches`, `edit_requests`, `request_approvals`, `feedback_items`, `feedback_votes`, `app_settings`, `admins`, `profiles` (live-syncing Office Assignment & Office Admin status), and Superadmin `auth_alerts`.
 
 ### `js/05-auth-profile.js` — Auth, Password Recovery, Office Assignment, Avatars & Employees
 
@@ -118,7 +118,7 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ### `js/06-search-ai.js` — 5-Pool Search Engine, Delivery Office Cards, Voice & AI
 
-- **Search Engine:** `runPostalSearchEngine()` + `runFastTextSearch()` (5-pool ranking + lazy `Fuse.js` typo fallback + smart highlight ranges) + universal filter bar (`✓ Verified`, `📎 Ref` AND-qualifier, `Offices`, `Priority`, `Regular`, `Unverified`).
+- **Search Engine:** `runPostalSearchEngine()` + `runFastTextSearch()` (5-pool ranking + lazy `Fuse.js` typo fallback + smart highlight ranges) + universal filter bar (`⭐ Saved`, `✓ Verified`, `📎 Ref` AND-qualifier, `Offices`, `Priority`, `Regular`, `Unverified`).
 - **UI & AI:** Pinned Delivery Office / Home Hub cards (`👥 Staff (N)` + `📂 Directory`), Search card/table reference file buttons (`openSearchRecordReference`), `List | Table` switch, active filter pills, smart history commit, voice/TTS, manual Gemini AI fallback (`ai-postal-search`), Copy/CSV export.
 
 ### `js/07-directory-staff.js` — Directory, Floating Bar, Staff CRUD, Quick Modals & Duplicates Audit
@@ -130,7 +130,7 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 ### `js/08-records-upload.js` — CRUD, History, Admin Undo, Upload & Past Batches
 
 - **Records & History:** `updateRecord()` / `saveInlineEditRecord()`, `deleteRecord()`, `viewHistory()` (with batch metadata, clickable reference file pills, and Admin `Undo` / `Restore` / `Undo Batch` via `admin_undo_history_entry`).
-- **Uploads:** Manual Rows, Bulk Same-Office, and Admin Excel Bulk Upload (PIN-priority resolution, 3-sheet live template, optional batch description & reference file attachment, rich confirmation previews with skip-duplicates toggle).
+- **Uploads:** Manual Rows, Bulk Same-Office, and Admin Excel Bulk Upload (PIN-priority resolution, 3-sheet live template, optional batch description & reference file attachment, rich confirmation previews with skip-duplicates & `allow_phonetic_dup` "Separate Village" override, running via `runBackgroundJob()`).
 - **Past Batches & Shared Reference Library:** `openPastBatchesModal()` and `openSharedRefLibraryModal()` for multi-batch reference linking and orphan Storage cleanup.
 
 ### `js/09-approvals-favs.js` — Favorites & Server-Side Approvals
@@ -144,7 +144,7 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ### `js/12-learn-quiz.js` — Spaced-Repetition Learn, Quiz & Mastery
 
-- 5-box Leitner flashcards with Smart Mix neighbor traps, 3-mode Quiz engine (Standard Sort, PIN Sniper, Spot Intruder), Mastery analytics, background cloud sync (`user_learning_progress`), and opt-in Division Leaderboard (excludes Unverified `-1` records).
+- 5-box Leitner flashcards with Smart Mix neighbor traps, **Real Letter Mode** (4 realistic envelope skins with wrong PIN/BO traps & Balanced/Traps-Only mix), 3-mode Quiz engine (Standard Sort, PIN Sniper, Spot Intruder), Mastery analytics, background cloud sync (`user_learning_progress`), and opt-in Division Leaderboard (excludes Unverified `-1` records).
 
 ### `js/13-superadmin.js` — Superadmin Console
 
@@ -152,7 +152,7 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ### `js/14-ref-viewer.js` — Offline-Cached Reference File Viewer
 
-- Cache-first `dakmitra-batch-refs-v1` Storage viewer for PDFs (`pdf.js`), Excel/CSV (`xlsx`), and Images; collapsible Batch Addresses strip (`get_batch_addresses` RPC); exact + phonetic Find & Highlight with page/sheet jump and zoom controls.
+- Cache-first `dakmitra-batch-refs-v1` Storage viewer for PDFs (`pdf.js`), Excel/CSV (`xlsx`), and Images with multi-file switcher, pinch-to-zoom/pan gestures, collapsible Batch Addresses strip (`get_batch_addresses` RPC), and exact + phonetic Find & Highlight with page/sheet jump.
 
 ### `js/10-settings-boot.js` — Settings, Live CMS Enforcement & 0ms Boot (Loaded Last)
 
@@ -201,4 +201,4 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 4. **Guard All Network Mutations:** Call `if (!(await ensureOnline("..."))) return;` before any write/sync/RPC.
 5. **Keep Caches Clean on Sign-Out:** Clear any new user-specific `localStorage` or in-memory cache inside `clearSessionCachesAndState()` (`05-auth-profile.js`) and `clearAppCache()` (`10-settings-boot.js`).
 6. **Register New Modals in `MODAL_CLOSE_HANDLERS`:** Any new dismissible `.modal-overlay` with custom cleanup must be added to `MODAL_CLOSE_HANDLERS` in `js/03-ui-shell.js`.
-7. **Service Worker Cache Busting:** Add any new local files to `LOCAL_ASSETS` in `sw.js` and bump `CACHE_NAME` (auto-stamped on GitHub Pages deploy; `dakmitra-batch-refs-v1` and `dakmitra-vendor-cdn-v1` persist across deploys).
+7. **Service Worker Cache Busting:** Add any new local files to `LOCAL_ASSETS` in `sw.js` and bump `CACHE_NAME` (auto-stamped on GitHub Pages deploy; `dakmitra-batch-refs-v1` and `dakmitra-vendor-cdn-v3` persist across deploys).

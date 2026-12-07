@@ -2855,6 +2855,8 @@ async function executeQuickAddSubmit({
   setQuickAddPriority(0, true);
   closeQuickAddModal();
 
+  let createdBatch = null;
+
   runBackgroundJob({
     label: `Saving ${addrSnapshot.length} ${addrWord} (${offDraft.office_name})...`,
     run: async () => {
@@ -2869,14 +2871,17 @@ async function executeQuickAddSubmit({
         throw new Error("Your session has expired. Please sign in again.");
       }
 
-      const batch = await createUploadBatchRecord({
-        uploadType: "quick_add",
-        description: batchDesc,
-        targetOffice: offDraft.office_name,
-        rowCount: addrSnapshot.length,
-        userId: session.user.id,
-        referenceFile,
-      });
+      if (!createdBatch) {
+        createdBatch = await createUploadBatchRecord({
+          uploadType: "quick_add",
+          description: batchDesc,
+          targetOffice: offDraft.office_name,
+          rowCount: addrSnapshot.length,
+          userId: session.user.id,
+          referenceFile,
+        });
+      }
+      const batch = createdBatch;
 
       const payloads = addrSnapshot.map((addr) => ({
         action_type: "ADD",
@@ -2923,6 +2928,10 @@ async function executeQuickAddSubmit({
         showToast(
           `✅ ${addrSnapshot.length} ${prioText}${addrWord} submitted (${batch.id})!`
         );
+      }
+      if (referenceFile?.previewUrl) {
+        URL.revokeObjectURL(referenceFile.previewUrl);
+        referenceFile.previewUrl = null;
       }
       invalidateApprovalsCache();
     },

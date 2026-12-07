@@ -1342,10 +1342,10 @@ function applyRealisticPostalDistortion(text) {
     [/gaon\b/i, () => "gawn"],
     [/\bkalan\b/i, () => "Kala"],
     [/\bkala\b/i, () => "Kalan"],
-    [/(?<=.{2})sh/i, () => "s"],
-    [/(?<=.{2})kh/i, () => "k"],
-    [/(?<=.{2})th/i, () => "t"],
-    [/(?<=.{2})bh/i, () => "b"],
+    [/(.{2})sh/i, (_, p) => p + "s"],
+    [/(.{2})kh/i, (_, p) => p + "k"],
+    [/(.{2})th/i, (_, p) => p + "t"],
+    [/(.{2})bh/i, (_, p) => p + "b"],
   ];
 
   for (let i = 0; i < rules.length; i++) {

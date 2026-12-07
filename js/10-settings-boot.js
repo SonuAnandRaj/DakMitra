@@ -120,6 +120,9 @@ function clearAppCache() {
       if (typeof clearBatchReferenceUrlCache === "function") {
         clearBatchReferenceUrlCache();
       }
+      if (typeof pastBatchSummaryCache !== "undefined") {
+        pastBatchSummaryCache.clear();
+      }
       if (typeof clearReferenceFilesCache === "function") {
         clearReferenceFilesCache();
       } else if ("caches" in window) {

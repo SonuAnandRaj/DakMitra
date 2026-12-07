@@ -14,7 +14,7 @@ Built with **pure Vanilla HTML5, CSS3, and JavaScript** (zero build step) and ba
 - **Pinned Delivery Office Cards:** Searching a Sub Office or Head Office pins its summary card at the top with quick **👥 Staff** and **📂 Directory** shortcuts.
 - **Voice Search & Indian-Accent TTS:** Hands-free `en-IN` voice search with spoken routing results.
 - **Manual Online AI Estimation:** Optional Gemini AI fallback (`ai-postal-search` Edge Function) for localities not yet in the local database.
-- **Flexible Views & Export:** Switch between **List** and **Table** views, save personal **⭐ Favorites**, and copy or export results to CSV.
+- **Flexible Views & Export:** Switch between **List** and **Table** views, filter by **⭐ Saved** favorites or record categories, and copy or export results to CSV.
 
 ### 📂 Directory, Office Staff & Duplicate Audit
 
@@ -25,14 +25,14 @@ Built with **pure Vanilla HTML5, CSS3, and JavaScript** (zero build step) and ba
 
 ### 📝 Uploads, Community Approvals & Reference Viewer
 
-- **Rows, Bulk Paste & Admin Excel Upload:** Add records manually, paste lists for a single office, or import `.xlsx`/`.xls` files with PIN-priority routing, rich confirmation previews, and a live 3-sheet sample template.
+- **Rows, Bulk Paste & Admin Excel Upload:** Add records manually, paste lists for a single office, or import `.xlsx`/`.xls` files with PIN-priority routing, rich confirmation previews (including "Separate Village" phonetic-duplicate override), non-blocking background saves with Retry/Restore, and a live 3-sheet sample template.
 - **Community Approvals & Admin Undo:** Staff submissions go to a searchable, filterable Approvals queue. Admins can approve, reject, **Undo / Restore** approved Add/Edit/Delete changes, **Undo entire Upload Batches**, or **Re-open Rejected** requests while preserving full audit history.
-- **In-App Offline Reference File Viewer:** Attach PDF, Excel, CSV, or image proof files to upload batches (with SHA-256 deduplication and shared reuse) and inspect them offline with **PDF.js** / **SheetJS**, batch address chips, and exact + phonetic Find & Highlight.
+- **In-App Offline Reference File Viewer:** Attach PDF, Excel, CSV, or image proof files to upload batches (with SHA-256 deduplication and shared reuse) and inspect them offline with **PDF.js** / **SheetJS**, pinch-to-zoom, batch address chips, and exact + phonetic Find & Highlight.
 
 ### 🎓 Learn & Quiz Mode
 
-- **3D Spaced-Repetition Flashcards:** 5-box Leitner deck with office/category scoping and **Smart Mix** (~25% neighboring-office traps).
-- **3 Postal Quiz Modes:** _Standard Sort_ (geographic-neighbor MCQs), _PIN Sniper_ (last 3 digits), and _Spot Intruder_, with optional Rapid-Fire timer and Hard Mode.
+- **3D Spaced-Repetition Flashcards & Real Letter Mode:** 5-box Leitner deck with office/category scoping, **Smart Mix** (~25% neighboring-office traps), and **Real Letter Mode** (4 realistic envelope skins with wrong PIN/BO traps).
+- **3 Postal Quiz Modes:** _Standard Sort_ (geographic-neighbor MCQs), _PIN Sniper_ (last 3 digits), and _Spot Intruder_, with optional Real Letter Mode, Rapid-Fire timer, and Hard Mode.
 - **Mastery & Leaderboard:** Office-wise progress bars, Weak Spots drill, background cloud sync, and an opt-in Division Leaderboard.
 
 ### 🛡️ Security, Feedback & Superadmin Console
