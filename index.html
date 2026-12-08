@@ -10151,6 +10151,15 @@
             </button>
             <button
               type="button"
+              id="mn-manual-toggle-btn"
+              class="dm-btn dm-btn-secondary dm-btn-sm"
+              onclick="toggleMnemonicManualPanel()"
+              title="Copy prompt for external AI and paste response to auto-fill"
+            >
+              📋 Manual
+            </button>
+            <button
+              type="button"
               id="mn-editor-delete-btn"
               class="dm-btn dm-btn-danger-soft dm-btn-sm hidden"
               onclick="confirmDeleteOfficeMnemonic()"
@@ -10158,6 +10167,81 @@
             >
               🗑️
             </button>
+          </div>
+
+          <div id="mn-manual-panel" class="mn-manual-panel hidden">
+            <div class="mn-manual-head">
+              <span
+                >1. Copy prompt → Ask any AI → 2. Paste answer &amp;
+                auto-fill</span
+              >
+              <div class="mn-manual-copy-group">
+                <button
+                  type="button"
+                  id="mn-copy-full-prompt-btn"
+                  class="mn-mini-chip-btn"
+                  onclick="copyOfficeMnemonicPrompt('full')"
+                >
+                  📋 Full Prompt
+                </button>
+                <button
+                  type="button"
+                  id="mn-copy-missing-prompt-btn"
+                  class="mn-mini-chip-btn hidden"
+                  onclick="copyOfficeMnemonicPrompt('missing_only')"
+                >
+                  ➕ Missing Prompt
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              id="mn-manual-raw-input"
+              class="mn-ed-textarea mn-manual-textarea"
+              placeholder="Paste raw AI JSON or reply here..."
+              autocomplete="off"
+              spellcheck="false"
+            ></textarea>
+
+            <div class="mn-manual-actions">
+              <div
+                class="appr-mini-pills mn-manual-mode-pills"
+                role="group"
+                aria-label="Auto-fill apply mode"
+              >
+                <button
+                  type="button"
+                  class="appr-mini-pill active"
+                  data-mn-paste-mode="full"
+                  onclick="setMnemonicManualPasteMode('full')"
+                >
+                  Replace
+                </button>
+                <button
+                  type="button"
+                  class="appr-mini-pill"
+                  data-mn-paste-mode="missing_only"
+                  onclick="setMnemonicManualPasteMode('missing_only')"
+                >
+                  Merge Missing
+                </button>
+              </div>
+              <button
+                type="button"
+                class="dm-btn dm-btn-secondary dm-btn-sm"
+                onclick="pasteMnemonicClipboardIntoInput()"
+                title="Paste from clipboard"
+              >
+                📥 Paste
+              </button>
+              <button
+                type="button"
+                class="dm-btn dm-btn-primary dm-btn-sm"
+                onclick="applyPastedMnemonicResponse()"
+              >
+                ⚡ Auto-Fill
+              </button>
+            </div>
           </div>
 
           <div id="mn-editor-scroll" class="batch-ref-modal-scroll">

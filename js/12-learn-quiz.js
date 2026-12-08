@@ -5609,6 +5609,8 @@ const mnemonicEditorState = {
   itemHooks: {},
   isBusy: false,
   initialSnapshot: "",
+  manualPanelOpen: false,
+  manualPasteMode: "full", // 'full' | 'missing_only'
 };
 
 function getMnemonicEditorSnapshot() {
@@ -5686,6 +5688,14 @@ function syncMnemonicEditorHeaderButtons() {
   if (deleteBtn) {
     deleteBtn.classList.toggle("hidden", !hasExisting);
   }
+  const copyMissingBtn = document.getElementById("mn-copy-missing-prompt-btn");
+  if (copyMissingBtn) {
+    const showMissingPrompt = hasAnyFilled && missingCount > 0;
+    copyMissingBtn.classList.toggle("hidden", !showMissingPrompt);
+    if (showMissingPrompt) {
+      copyMissingBtn.textContent = `➕ Missing Prompt (${missingCount})`;
+    }
+  }
 }
 
 function openMnemonicEditorModal(officeId, autoRunMode = null) {
@@ -5719,6 +5729,21 @@ function openMnemonicEditorModal(officeId, autoRunMode = null) {
   mnemonicEditorState.eligibleItems = eligible;
   mnemonicEditorState.existingPack = existing;
   mnemonicEditorState.isBusy = false;
+  mnemonicEditorState.manualPanelOpen = false;
+  mnemonicEditorState.manualPasteMode = "full";
+
+  document.getElementById("mn-manual-panel")?.classList.add("hidden");
+  document
+    .getElementById("mn-manual-toggle-btn")
+    ?.classList.remove("is-active");
+  const rawInput = document.getElementById("mn-manual-raw-input");
+  if (rawInput) rawInput.value = "";
+  document.querySelectorAll("[data-mn-paste-mode]").forEach((btn) => {
+    btn.classList.toggle(
+      "active",
+      btn.getAttribute("data-mn-paste-mode") === "full"
+    );
+  });
 
   mnemonicEditorState.stories = Array.isArray(existing?.stories)
     ? existing.stories.map((s) => ({
@@ -6090,65 +6115,7 @@ async function generateOfficeMnemonicsWithAI(mode = "full") {
       throw new Error(data?.error || "Empty AI response.");
     }
 
-    const setValIf = (id, val, force) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      if (force || !el.value.trim()) {
-        el.value = String(val || "").trim();
-        window.syncInputClearButton?.(el);
-      }
-    };
-
-    setValIf("mn-ed-mascot-hi", gen.mascot_hi, !isMissingOnly);
-    setValIf("mn-ed-mascot-rom", gen.mascot_rom, !isMissingOnly);
-    if (!isMissingOnly) {
-      setValIf("mn-ed-trap-hi", gen.border_trap_hi || "", true);
-      setValIf("mn-ed-trap-rom", gen.border_trap_rom || "", true);
-    }
-
-    const validIds = new Set(
-      mnemonicEditorState.eligibleItems.map((e) => String(e.record.id))
-    );
-    const incomingStories = (Array.isArray(gen.stories) ? gen.stories : []).map(
-      (s) => ({
-        title_hi: String(s?.title_hi || "").trim(),
-        title_rom: String(s?.title_rom || "").trim(),
-        text_hi: String(s?.text_hi || "").trim(),
-        text_rom: String(s?.text_rom || "").trim(),
-        item_ids: (Array.isArray(s?.item_ids) ? s.item_ids : [])
-          .map(String)
-          .filter((id) => validIds.has(id)),
-      })
-    );
-
-    if (isMissingOnly) {
-      mnemonicEditorState.stories = [
-        ...mnemonicEditorState.stories,
-        ...incomingStories,
-      ];
-    } else {
-      mnemonicEditorState.stories = incomingStories;
-      mnemonicEditorState.itemHooks = {};
-    }
-
-    if (gen.item_hooks && typeof gen.item_hooks === "object") {
-      Object.keys(gen.item_hooks).forEach((k) => {
-        const idStr = String(k);
-        if (!validIds.has(idStr)) return;
-        const h = gen.item_hooks[k];
-        if (!h || typeof h !== "object") return;
-        mnemonicEditorState.itemHooks[idStr] = {
-          hi: String(h.hi || "").trim(),
-          rom: String(h.rom || "").trim(),
-          clue_hi: String(h.clue_hi || "").trim(),
-          clue_rom: String(h.clue_rom || "").trim(),
-        };
-      });
-    }
-
-    renderMnemonicEditorStories();
-    renderMnemonicEditorHooks();
-    syncMnemonicEditorHeaderButtons();
+    applyGeneratedMnemonicDraft(gen, isMissingOnly);
     showToast(
       "✨ Draft generated! Review and tap Save Tricks Live.",
       "success"
@@ -6161,6 +6128,415 @@ async function generateOfficeMnemonicsWithAI(mode = "full") {
     if (otherBtn) otherBtn.disabled = false;
     if (saveBtn) saveBtn.disabled = false;
     syncMnemonicEditorHeaderButtons();
+  }
+}
+
+function applyGeneratedMnemonicDraft(gen, isMissingOnly = false) {
+  if (!gen || typeof gen !== "object") {
+    throw new Error("Empty AI response.");
+  }
+
+  const setValIf = (id, val, force) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (force || !el.value.trim()) {
+      el.value = String(val || "").trim();
+      window.syncInputClearButton?.(el);
+    }
+  };
+
+  setValIf("mn-ed-mascot-hi", gen.mascot_hi, !isMissingOnly);
+  setValIf("mn-ed-mascot-rom", gen.mascot_rom, !isMissingOnly);
+  if (!isMissingOnly) {
+    setValIf("mn-ed-trap-hi", gen.border_trap_hi || "", true);
+    setValIf("mn-ed-trap-rom", gen.border_trap_rom || "", true);
+  }
+
+  const validIds = new Set(
+    mnemonicEditorState.eligibleItems.map((e) => String(e.record.id))
+  );
+  const incomingStories = (Array.isArray(gen.stories) ? gen.stories : []).map(
+    (s) => ({
+      title_hi: String(s?.title_hi || "").trim(),
+      title_rom: String(s?.title_rom || "").trim(),
+      text_hi: String(s?.text_hi || "").trim(),
+      text_rom: String(s?.text_rom || "").trim(),
+      item_ids: (Array.isArray(s?.item_ids) ? s.item_ids : [])
+        .map(String)
+        .filter((id) => validIds.has(id)),
+    })
+  );
+
+  if (isMissingOnly) {
+    mnemonicEditorState.stories = [
+      ...mnemonicEditorState.stories,
+      ...incomingStories,
+    ];
+  } else {
+    mnemonicEditorState.stories = incomingStories;
+    mnemonicEditorState.itemHooks = {};
+  }
+
+  let matchedHooksCount = 0;
+  if (gen.item_hooks && typeof gen.item_hooks === "object") {
+    Object.keys(gen.item_hooks).forEach((k) => {
+      const idStr = String(k);
+      if (!validIds.has(idStr)) return;
+      const h = gen.item_hooks[k];
+      if (!h || typeof h !== "object") return;
+      const hi = String(h.hi || "").trim();
+      const rom = String(h.rom || "").trim();
+      const clue_hi = String(h.clue_hi || "").trim();
+      const clue_rom = String(h.clue_rom || "").trim();
+      mnemonicEditorState.itemHooks[idStr] = {
+        hi,
+        rom,
+        clue_hi,
+        clue_rom,
+      };
+      if (hi || rom || clue_hi || clue_rom) matchedHooksCount++;
+    });
+  }
+
+  renderMnemonicEditorStories();
+  renderMnemonicEditorHooks();
+  syncMnemonicEditorHeaderButtons();
+
+  return {
+    storiesCount: incomingStories.length,
+    matchedHooksCount,
+    totalEligible: mnemonicEditorState.eligibleItems.length,
+  };
+}
+
+function toggleMnemonicManualPanel() {
+  const panel = document.getElementById("mn-manual-panel");
+  const toggleBtn = document.getElementById("mn-manual-toggle-btn");
+  if (!panel) return;
+
+  const willOpen = panel.classList.contains("hidden");
+  mnemonicEditorState.manualPanelOpen = willOpen;
+  panel.classList.toggle("hidden", !willOpen);
+  toggleBtn?.classList.toggle("is-active", willOpen);
+  syncMnemonicEditorHeaderButtons();
+  if (navigator.vibrate) navigator.vibrate(14);
+}
+
+function setMnemonicManualPasteMode(mode) {
+  const next = mode === "missing_only" ? "missing_only" : "full";
+  mnemonicEditorState.manualPasteMode = next;
+  document.querySelectorAll("[data-mn-paste-mode]").forEach((btn) => {
+    btn.classList.toggle(
+      "active",
+      btn.getAttribute("data-mn-paste-mode") === next
+    );
+  });
+  if (navigator.vibrate) navigator.vibrate(12);
+}
+
+function buildOfficeMnemonicPromptText(mode = "full") {
+  const isMissingOnly = mode === "missing_only";
+  const targetEntries = isMissingOnly
+    ? getMnemonicMissingEligibleItems()
+    : mnemonicEditorState.eligibleItems;
+
+  if (!Array.isArray(targetEntries) || targetEntries.length === 0) {
+    return "";
+  }
+
+  const officeName = mnemonicEditorState.officeName || "";
+  const pin = mnemonicEditorState.pin || "";
+  const pinLast3 = /^\d{6}$/.test(pin) ? pin.slice(-3) : pin;
+
+  const nearbyOffices = getPhysicallyNearbyOffices(officeName, pin, 5);
+  const nearbyText =
+    nearbyOffices.length > 0
+      ? nearbyOffices
+          .map((n) => `- ${n.office}${n.pin ? ` (PIN ${n.pin})` : ""}`)
+          .join("\n")
+      : "None provided.";
+
+  const itemsListText = targetEntries
+    .map(
+      (e, idx) =>
+        `${idx + 1}. id="${String(e.record.id)}" | address="${String(
+          e.record.Address || ""
+        ).trim()}" | tier="${e.tier}"`
+    )
+    .join("\n");
+
+  const existingMascotHi = (
+    document.getElementById("mn-ed-mascot-hi")?.value || ""
+  ).trim();
+  const existingMascotRom = (
+    document.getElementById("mn-ed-mascot-rom")?.value || ""
+  ).trim();
+
+  const modeInstruction =
+    isMissingOnly && (existingMascotHi || existingMascotRom)
+      ? `MODE: MISSING_ONLY.
+You MUST reuse this existing SO Mascot & PIN anchor (do NOT invent a new mascot):
+- mascot_hi: "${existingMascotHi}"
+- mascot_rom: "${existingMascotRom}"
+Generate ONLY new mini-stories (3 to 5 addresses per story) covering the newly added addresses listed below, and item_hooks for EVERY id listed below. Set border_trap_hi and border_trap_rom to null.`
+      : `MODE: FULL.
+Create a catchy SO Mascot + last-3-PIN anchor ("${
+          pinLast3 || pin || "N/A"
+        }"), chunked mini-stories (3 to 5 addresses per story, strictly respecting the input priority order: non_delivery_so -> priority_bo -> priority_only -> bo_only so highest-priority items appear in Scene 1), an optional border trap warning if any address name sounds similar to a nearby SO, and item_hooks for EVERY id listed below.`;
+
+  return `You are a creative Hindi memory coach helping India Post mail sorters memorize which Branch Offices (BO), Non-Delivery SOs, and Priority localities belong under a specific Delivery Post Office.
+
+Target Delivery Office: "${officeName}" (PIN: ${
+    pin || "N/A"
+  }, last 3 digits: "${pinLast3 || "N/A"}")
+
+Nearby Neighbor Delivery Offices (for checking confusing border names):
+${nearbyText}
+
+Addresses to memorize (ALREADY sorted in strict priority order: non_delivery_so -> priority_bo -> priority_only -> bo_only):
+${itemsListText}
+
+${modeInstruction}
+
+CRITICAL LANGUAGE & STYLE RULES:
+1. For ALL "_hi" fields (Devanagari Hindi):
+   - Write natural, funny, simple spoken Hindi in Devanagari script.
+   - IMPORTANT: Write ALL pure English words in Roman English script — NEVER transliterate English words into Devanagari!
+     * GOOD: "अदालत में case चल रहा है — 300-series का पहला office!", "ground में notice मिला", "ticket लेकर market गए"
+     * BAD: "केस", "सीरीज़", "ऑफिस", "ग्राउंड", "नोटिस", "टिकट", "मार्केट"
+   - Always include the exact English address name in parentheses next to its Hindi sound-alike (e.g., "खास भूल (Bhuelikhas BO)", "शेर (Sherwa BO)").
+2. For ALL "_rom" fields (Hinglish):
+   - Write the exact same meaning in clean, easy-to-read Roman Hinglish.
+   - Always include the exact English address name in parentheses next to its Hinglish sound-alike (e.g., "Adalat (Adalhat 302) mein Sher (Sherwa BO) jaisa judge hai.").
+3. Mini-Stories ("stories" array):
+   - Group 3 to 5 addresses per story (never cram 8+ into one story).
+   - Keep each story 2 to 3 crisp sentences max, visually funny and vivid, always featuring the SO mascot.
+   - Every item id from the list above MUST appear in at least one story's "item_ids" array (as strings matching the exact input id).
+4. Individual 1-Line Recall Hooks ("item_hooks" object, keyed by exact string id):
+   - "hi" & "rom": Short 8–16 word punchy recall hook linking that address directly to the SO mascot + last 3 PIN digits.
+   - "clue_hi" & "clue_rom": SPOILER-FREE 4–8 word cue for the FRONT of a flashcard. MUST NEVER mention the Delivery Office name ("${officeName}"), the SO mascot word, or the PIN code! Give only the address's own wordplay/scene trigger (e.g., "याद करो: 'खास भूल' वाला notice" / "Yaad karo: 'khas bhool' wala notice").
+5. Border Trap ("border_trap_hi" / "border_trap_rom"):
+   - Only include if an address genuinely sounds similar to one of the nearby SOs or could be easily confused; otherwise return null.
+6. Return ONLY valid JSON matching this exact schema (no markdown, no commentary):
+{
+  "mascot_hi": "string",
+  "mascot_rom": "string",
+  "border_trap_hi": "string or null",
+  "border_trap_rom": "string or null",
+  "stories": [
+    {
+      "title_hi": "short scene title",
+      "title_rom": "short scene title in Hinglish",
+      "text_hi": "2-3 sentence mini-story in Devanagari (pure English words in Roman)",
+      "text_rom": "matching 2-3 sentence mini-story in Hinglish",
+      "item_ids": ["123", "456"]
+    }
+  ],
+  "item_hooks": {
+    "123": {
+      "hi": "1-line hook in Devanagari (pure English words in Roman)",
+      "rom": "1-line hook in Hinglish",
+      "clue_hi": "spoiler-free front clue (NO SO name/mascot/PIN)",
+      "clue_rom": "spoiler-free front clue in Hinglish (NO SO name/mascot/PIN)"
+    }
+  }
+}`;
+}
+
+async function copyTextWithFallback(text) {
+  if (!text) return false;
+  if (
+    navigator.clipboard &&
+    typeof navigator.clipboard.writeText === "function"
+  ) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) {}
+  }
+
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return Boolean(ok);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function copyOfficeMnemonicPrompt(mode = "full") {
+  syncMnemonicEditorDraftFromDom();
+  const isMissingOnly = mode === "missing_only";
+  if (isMissingOnly && getMnemonicMissingEligibleItems().length === 0) {
+    return showToast("✅ All eligible addresses already have hooks!", "info");
+  }
+
+  const promptText = buildOfficeMnemonicPromptText(
+    isMissingOnly ? "missing_only" : "full"
+  );
+  if (!promptText) {
+    return showToast("⚠️ No eligible addresses to build prompt.", "warning");
+  }
+
+  const copied = await copyTextWithFallback(promptText);
+  setMnemonicManualPasteMode(isMissingOnly ? "missing_only" : "full");
+
+  if (copied) {
+    showToast(
+      isMissingOnly
+        ? "📋 Missing prompt copied! Paste AI answer below."
+        : "📋 Full prompt copied! Paste AI answer below.",
+      "success"
+    );
+  } else {
+    const rawInput = document.getElementById("mn-manual-raw-input");
+    if (rawInput) {
+      rawInput.value = promptText;
+      rawInput.focus();
+      rawInput.select();
+    }
+    showToast(
+      "⚠️ Auto-copy blocked — prompt placed in box to copy.",
+      "warning"
+    );
+  }
+}
+
+async function pasteMnemonicClipboardIntoInput() {
+  const rawInput = document.getElementById("mn-manual-raw-input");
+  if (!rawInput) return;
+
+  if (
+    navigator.clipboard &&
+    typeof navigator.clipboard.readText === "function"
+  ) {
+    try {
+      const clipText = await navigator.clipboard.readText();
+      if (clipText && clipText.trim()) {
+        rawInput.value = clipText.trim();
+        if (navigator.vibrate) navigator.vibrate(14);
+        showToast("📥 Pasted from clipboard!", "info");
+        return;
+      }
+    } catch (_) {}
+  }
+
+  rawInput.focus();
+  showToast("Tap & hold inside the box to paste.", "info");
+}
+
+function parseRawMnemonicAiResponse(rawText) {
+  let cleaned = String(rawText || "")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim();
+
+  if (!cleaned) {
+    throw new Error("Paste the AI response first.");
+  }
+
+  // Extract fenced block if present, otherwise strip surrounding fences
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch && fenceMatch[1]) {
+    cleaned = fenceMatch[1].trim();
+  } else {
+    cleaned = cleaned
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch (_) {
+    const objMatch = cleaned.match(/\{[\s\S]*\}/);
+    if (objMatch) {
+      try {
+        parsed = JSON.parse(objMatch[0]);
+      } catch (innerErr) {
+        throw new Error(
+          `Could not parse JSON (${innerErr?.message || "invalid format"}).`
+        );
+      }
+    }
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Response must be a JSON object.");
+  }
+
+  const candidate =
+    parsed.data &&
+    typeof parsed.data === "object" &&
+    !Array.isArray(parsed.data) &&
+    (Array.isArray(parsed.data.stories) ||
+      (parsed.data.item_hooks && typeof parsed.data.item_hooks === "object"))
+      ? parsed.data
+      : parsed;
+
+  const hasStories =
+    Array.isArray(candidate.stories) && candidate.stories.length > 0;
+  const hasHooks =
+    Boolean(candidate.item_hooks) &&
+    typeof candidate.item_hooks === "object" &&
+    !Array.isArray(candidate.item_hooks) &&
+    Object.keys(candidate.item_hooks).length > 0;
+  const hasMascot = Boolean(
+    String(candidate.mascot_hi || "").trim() ||
+      String(candidate.mascot_rom || "").trim()
+  );
+
+  if (!hasStories && !hasHooks && !hasMascot) {
+    throw new Error("JSON is missing stories, item_hooks, and mascot fields.");
+  }
+
+  return candidate;
+}
+
+function applyPastedMnemonicResponse() {
+  if (mnemonicEditorState.isBusy) return;
+  syncMnemonicEditorDraftFromDom();
+
+  const rawInput = document.getElementById("mn-manual-raw-input");
+  const rawVal = rawInput?.value || "";
+
+  let parsed;
+  try {
+    parsed = parseRawMnemonicAiResponse(rawVal);
+  } catch (err) {
+    return showToast("❌ " + (err?.message || "Invalid AI response."), "error");
+  }
+
+  const isMissingOnly = mnemonicEditorState.manualPasteMode === "missing_only";
+
+  try {
+    const summary = applyGeneratedMnemonicDraft(parsed, isMissingOnly);
+
+    if (rawInput) rawInput.value = "";
+    mnemonicEditorState.manualPanelOpen = false;
+    document.getElementById("mn-manual-panel")?.classList.add("hidden");
+    document
+      .getElementById("mn-manual-toggle-btn")
+      ?.classList.remove("is-active");
+
+    const scrollEl = document.getElementById("mn-editor-scroll");
+    if (scrollEl) scrollEl.scrollTop = 0;
+
+    if (navigator.vibrate) navigator.vibrate(20);
+    showToast(
+      `⚡ Auto-filled ${summary.storiesCount} scenes & ${summary.matchedHooksCount}/${summary.totalEligible} hooks! Tap Save Tricks Live.`,
+      "success"
+    );
+  } catch (err) {
+    showToast("❌ " + (err?.message || "Could not apply response."), "error");
   }
 }
 
