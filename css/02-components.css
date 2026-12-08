@@ -1081,6 +1081,99 @@ body.keyboard-open .bg-job-pill {
   color: #ef4444;
 }
 
+/* --- PWA 1-TAP UPDATE BANNER --- */
+.pwa-update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%) translateY(18px);
+  width: min(calc(100vw - 24px), 420px);
+  z-index: 960;
+  padding: 10px 12px 10px 14px;
+  border-radius: 18px;
+  background: var(--dm-glass-bg);
+  color: var(--text);
+  border: 1px solid var(--dm-border-tint);
+  box-shadow: var(--dm-shadow-modal);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.28s var(--dm-ease-spring);
+}
+
+.pwa-update-banner.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+
+body.keyboard-open .pwa-update-banner {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pwa-update-banner-text {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pwa-update-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.2);
+  flex-shrink: 0;
+}
+
+.pwa-update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pwa-update-apply-btn {
+  height: 34px;
+  padding: 0 13px;
+  font-size: 12.5px;
+  border-radius: 11px;
+}
+
+.pwa-update-dismiss-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-light);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.14s ease;
+}
+
+.pwa-update-dismiss-btn:hover {
+  background: var(--input-bg);
+  color: var(--text);
+}
+
+.pwa-update-dismiss-btn:active {
+  transform: scale(0.92);
+}
+
 /* --- CUSTOM MODALS (UNIFIED DAKMITRA STYLE) --- */
 .modal-overlay {
   position: fixed;

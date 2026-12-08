@@ -57,10 +57,18 @@ function initAppVersion() {
   syncChangelogUnreadDot();
 }
 
-function activatePendingServiceWorker(worker, btn) {
+function activatePendingServiceWorker(
+  worker,
+  btn,
+  loadingLabel = "Applying update..."
+) {
   if (!worker) return;
+  if (worker.state === "activated") {
+    window.location.reload();
+    return;
+  }
   window._dmUserRequestedSwReload = true;
-  setButtonState(btn, "loading", "Applying update...");
+  setButtonState(btn, "loading", loadingLabel);
   showToast("⬇️ Update ready — refreshing...", "info");
   worker.postMessage({ type: "SKIP_WAITING" });
   setTimeout(() => {
@@ -373,15 +381,126 @@ window
     }
   });
 
-// --- PWA INSTALLATION & AUTO-UPDATE ---
+// --- PWA INSTALLATION & 1-TAP UPDATE PROMPT ---
 window._dmUserRequestedSwReload = false;
+let _dmPendingSwWorker = null;
+let _dmDismissedSwWorker = null;
+
+function ensureAppUpdateBannerEl() {
+  let banner = document.getElementById("pwa-update-banner");
+  if (banner) return banner;
+
+  banner = document.createElement("div");
+  banner.id = "pwa-update-banner";
+  banner.className = "pwa-update-banner hidden";
+  banner.setAttribute("role", "status");
+  banner.setAttribute("aria-live", "polite");
+  banner.innerHTML = `
+    <div class="pwa-update-banner-text">
+      <span class="pwa-update-dot" aria-hidden="true"></span>
+      <span>New version ready</span>
+    </div>
+    <div class="pwa-update-banner-actions">
+      <button
+        type="button"
+        id="pwa-update-apply-btn"
+        class="dm-btn dm-btn-primary dm-btn-sm pwa-update-apply-btn"
+        onclick="applyPendingAppUpdate()"
+      >
+        Update
+      </button>
+      <button
+        type="button"
+        class="pwa-update-dismiss-btn"
+        onclick="dismissAppUpdatePrompt()"
+        title="Later"
+        aria-label="Dismiss update notification"
+      >
+        ✕
+      </button>
+    </div>
+  `;
+  document.body.appendChild(banner);
+  return banner;
+}
+
+function showAppUpdatePrompt(worker) {
+  if (!worker || !navigator.serviceWorker?.controller) return;
+  if (worker.state === "redundant") return;
+  if (_dmDismissedSwWorker === worker) return;
+
+  _dmPendingSwWorker = worker;
+  const banner = ensureAppUpdateBannerEl();
+  const applyBtn = document.getElementById("pwa-update-apply-btn");
+  if (applyBtn) {
+    delete applyBtn.dataset.originalHtml;
+    setButtonState(applyBtn, "idle", "Update");
+  }
+  banner.classList.remove("hidden");
+  requestAnimationFrame(() => banner.classList.add("show"));
+}
+
+function hideAppUpdatePrompt() {
+  const banner = document.getElementById("pwa-update-banner");
+  if (!banner) return;
+  banner.classList.remove("show");
+  setTimeout(() => {
+    if (!banner.classList.contains("show")) {
+      banner.classList.add("hidden");
+    }
+  }, 220);
+}
+
+function dismissAppUpdatePrompt() {
+  _dmDismissedSwWorker = _dmPendingSwWorker;
+  hideAppUpdatePrompt();
+}
+
+function applyPendingAppUpdate() {
+  const applyBtn = document.getElementById("pwa-update-apply-btn");
+  if (_dmPendingSwWorker) {
+    activatePendingServiceWorker(_dmPendingSwWorker, applyBtn, "Updating...");
+    return;
+  }
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.getRegistration().then((reg) => {
+      if (reg?.waiting) {
+        activatePendingServiceWorker(reg.waiting, applyBtn, "Updating...");
+      } else {
+        hideAppUpdatePrompt();
+      }
+    });
+  }
+}
 
 if ("serviceWorker" in navigator) {
   let refreshing = false;
   let lastSwUpdateCheckAt = 0;
-  const SW_UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
+  const SW_UPDATE_CHECK_COOLDOWN_MS = 45 * 1000;
+  const trackedWorkers = new WeakSet();
+
+  const watchInstallingWorker = (worker) => {
+    if (!worker || trackedWorkers.has(worker)) return;
+    trackedWorkers.add(worker);
+
+    const onStateChange = () => {
+      if (worker.state === "installed" && navigator.serviceWorker.controller) {
+        showAppUpdatePrompt(worker);
+      } else if (worker.state === "redundant") {
+        if (_dmPendingSwWorker === worker) {
+          _dmPendingSwWorker = null;
+          hideAppUpdatePrompt();
+        }
+      }
+    };
+
+    worker.addEventListener("statechange", onStateChange);
+    if (worker.state === "installed") onStateChange();
+  };
 
   navigator.serviceWorker.addEventListener("controllerchange", () => {
+    _dmPendingSwWorker = null;
+    hideAppUpdatePrompt();
     if (!window._dmUserRequestedSwReload || refreshing) return;
     refreshing = true;
     window.location.reload();
@@ -392,16 +511,46 @@ if ("serviceWorker" in navigator) {
       .register("./sw.js", { updateViaCache: "none" })
       .then((reg) => {
         lastSwUpdateCheckAt = Date.now();
-        document.addEventListener("visibilitychange", () => {
+
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          showAppUpdatePrompt(reg.waiting);
+        }
+        if (reg.installing) {
+          watchInstallingWorker(reg.installing);
+        }
+
+        reg.addEventListener("updatefound", () => {
+          watchInstallingWorker(reg.installing);
+        });
+
+        const triggerSwCheck = (force = false) => {
+          if (!navigator.onLine) return;
+          const now = Date.now();
           if (
-            document.visibilityState === "visible" &&
-            navigator.onLine &&
-            Date.now() - lastSwUpdateCheckAt >= SW_UPDATE_CHECK_COOLDOWN_MS
+            !force &&
+            now - lastSwUpdateCheckAt < SW_UPDATE_CHECK_COOLDOWN_MS
           ) {
-            lastSwUpdateCheckAt = Date.now();
-            reg.update().catch(() => {});
+            return;
+          }
+          lastSwUpdateCheckAt = now;
+          reg
+            .update()
+            .then(() => {
+              if (reg.waiting && navigator.serviceWorker.controller) {
+                showAppUpdatePrompt(reg.waiting);
+              } else if (reg.installing) {
+                watchInstallingWorker(reg.installing);
+              }
+            })
+            .catch(() => {});
+        };
+
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") {
+            triggerSwCheck(false);
           }
         });
+        window.addEventListener("online", () => triggerSwCheck(true));
       })
       .catch((err) => console.log("SW failed: ", err));
   });
