@@ -10,6 +10,7 @@ const LEARN_SMART_MIX_KEY = "dakmitra_learn_smart_mix";
 const LEARN_REAL_LETTER_KEY = "dakmitra_learn_real_letter";
 const LEARN_REAL_LETTER_MIX_KEY = "dakmitra_learn_real_letter_mix";
 const LEARN_MNEMONIC_SCRIPT_KEY = "dakmitra_mnemonic_script";
+const LEARN_DEFAULT_CATEGORY = "priority";
 
 // 5-Box Leitner Intervals (Box 0 = 2m, 1 = 4h, 2 = 1d, 3 = 3d, 4 = 7d, 5 = 21d)
 const LEARN_BOX_INTERVALS_MS = [
@@ -39,7 +40,7 @@ const learnState = {
   tricksFocusStoryIdx: -1,
   fcHintStage: 0, // 0 = hidden | 1 = spoiler-free clue | 2 = full 1-line hook
   officeScope: "all", // 'all' | exact Delivery Office name (e.g. 'Amwar SO')
-  categoryFilter: "all", // 'all' | 'office' | 'priority' | 'regular' | 'weak'
+  categoryFilter: LEARN_DEFAULT_CATEGORY, // 'all' | 'office' | 'priority' | 'regular' | 'weak'
   smartMix: localStorage.getItem(LEARN_SMART_MIX_KEY) !== "false",
   realLetterMode: localStorage.getItem(LEARN_REAL_LETTER_KEY) === "true",
   realLetterMix:
@@ -664,7 +665,7 @@ function getFilteredLearnRecords(
   const category =
     categoryOverride !== null
       ? categoryOverride
-      : learnState.categoryFilter || "all";
+      : learnState.categoryFilter || LEARN_DEFAULT_CATEGORY;
   if (category === "all") return officeRows;
 
   const prog = getLearnProgress();
@@ -1080,8 +1081,8 @@ function resetLearnFlashcardDeck() {
 function setLearnOfficeScope(newOffice) {
   const nextOffice = !newOffice || newOffice === "all" ? "all" : newOffice;
   learnState.officeScope = nextOffice;
-  // Reset category to All when switching offices so you never land on an empty tab
-  learnState.categoryFilter = "all";
+  // Default to Priority when switching offices
+  learnState.categoryFilter = LEARN_DEFAULT_CATEGORY;
   learnState.officePickerOpenScope = null;
   ["learn-office-filter", "quiz-office-filter"].forEach((id) => {
     const el = document.getElementById(id);
@@ -2336,8 +2337,15 @@ function renderFlashcardEntry(entry, animDir = "none") {
     updateFlashcardActionBars();
 
     const isWeak = learnState.categoryFilter === "weak";
+    const isPriority = learnState.categoryFilter === "priority";
     const msg = isWeak
       ? "No weak spots in this selection! 🎉 Switch category or try a Quiz."
+      : isPriority
+      ? `No ⚡ Priority addresses in ${
+          isSingleOfficeLearnScope()
+            ? escapeHTML(learnState.officeScope)
+            : "this selection"
+        } yet.`
       : "No addresses available in this filter.";
     const resetAction =
       learnState.categoryFilter !== "all"
@@ -3251,7 +3259,7 @@ function resetLearnMemoryState() {
   learnState.loadedForUserId = null;
   learnState.cloudLoadedForUser = null;
   learnState.officeScope = "all";
-  learnState.categoryFilter = "all";
+  learnState.categoryFilter = LEARN_DEFAULT_CATEGORY;
   learnState.officePickerOpenScope = null;
   learnState.officePickerSort = "az";
   learnState.activeTab = "learn";
@@ -3889,7 +3897,11 @@ function startLearnQuiz(customOptions = null) {
 
   const basePool = q.customPool || getFilteredLearnRecords();
   if (basePool.length === 0) {
-    return showToast("⚠️ No addresses available in this scope.");
+    return showToast(
+      !q.customPool && learnState.categoryFilter === "priority"
+        ? "⚠️ No ⚡ Priority addresses in this office. Tap All or another category."
+        : "⚠️ No addresses available in this scope."
+    );
   }
 
   const allOfficesCount = getAllUniqueOffices().length;
@@ -4744,7 +4756,7 @@ function toggleMasteryShowAllOffices() {
 function practiceOfficeFromLearn(officeName) {
   if (!officeName) return;
   learnState.officeScope = officeName;
-  learnState.categoryFilter = "all";
+  learnState.categoryFilter = LEARN_DEFAULT_CATEGORY;
   resetLearnFlashcardDeck();
   switchLearnTab("learn");
   showToast(`🎯 Deck set to ${officeName} — flip cards or tap Quiz!`);
@@ -5022,7 +5034,7 @@ function practiceOfficeFromDirectory(officeName) {
   }
 
   learnState.officeScope = officeName;
-  learnState.categoryFilter = "all";
+  learnState.categoryFilter = LEARN_DEFAULT_CATEGORY;
   learnState.activeTab = "learn";
   resetLearnFlashcardDeck();
 
@@ -6733,7 +6745,7 @@ function jumpToRecordStoryFromLearn(recordId, officeName) {
       resetLearnFlashcardDeck();
     }
     learnState.officeScope = officeName;
-    learnState.categoryFilter = "all";
+    learnState.categoryFilter = LEARN_DEFAULT_CATEGORY;
     learnState.learnSubMode = "tricks";
 
     const offRec =

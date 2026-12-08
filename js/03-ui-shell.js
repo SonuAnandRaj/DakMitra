@@ -3737,6 +3737,10 @@ const VIEW_RESETTERS = {
   learn: {
     isDirty() {
       if (typeof learnState === "undefined") return false;
+      const defaultCategory =
+        typeof LEARN_DEFAULT_CATEGORY === "string"
+          ? LEARN_DEFAULT_CATEGORY
+          : "priority";
       const sumOpen = Boolean(
         document.getElementById("quiz-summary-view") &&
           !document
@@ -3747,7 +3751,7 @@ const VIEW_RESETTERS = {
         learnState.activeTab !== "learn" ||
           learnState.learnSubMode === "tricks" ||
           learnState.officeScope !== "all" ||
-          learnState.categoryFilter !== "all" ||
+          learnState.categoryFilter !== defaultCategory ||
           learnState.officePickerOpenScope ||
           learnState.officePickerSort !== "az" ||
           learnState.quiz.active ||
@@ -3756,11 +3760,15 @@ const VIEW_RESETTERS = {
     },
     reset() {
       const doReset = () => {
+        const defaultCategory =
+          typeof LEARN_DEFAULT_CATEGORY === "string"
+            ? LEARN_DEFAULT_CATEGORY
+            : "priority";
         if (typeof showQuizSetup === "function") showQuizSetup();
         learnState.learnSubMode = "flashcards";
         learnState.tricksRecallTest = false;
         learnState.officeScope = "all";
-        learnState.categoryFilter = "all";
+        learnState.categoryFilter = defaultCategory;
         learnState.officePickerSort = "az";
         learnState.masterySortLowest = true;
         learnState.masteryShowAllOffices = false;
