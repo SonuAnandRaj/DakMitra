@@ -855,11 +855,28 @@ function updateAppBarHeader(viewId = null) {
   if (titleEl) {
     const brandTitle =
       String(appConfig?.app_title || "DakMitra").trim() || "DakMitra";
-    const isHome = activeId === "search";
-    titleEl.textContent = isHome
-      ? brandTitle
-      : APP_BAR_VIEW_TITLES[activeId] || brandTitle;
-    titleEl.classList.toggle("is-view-title", !isHome);
+    const viewEl = document.getElementById("view-" + activeId);
+    const isHeroCollapsed = Boolean(
+      viewEl?.querySelector(".search-hero-collapse-wrap.collapsed")
+    );
+    const isQuizFocus =
+      activeId === "learn" &&
+      Boolean(viewEl?.classList.contains("is-quiz-active"));
+    const shouldShowViewTitle =
+      activeId !== "search" &&
+      Boolean(APP_BAR_VIEW_TITLES[activeId]) &&
+      (isHeroCollapsed || isQuizFocus);
+
+    const nextTitle = shouldShowViewTitle
+      ? APP_BAR_VIEW_TITLES[activeId]
+      : brandTitle;
+
+    if (titleEl.textContent !== nextTitle) {
+      titleEl.textContent = nextTitle;
+      titleEl.classList.remove("is-title-swapping");
+      void titleEl.offsetWidth;
+      titleEl.classList.add("is-title-swapping");
+    }
   }
 
   const isSidebarOnlyView = !viewOrder.includes(activeId);
@@ -2187,6 +2204,7 @@ function createCollapsibleHero(
       wrapEl.classList.toggle("collapsed", shouldCollapse);
       isTransitioning = false;
       syncAllScrollTops();
+      updateAppBarHeader();
       return;
     }
 
@@ -2201,6 +2219,7 @@ function createCollapsibleHero(
       wrapEl.classList.remove("collapsed");
     }
 
+    updateAppBarHeader();
     transitionTimer = setTimeout(finishTransition, useFastAnim ? 520 : 620);
   }
 
