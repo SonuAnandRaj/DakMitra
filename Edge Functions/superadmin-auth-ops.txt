@@ -404,6 +404,10 @@ Deno.serve(async (req) => {
         .from("office_mnemonics")
         .update({ updated_by: null })
         .eq("updated_by", targetUserId);
+      await adminClient
+        .from("post_office_details")
+        .update({ updated_by: null })
+        .eq("updated_by", targetUserId);
 
       await adminClient
         .from("request_approvals")

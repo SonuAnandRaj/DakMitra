@@ -1216,8 +1216,65 @@ function hydratePostOfficeDetailsFromCache() {
   }
 }
 
+function persistPostOfficeDetailsCache() {
+  try {
+    localStorage.setItem(
+      PO_DETAILS_CACHE_KEY,
+      JSON.stringify(cachedPostOfficeDetails || [])
+    );
+  } catch (e) {
+    console.warn("Failed to persist post office details cache:", e);
+  }
+}
+
+function upsertLocalPostOfficeDetail(row) {
+  const poId = Number(row && row.post_office_id);
+  if (!Number.isFinite(poId) || poId <= 0) return;
+
+  const desc = row.description ? String(row.description) : null;
+  const mapsUrl = row.maps_url ? String(row.maps_url) : null;
+  if (!desc && !mapsUrl) {
+    removeLocalPostOfficeDetail(poId);
+    return;
+  }
+
+  const cleanItem = {
+    post_office_id: poId,
+    description: desc,
+    maps_url: mapsUrl,
+    updated_at: row.updated_at || new Date().toISOString(),
+  };
+
+  const prev = postOfficeDetailsByPoIdMap.get(poId);
+  if (prev && isRowDataUnchanged(prev, cleanItem)) return;
+
+  postOfficeDetailsByPoIdMap.set(poId, cleanItem);
+  cachedPostOfficeDetails = Array.from(postOfficeDetailsByPoIdMap.values());
+  persistPostOfficeDetailsCache();
+
+  if (typeof refreshPoInfoModalIfOpen === "function") {
+    refreshPoInfoModalIfOpen();
+  }
+}
+
+function removeLocalPostOfficeDetail(rowOrPoId) {
+  const poId = Number(
+    typeof rowOrPoId === "object" ? rowOrPoId?.post_office_id : rowOrPoId
+  );
+  if (!Number.isFinite(poId) || poId <= 0) return;
+  if (!postOfficeDetailsByPoIdMap.has(poId)) return;
+
+  postOfficeDetailsByPoIdMap.delete(poId);
+  cachedPostOfficeDetails = Array.from(postOfficeDetailsByPoIdMap.values());
+  persistPostOfficeDetailsCache();
+
+  if (typeof refreshPoInfoModalIfOpen === "function") {
+    refreshPoInfoModalIfOpen();
+  }
+}
+
 async function fetchPostOfficeDetailsBackground() {
-  if (!supabaseClient || !currentUserId) return;
+  if (!navigator.onLine || !supabaseClient) return false;
   try {
     const { data, error } = await supabaseClient
       .from("post_office_details")
@@ -1225,21 +1282,36 @@ async function fetchPostOfficeDetailsBackground() {
       .order("post_office_id", { ascending: true });
     if (error) throw error;
 
-    const cleanList = rebuildPostOfficeDetailsMap(data || []);
-    try {
-      localStorage.setItem(PO_DETAILS_CACHE_KEY, JSON.stringify(cleanList));
-    } catch (_) {}
-
-    if (typeof refreshPoInfoModalIfOpen === "function") {
-      refreshPoInfoModalIfOpen();
-    }
+    const rows = Array.isArray(data) ? data : [];
     if (
-      typeof applyDirectoryFilters === "function" &&
-      document.getElementById("view-directory")?.classList.contains("active")
+      rows.length === 0 &&
+      cachedPostOfficeDetails.length > 0 &&
+      !(await hasActiveSupabaseSession())
     ) {
-      applyDirectoryFilters();
+      console.warn(
+        "Skipping empty post office details overwrite: no active session."
+      );
+      return false;
     }
-  } catch (_) {}
+
+    const cleanList = rebuildPostOfficeDetailsMap(rows);
+    const newJson = JSON.stringify(cleanList);
+    const oldJson = localStorage.getItem(PO_DETAILS_CACHE_KEY);
+
+    if (newJson !== oldJson) {
+      try {
+        localStorage.setItem(PO_DETAILS_CACHE_KEY, newJson);
+      } catch (_) {}
+
+      if (typeof refreshPoInfoModalIfOpen === "function") {
+        refreshPoInfoModalIfOpen();
+      }
+    }
+    return true;
+  } catch (err) {
+    console.warn("Post office details sync failed:", err?.message || err);
+    return false;
+  }
 }
 
 async function fetchOfficeMnemonicsBackground(triggerRefresh = true) {
@@ -1733,8 +1805,12 @@ async function fetchFromServerBackground(force = false) {
 
       // 7. Sync sparse post_office_details (sync_meta gated)
       if (needPoDetails) {
-        await fetchPostOfficeDetailsBackground();
-        if (serverMeta && serverMeta.post_office_details !== undefined) {
+        const detailsOk = await fetchPostOfficeDetailsBackground();
+        if (
+          detailsOk &&
+          serverMeta &&
+          serverMeta.post_office_details !== undefined
+        ) {
           updatedMeta.post_office_details = serverMeta.post_office_details;
         }
       }
@@ -2455,6 +2531,15 @@ function removeLocalPostOffice(id) {
     }
   }
 
+  if (
+    typeof activePoInfoRecordId !== "undefined" &&
+    activePoInfoRecordId !== null &&
+    String(activePoInfoRecordId) === String(id) &&
+    typeof closePoInfoModal === "function"
+  ) {
+    closePoInfoModal();
+  }
+
   persistPostOfficeCache();
   scheduleLocalUiRefresh();
 }
@@ -2756,8 +2841,16 @@ function initRealtimeSync() {
     .on(
       "postgres_changes",
       { event: "*", schema: "public", table: "post_office_details" },
-      () => {
-        if (typeof fetchPostOfficeDetailsBackground === "function") {
+      (payload) => {
+        if (payload?.eventType === "DELETE") {
+          if (payload.old?.post_office_id !== undefined) {
+            removeLocalPostOfficeDetail(payload.old.post_office_id);
+          } else {
+            fetchPostOfficeDetailsBackground();
+          }
+        } else if (payload?.new?.post_office_id !== undefined) {
+          upsertLocalPostOfficeDetail(payload.new);
+        } else {
           fetchPostOfficeDetailsBackground();
         }
         scheduleSyncMetaCatchup("post_office_details");

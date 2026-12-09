@@ -7425,6 +7425,32 @@ mark.refv-mark.is-active {
 }
 
 /* --- ADDRESS INFO MODAL (DESCRIPTION, MAP & OFFICE STAFF) --- */
+.modal-card.po-info-modal-card {
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: 86dvh;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.po-info-modal-card .modal-actions {
+  gap: 8px;
+}
+
+.po-info-modal-card .modal-actions .dm-btn {
+  height: 46px;
+  padding: 0 14px;
+  font-size: 14px;
+  min-width: 0;
+}
+
+@media (max-width: 380px) {
+  .modal-card.po-info-modal-card {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
 .po-info-menu-grid {
   display: flex;
   flex-direction: column;
@@ -7566,7 +7592,11 @@ mark.refv-mark.is-active {
   line-height: 1.5;
   color: var(--text);
   word-break: break-word;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
+  max-height: 150px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .po-info-value-box.is-empty {

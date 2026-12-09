@@ -8348,7 +8348,7 @@
               tabindex="0"
               class="po-info-action-tile"
               onclick="launchPoGoogleMaps()"
-              onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();launchPoGoogleMaps();}"
+              onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();launchPoGoogleMaps();}"
             >
               <span class="po-info-tile-ico">🗺️</span>
               <span class="po-info-tile-text">
@@ -8469,7 +8469,7 @@
                 <input
                   type="search"
                   id="po-info-map-input"
-                  maxlength="500"
+                  maxlength="600"
                   placeholder="https://maps.app.goo.gl/... or 25.1601, 82.5912"
                   autocomplete="off"
                 />
@@ -8477,17 +8477,8 @@
               <div class="modal-actions" style="margin-top: 14px">
                 <button
                   type="button"
-                  id="po-info-clear-map-btn"
-                  class="dm-btn dm-btn-danger-soft"
-                  style="flex: 0.42"
-                  onclick="clearPoInfoMapLink()"
-                >
-                  Clear
-                </button>
-                <button
-                  type="button"
                   class="dm-btn dm-btn-secondary"
-                  style="flex: 0.42"
+                  style="flex: 0.45"
                   onclick="togglePoInfoEdit('map', false)"
                 >
                   Cancel
@@ -8502,6 +8493,15 @@
                   💾 Save
                 </button>
               </div>
+              <button
+                type="button"
+                id="po-info-clear-map-btn"
+                class="dm-btn dm-btn-danger-soft dm-btn-sm dm-btn-full hidden"
+                style="margin-top: 8px"
+                onclick="clearPoInfoMapLink()"
+              >
+                🗑️ Clear Saved Map Link
+              </button>
             </div>
           </div>
         </div>

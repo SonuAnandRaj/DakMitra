@@ -2759,6 +2759,14 @@ function closeOfficeDetailsModal() {
 
 // --- ADDRESS INFO MODAL (DESCRIPTION, MAP & OFFICE STAFF) ---
 let activePoInfoRecordId = null;
+let poInfoBusy = false;
+
+const PO_INFO_MAPS_URL_RE =
+  /^https?:\/\/((www\.|m\.)?google\.[a-z]{2,3}(\.[a-z]{2})?\/maps([/?#].*)?|maps\.google\.[a-z]{2,3}(\.[a-z]{2})?([/?#].*)?|(www\.)?goo\.gl\/maps\/.+|maps\.app\.goo\.gl\/.+)$/i;
+const PO_INFO_COORDS_RE =
+  /^([-+]?\d{1,2}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)$/;
+const PO_INFO_GEO_RE =
+  /^geo:([-+]?\d{1,2}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)([?;].*)?$/i;
 
 function getPostOfficeDetail(postOfficeId) {
   if (
@@ -2781,6 +2789,122 @@ function getPostOfficeDetail(postOfficeId) {
   return null;
 }
 
+function normalizePoMapInput(rawValue) {
+  const trimmed = String(rawValue || "").trim();
+  if (!trimmed) return { ok: true, value: "" };
+
+  // Extract URL from Android Google Maps "Share -> Copy" text (e.g. "Place Name https://maps.app.goo.gl/...")
+  const urlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+  const candidate = urlMatch ? urlMatch[0] : trimmed;
+
+  const coordMatch = candidate.match(PO_INFO_COORDS_RE);
+  if (coordMatch) {
+    const lat = Number(coordMatch[1]);
+    const lng = Number(coordMatch[2]);
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return {
+        ok: false,
+        error: "Coordinates out of valid range (lat -90..90, lng -180..180).",
+      };
+    }
+    return {
+      ok: true,
+      value: `https://www.google.com/maps/search/?api=1&query=${coordMatch[1]},${coordMatch[2]}`,
+    };
+  }
+
+  const geoMatch = candidate.match(PO_INFO_GEO_RE);
+  if (geoMatch) {
+    const lat = Number(geoMatch[1]);
+    const lng = Number(geoMatch[2]);
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return {
+        ok: false,
+        error: "Coordinates out of valid range (lat -90..90, lng -180..180).",
+      };
+    }
+    return {
+      ok: true,
+      value: `https://www.google.com/maps/search/?api=1&query=${geoMatch[1]},${geoMatch[2]}`,
+    };
+  }
+
+  if (!/\s/.test(candidate) && PO_INFO_MAPS_URL_RE.test(candidate)) {
+    const httpsUrl = candidate.replace(/^http:\/\//i, "https://");
+    if (httpsUrl.length > 500) {
+      return {
+        ok: false,
+        error:
+          "Google Maps link is too long (max 500 chars). Use the Share short link.",
+      };
+    }
+    return { ok: true, value: httpsUrl };
+  }
+
+  return {
+    ok: false,
+    error: "Please enter a valid Google Maps link or coordinates (lat, lng).",
+  };
+}
+
+function getPoInfoStaffCount(record, officeType) {
+  if (!record || !officeType) return 0;
+
+  const regStaff =
+    typeof getRegisteredStaffForOffice === "function"
+      ? getRegisteredStaffForOffice(record.office_id, record.id)
+      : [];
+  const isDup = (name, contact) =>
+    typeof isManualStaffDuplicateOfRegistered === "function"
+      ? isManualStaffDuplicateOfRegistered(name, contact, regStaff)
+      : false;
+
+  const sRec =
+    typeof getBranchOfficeStaffByPoId === "function"
+      ? getBranchOfficeStaffByPoId(record.id)
+      : null;
+
+  let manualCount = 0;
+  if (sRec) {
+    if (officeType === "BO") {
+      if (
+        (hasValidValue(sRec.bpm_name) || hasValidValue(sRec.bpm_contact)) &&
+        !isDup(sRec.bpm_name, sRec.bpm_contact)
+      ) {
+        manualCount++;
+      }
+      if (
+        (hasValidValue(sRec.abpm_name) || hasValidValue(sRec.abpm_contact)) &&
+        !isDup(sRec.abpm_name, sRec.abpm_contact)
+      ) {
+        manualCount++;
+      }
+    } else if (officeType === "SO" || officeType === "HO") {
+      if (
+        officeType === "SO" &&
+        (hasValidValue(sRec.spm_name) || hasValidValue(sRec.spm_contact)) &&
+        !isDup(sRec.spm_name, sRec.spm_contact)
+      ) {
+        manualCount++;
+      } else if (
+        officeType === "HO" &&
+        (hasValidValue(sRec.pm_name) || hasValidValue(sRec.pm_contact)) &&
+        !isDup(sRec.pm_name, sRec.pm_contact)
+      ) {
+        manualCount++;
+      }
+      parsePaList(sRec).forEach((pa) => {
+        if (!isDup(pa.name, pa.contact)) manualCount++;
+      });
+      parseMtsList(sRec).forEach((mts) => {
+        if (!isDup(mts.name, mts.contact)) manualCount++;
+      });
+    }
+  }
+
+  return regStaff.length + manualCount;
+}
+
 function extractSixDigitPincode(record) {
   const rawPin = String(record?.Pin ?? "").trim();
   if (/^\d{6}$/.test(rawPin)) return rawPin;
@@ -2799,13 +2923,16 @@ function buildFallbackGoogleMapsUrl(record) {
 }
 
 function resolvePoMapLaunchInfo(record, detailRow) {
-  const savedUrl = detailRow?.maps_url ? String(detailRow.maps_url).trim() : "";
-  if (savedUrl) {
-    return {
-      url: savedUrl,
-      hasCustomLink: true,
-      label: "Custom Map Link / Pin Saved",
-    };
+  const rawSaved = detailRow?.maps_url ? String(detailRow.maps_url).trim() : "";
+  if (rawSaved) {
+    const parsed = normalizePoMapInput(rawSaved);
+    if (parsed.ok && parsed.value) {
+      return {
+        url: parsed.value,
+        hasCustomLink: true,
+        label: `Saved Map Link:\n${parsed.value}`,
+      };
+    }
   }
   const pin6 = extractSixDigitPincode(record);
   return {
@@ -2834,9 +2961,6 @@ function togglePoInfoEdit(section, showEdit) {
   document.getElementById(editId)?.classList.toggle("hidden", !showEdit);
 
   if (showEdit) {
-    const rec = (cachedPostOffices || []).find(
-      (r) => String(r.id) === String(activePoInfoRecordId)
-    );
     const det = getPostOfficeDetail(activePoInfoRecordId);
     if (isDesc) {
       const inp = document.getElementById("po-info-desc-input");
@@ -2845,6 +2969,10 @@ function togglePoInfoEdit(section, showEdit) {
         inp.focus();
       }
     } else {
+      const hasSavedMap = Boolean(det?.maps_url);
+      document
+        .getElementById("po-info-clear-map-btn")
+        ?.classList.toggle("hidden", !hasSavedMap);
       const inp = document.getElementById("po-info-map-input");
       if (inp) {
         inp.value = det?.maps_url || "";
@@ -2890,26 +3018,13 @@ function renderPoInfoModalBody(record) {
     staffTile.classList.toggle("hidden", !officeType);
     const staffSubEl = document.getElementById("po-info-staff-preview");
     if (staffSubEl && officeType) {
-      const sRec =
-        typeof getBranchOfficeStaffByPoId === "function"
-          ? getBranchOfficeStaffByPoId(record.id)
-          : null;
-      const hasManual = Boolean(
-        sRec &&
-          (hasValidValue(sRec.bpm_name) ||
-            hasValidValue(sRec.bpm_contact) ||
-            hasValidValue(sRec.abpm_name) ||
-            hasValidValue(sRec.abpm_contact) ||
-            hasValidValue(sRec.spm_name) ||
-            hasValidValue(sRec.spm_contact) ||
-            hasValidValue(sRec.pm_name) ||
-            hasValidValue(sRec.pm_contact) ||
-            parsePaList(sRec).length > 0 ||
-            parseMtsList(sRec).length > 0)
-      );
-      staffSubEl.textContent = hasManual
-        ? `${officeType} staff contact saved`
-        : `View or add ${officeType} staff`;
+      const staffCount = getPoInfoStaffCount(record, officeType);
+      staffSubEl.textContent =
+        staffCount > 0
+          ? `${staffCount} ${officeType} staff ${
+              staffCount === 1 ? "contact" : "contacts"
+            } saved`
+          : `View or add ${officeType} staff`;
     }
   }
 
@@ -2929,7 +3044,7 @@ function renderPoInfoModalBody(record) {
   // Map panel view status
   const mapStatusBox = document.getElementById("po-info-map-status");
   if (mapStatusBox) {
-    mapStatusBox.classList.remove("is-empty");
+    mapStatusBox.classList.toggle("is-empty", !mapInfo.hasCustomLink);
     mapStatusBox.textContent = mapInfo.label;
   }
 }
@@ -2989,6 +3104,18 @@ function openPoInfoModal(recordId) {
   renderPoInfoModalBody(rec);
   document.getElementById("po-info-modal-overlay")?.classList.add("show");
   if (navigator.vibrate) navigator.vibrate(16);
+
+  if (
+    detectOfficeType(rec.Address) &&
+    typeof ensureMembersDirectoryWarmed === "function"
+  ) {
+    const openedId = rec.id;
+    ensureMembersDirectoryWarmed(false).then(() => {
+      if (String(activePoInfoRecordId) === String(openedId)) {
+        refreshPoInfoModalIfOpen();
+      }
+    });
+  }
 }
 
 function closePoInfoModal() {
@@ -3006,64 +3133,53 @@ function refreshPoInfoModalIfOpen() {
 }
 
 function updateSparseDetailsCache(postOfficeId, savedRowOrNull) {
-  const idNum = Number(postOfficeId);
-  if (!Number.isFinite(idNum) || idNum <= 0) return;
-
   if (!savedRowOrNull) {
-    if (typeof postOfficeDetailsByPoIdMap !== "undefined") {
-      postOfficeDetailsByPoIdMap.delete(idNum);
+    if (typeof removeLocalPostOfficeDetail === "function") {
+      removeLocalPostOfficeDetail(postOfficeId);
     }
-    if (typeof cachedPostOfficeDetails !== "undefined") {
-      cachedPostOfficeDetails = cachedPostOfficeDetails.filter(
-        (r) => Number(r.post_office_id) !== idNum
-      );
-    }
-  } else {
-    const cleanItem = {
-      post_office_id: idNum,
-      description: savedRowOrNull.description
-        ? String(savedRowOrNull.description)
-        : null,
-      maps_url: savedRowOrNull.maps_url
-        ? String(savedRowOrNull.maps_url)
-        : null,
-      updated_at: savedRowOrNull.updated_at || new Date().toISOString(),
-    };
-    if (typeof postOfficeDetailsByPoIdMap !== "undefined") {
-      postOfficeDetailsByPoIdMap.set(idNum, cleanItem);
-    }
-    if (typeof cachedPostOfficeDetails !== "undefined") {
-      const idx = cachedPostOfficeDetails.findIndex(
-        (r) => Number(r.post_office_id) === idNum
-      );
-      if (idx > -1) cachedPostOfficeDetails[idx] = cleanItem;
-      else cachedPostOfficeDetails.push(cleanItem);
-    }
+  } else if (typeof upsertLocalPostOfficeDetail === "function") {
+    upsertLocalPostOfficeDetail({
+      ...savedRowOrNull,
+      post_office_id: Number(postOfficeId),
+    });
   }
-
-  try {
-    localStorage.setItem(
-      PO_DETAILS_CACHE_KEY,
-      JSON.stringify(cachedPostOfficeDetails || [])
-    );
-  } catch (_) {}
 }
 
-async function persistPoInfoRpc(postOfficeId, nextDesc, nextMapsUrl) {
+async function persistPoInfoRpc(
+  postOfficeId,
+  nextDesc,
+  nextMapsUrl,
+  section = "desc",
+  actionType = "save"
+) {
+  if (poInfoBusy) return false;
   if (!(await ensureOnline("Connect to internet to save changes."))) {
     return false;
   }
 
-  const saveBtnId = document
-    .getElementById("po-info-desc-panel")
-    ?.classList.contains("hidden")
-    ? "po-info-save-map-btn"
-    : "po-info-save-desc-btn";
-  const btn = document.getElementById(saveBtnId);
-  if (btn) {
-    btn.classList.add("is-loading");
-    btn.disabled = true;
-  }
+  const editContainerId =
+    section === "desc" ? "po-info-desc-edit" : "po-info-map-edit";
+  const activeBtnId =
+    section === "desc"
+      ? "po-info-save-desc-btn"
+      : actionType === "clear"
+      ? "po-info-clear-map-btn"
+      : "po-info-save-map-btn";
+
+  const activeBtn = document.getElementById(activeBtnId);
+  const siblingBtns = Array.from(
+    document.querySelectorAll(`#${editContainerId} button`)
+  ).filter((b) => b !== activeBtn);
+
+  poInfoBusy = true;
+  siblingBtns.forEach((b) => {
+    b.disabled = true;
+  });
+  setButtonState(
+    activeBtn,
+    "loading",
+    actionType === "clear" ? "Clearing..." : "Saving..."
+  );
 
   try {
     await ensureSupabaseReady();
@@ -3082,14 +3198,23 @@ async function persistPoInfoRpc(postOfficeId, nextDesc, nextMapsUrl) {
       postOfficeId,
       isDeleted ? null : data?.row || null
     );
+    if (typeof scheduleSyncMetaCatchup === "function") {
+      scheduleSyncMetaCatchup("post_office_details");
+    }
 
-    const rec = (cachedPostOffices || []).find(
-      (r) => String(r.id) === String(postOfficeId)
+    if (String(activePoInfoRecordId) === String(postOfficeId)) {
+      const rec = (cachedPostOffices || []).find(
+        (r) => String(r.id) === String(postOfficeId)
+      );
+      if (rec) renderPoInfoModalBody(rec);
+      togglePoInfoEdit("desc", false);
+      togglePoInfoEdit("map", false);
+    }
+
+    showToast(
+      actionType === "clear" ? "🗑️ Map link cleared!" : "✅ Saved!",
+      "success"
     );
-    if (rec) renderPoInfoModalBody(rec);
-    togglePoInfoEdit("desc", false);
-    togglePoInfoEdit("map", false);
-    showToast("✅ Saved!", "success");
     return true;
   } catch (err) {
     if (isNetworkError(err)) {
@@ -3099,18 +3224,21 @@ async function persistPoInfoRpc(postOfficeId, nextDesc, nextMapsUrl) {
     }
     return false;
   } finally {
-    if (btn) {
-      btn.classList.remove("is-loading");
-      btn.disabled = false;
-    }
+    poInfoBusy = false;
+    setButtonState(activeBtn, "idle");
+    siblingBtns.forEach((b) => {
+      b.disabled = false;
+    });
   }
 }
 
 async function savePoInfoDetails(section) {
-  if (!activePoInfoRecordId) return;
+  if (!activePoInfoRecordId || poInfoBusy) return;
   const currentDet = getPostOfficeDetail(activePoInfoRecordId);
-  let nextDesc = currentDet?.description || "";
-  let nextUrl = currentDet?.maps_url || "";
+  const origDesc = currentDet?.description || "";
+  const origUrl = currentDet?.maps_url || "";
+  let nextDesc = origDesc;
+  let nextUrl = origUrl;
 
   if (section === "desc") {
     nextDesc =
@@ -3118,25 +3246,45 @@ async function savePoInfoDetails(section) {
         .getElementById("po-info-desc-input")
         ?.value.trim()
         .replace(/\s+/g, " ") || "";
+    if (nextDesc === origDesc) {
+      togglePoInfoEdit("desc", false);
+      return showToast("No changes made.", "info");
+    }
   } else if (section === "map") {
-    nextUrl = document.getElementById("po-info-map-input")?.value.trim() || "";
+    const rawVal = document.getElementById("po-info-map-input")?.value || "";
+    const parsed = normalizePoMapInput(rawVal);
+    if (!parsed.ok) {
+      return showToast(`⚠️ ${parsed.error}`, "warning");
+    }
+    nextUrl = parsed.value;
+    if (nextUrl === origUrl) {
+      togglePoInfoEdit("map", false);
+      return showToast("No changes made.", "info");
+    }
   }
 
-  await persistPoInfoRpc(activePoInfoRecordId, nextDesc, nextUrl);
+  await persistPoInfoRpc(activePoInfoRecordId, nextDesc, nextUrl, section);
 }
 
 async function clearPoInfoMapLink() {
-  if (!activePoInfoRecordId) return;
+  if (!activePoInfoRecordId || poInfoBusy) return;
   const currentDet = getPostOfficeDetail(activePoInfoRecordId);
   const nextDesc = currentDet?.description || "";
-  const mapInp = document.getElementById("po-info-map-input");
-  if (mapInp) {
-    mapInp.value = "";
-    window.syncInputClearButton?.(mapInp);
+  const ok = await persistPoInfoRpc(
+    activePoInfoRecordId,
+    nextDesc,
+    "",
+    "map",
+    "clear"
+  );
+  if (ok) {
+    const mapInp = document.getElementById("po-info-map-input");
+    if (mapInp) {
+      mapInp.value = "";
+      window.syncInputClearButton?.(mapInp);
+    }
   }
-  await persistPoInfoRpc(activePoInfoRecordId, nextDesc, "");
 }
-
 // --- DIRECTORY QUICK-ADD MULTIPLE ADDRESSES MODAL ---
 let activeQuickAddOffice = { office: "", pin: "" };
 let activeQuickAddPriority = 0;

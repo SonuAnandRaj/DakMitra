@@ -1452,6 +1452,7 @@ function renderDirectoryLink(
     "change-password-modal-overlay": "closeChangePasswordModal",
     "batch-ref-modal-overlay": "closeBatchRefModal",
     "feedback-admin-modal-overlay": "closeFeedbackAdminModal",
+    "po-info-modal-overlay": "closePoInfoModal",
     "office-details-modal-overlay": "closeOfficeDetailsModal",
     "history-modal-overlay": "closeHistoryModal",
     "user-profile-modal-overlay": "closeUserProfileModal",

@@ -1835,6 +1835,12 @@ async function saveSuperadminDbRow() {
     ) {
       fetchOfficeMnemonicsBackground(true);
     }
+    if (
+      tMeta.table_name === "post_office_details" &&
+      typeof fetchPostOfficeDetailsBackground === "function"
+    ) {
+      fetchPostOfficeDetailsBackground();
+    }
     if (tMeta.table_name === "app_settings") fetchAndApplyAppConfig();
   } catch (err) {
     showToast("❌ " + err.message, "error");
@@ -1891,6 +1897,12 @@ function deleteSuperadminDbRow() {
           typeof fetchOfficeMnemonicsBackground === "function"
         ) {
           fetchOfficeMnemonicsBackground(true);
+        }
+        if (
+          tMeta.table_name === "post_office_details" &&
+          typeof fetchPostOfficeDetailsBackground === "function"
+        ) {
+          fetchPostOfficeDetailsBackground();
         }
       } catch (err) {
         showToast("❌ " + err.message, "error");
