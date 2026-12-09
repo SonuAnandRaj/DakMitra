@@ -2089,14 +2089,15 @@ table.data-table tr.list-item.selected-chip td {
   color: #0f172a;
 }
 
-/* Compact Pinned Search Filter Bar (Saves maximum vertical height for results) */
+/* Compact Pinned Search Filter Bar & Shared Fade Row (Search + Directory) */
 #search-universal-filters {
   position: relative;
   z-index: 1;
   margin-bottom: 8px;
 }
 
-#search-universal-filters .search-filter-row {
+#search-universal-filters .search-filter-row,
+#directory-universal-filters .search-filter-row {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2104,13 +2105,21 @@ table.data-table tr.list-item.selected-chip td {
   min-width: 0;
 }
 
-#search-universal-filters .dir-filter-chips {
+#search-universal-filters .dir-filter-chips,
+#directory-universal-filters .dir-filter-chips {
   flex: 1;
   min-width: 0;
-  gap: 6px;
-  padding: 1px 18px 2px 1px;
   -webkit-mask-image: linear-gradient(to right, #000 90%, transparent 100%);
   mask-image: linear-gradient(to right, #000 90%, transparent 100%);
+}
+
+#search-universal-filters .dir-filter-chips {
+  gap: 6px;
+  padding: 1px 18px 2px 1px;
+}
+
+#directory-universal-filters .dir-filter-chips {
+  padding: 2px 18px 4px 2px;
 }
 
 #search-universal-filters .dir-filter-chip {
@@ -2130,12 +2139,18 @@ table.data-table tr.list-item.selected-chip td {
   height: 18px;
 }
 
-#search-universal-filters #search-filter-reset-btn {
+#search-universal-filters #search-filter-reset-btn,
+#directory-universal-filters #dir-filter-reset-btn {
   height: 28px;
   padding: 0 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+#directory-universal-filters #dir-filter-reset-btn {
+  height: 32px;
+  padding: 0 11px;
 }
 
 /* Compact Active-Filter Summary Strip & Reset Pill */
