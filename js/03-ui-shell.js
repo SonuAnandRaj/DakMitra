@@ -1287,6 +1287,7 @@ function registerLazyAction(fnName, scriptPath, viewToMount = null) {
 // Register cross-module click/input entry points for lazy-loaded modules
 [
   ["openDirectoryChipActions", "js/07-directory-staff.js"],
+  ["openPoInfoModal", "js/07-directory-staff.js"],
   ["goToDirectoryOffice", "js/07-directory-staff.js"],
   ["toggleRecordPriority", "js/07-directory-staff.js"],
   ["verifySingleRecord", "js/07-directory-staff.js"],

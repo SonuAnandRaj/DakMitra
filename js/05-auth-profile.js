@@ -2060,6 +2060,12 @@ async function forceLogoutBlockedUser(reasonMsg, alertMeta = null) {
   branchOfficeStaffByPoIdMap.clear();
   duplicateResolutionByKeyMap.clear();
   officeMnemonicByOfficeIdMap.clear();
+  if (typeof cachedPostOfficeDetails !== "undefined") {
+    cachedPostOfficeDetails = [];
+  }
+  if (typeof postOfficeDetailsByPoIdMap !== "undefined") {
+    postOfficeDetailsByPoIdMap = new Map();
+  }
   if (typeof resetPostOfficeRefIndexMemory === "function") {
     resetPostOfficeRefIndexMemory();
   } else {

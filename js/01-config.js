@@ -261,6 +261,7 @@ const FAV_KEY = "dakmitra_favorites";
 const DELIVERY_OFFICES_CACHE_KEY = "dakmitra_offline_delivery_offices";
 const BRANCH_OFFICE_STAFF_CACHE_KEY = "dakmitra_offline_branch_staff";
 const DUPLICATE_RESOLUTIONS_CACHE_KEY = "dakmitra_duplicate_resolutions";
+const PO_DETAILS_CACHE_KEY = "dakmitra_offline_po_details";
 const POST_OFFICE_REF_INDEX_CACHE_KEY = "dakmitra_offline_ref_index";
 const OFFICE_MNEMONICS_CACHE_KEY = "dakmitra_offline_mnemonics";
 
@@ -412,6 +413,8 @@ let cachedRefIndex = { batches: [], links: [] };
 let postOfficeRefsByPoIdMap = new Map();
 let cachedOfficeMnemonics = [];
 let officeMnemonicByOfficeIdMap = new Map();
+let cachedPostOfficeDetails = [];
+let postOfficeDetailsByPoIdMap = new Map();
 let viewMode = "list";
 
 // Navigation order for swipe gestures

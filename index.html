@@ -8262,6 +8262,252 @@
     <!-- FLOATING DIRECTORY ACTION BAR -->
     <div id="directory-floating-bar" class="directory-floating-bar"></div>
 
+    <!-- ADDRESS INFO MODAL (DESCRIPTION, MAP & OFFICE STAFF) -->
+    <div
+      id="po-info-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closePoInfoModal();"
+    >
+      <template>
+        <div
+          class="modal-card edit-modal-card po-info-modal-card"
+          style="max-width: 440px; width: 92%"
+        >
+          <div class="dm-header" style="margin-bottom: 14px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge" id="po-info-icon-badge">ℹ️</div>
+              <div style="min-width: 0">
+                <h3
+                  id="po-info-title"
+                  class="modal-title"
+                  style="margin: 0; font-size: 18px; word-break: break-word"
+                >
+                  Address Info
+                </h3>
+                <span
+                  id="po-info-subtitle"
+                  style="
+                    display: block;
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                    margin-top: 2px;
+                  "
+                >
+                  🏢 Office • 📍 PIN
+                </span>
+              </div>
+            </div>
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+              "
+            >
+              <button
+                type="button"
+                id="po-info-back-btn"
+                class="staff-icon-btn hidden"
+                onclick="showPoInfoMenuMode()"
+                title="Back to options"
+              >
+                ‹ Options
+              </button>
+              <button
+                type="button"
+                class="dm-close-btn"
+                onclick="closePoInfoModal()"
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <!-- Section A: 2- or 3-Button Action Menu -->
+          <div id="po-info-menu-panel" class="po-info-menu-grid">
+            <button
+              type="button"
+              class="po-info-action-tile"
+              onclick="openPoInfoSection('desc')"
+            >
+              <span class="po-info-tile-ico">📝</span>
+              <span class="po-info-tile-text">
+                <strong>Description</strong>
+                <span id="po-info-desc-preview"
+                  >Beat notes &amp; landmarks</span
+                >
+              </span>
+              <span class="po-info-tile-chev">›</span>
+            </button>
+
+            <div
+              role="button"
+              tabindex="0"
+              class="po-info-action-tile"
+              onclick="launchPoGoogleMaps()"
+              onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();launchPoGoogleMaps();}"
+            >
+              <span class="po-info-tile-ico">🗺️</span>
+              <span class="po-info-tile-text">
+                <strong>Google Maps</strong>
+                <span id="po-info-map-preview">Open or set map link</span>
+              </span>
+              <button
+                type="button"
+                class="po-info-tile-side-btn"
+                onclick="event.stopPropagation(); openPoInfoMapLinkEditor()"
+                title="View or edit saved map link"
+                aria-label="View or edit saved map link"
+              >
+                ✎ Link
+              </button>
+            </div>
+
+            <button
+              type="button"
+              id="po-info-staff-tile"
+              class="po-info-action-tile hidden"
+              onclick="openPoInfoStaffAction()"
+            >
+              <span class="po-info-tile-ico">👥</span>
+              <span class="po-info-tile-text">
+                <strong>Staff</strong>
+                <span id="po-info-staff-preview">Office contact details</span>
+              </span>
+              <span class="po-info-tile-chev">›</span>
+            </button>
+          </div>
+
+          <!-- Section B: Description View & Editor -->
+          <div id="po-info-desc-panel" class="hidden">
+            <div id="po-info-desc-view">
+              <div id="po-info-desc-text" class="po-info-value-box"></div>
+              <div class="modal-actions" style="margin-top: 16px">
+                <button
+                  type="button"
+                  class="dm-btn dm-btn-primary dm-btn-full"
+                  onclick="togglePoInfoEdit('desc', true)"
+                >
+                  ✎ Edit Description
+                </button>
+              </div>
+            </div>
+
+            <div id="po-info-desc-edit" class="hidden">
+              <div class="input-group" style="margin-bottom: 12px">
+                <label for="po-info-desc-input"
+                  >Description / Landmark (Max 250 chars)</label
+                >
+                <textarea
+                  id="po-info-desc-input"
+                  class="bulk-textarea"
+                  style="min-height: 92px"
+                  maxlength="250"
+                  placeholder="e.g. Near primary school, beat 2, 1.5 km east of SO..."
+                ></textarea>
+              </div>
+              <div class="modal-actions" style="margin-top: 14px">
+                <button
+                  type="button"
+                  class="dm-btn dm-btn-secondary"
+                  style="flex: 0.45"
+                  onclick="togglePoInfoEdit('desc', false)"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  id="po-info-save-desc-btn"
+                  class="dm-btn dm-btn-primary"
+                  style="flex: 1"
+                  onclick="savePoInfoDetails('desc')"
+                >
+                  💾 Save
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section C: Google Maps View & Editor -->
+          <div id="po-info-map-panel" class="hidden">
+            <div id="po-info-map-view">
+              <div id="po-info-map-status" class="po-info-value-box"></div>
+              <div
+                style="
+                  display: flex;
+                  flex-direction: column;
+                  gap: 8px;
+                  margin-top: 14px;
+                "
+              >
+                <button
+                  type="button"
+                  id="po-info-launch-map-btn"
+                  class="dm-btn dm-btn-primary dm-btn-full"
+                  onclick="launchPoGoogleMaps()"
+                >
+                  🗺️ Open in Google Maps
+                </button>
+                <button
+                  type="button"
+                  class="dm-btn dm-btn-secondary dm-btn-full"
+                  onclick="togglePoInfoEdit('map', true)"
+                >
+                  ✎ Set / Edit Map Link
+                </button>
+              </div>
+            </div>
+
+            <div id="po-info-map-edit" class="hidden">
+              <div class="input-group" style="margin-bottom: 12px">
+                <label for="po-info-map-input"
+                  >Google Maps Link or Coordinates (lat, lng)</label
+                >
+                <input
+                  type="search"
+                  id="po-info-map-input"
+                  maxlength="500"
+                  placeholder="https://maps.app.goo.gl/... or 25.1601, 82.5912"
+                  autocomplete="off"
+                />
+              </div>
+              <div class="modal-actions" style="margin-top: 14px">
+                <button
+                  type="button"
+                  id="po-info-clear-map-btn"
+                  class="dm-btn dm-btn-danger-soft"
+                  style="flex: 0.42"
+                  onclick="clearPoInfoMapLink()"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  class="dm-btn dm-btn-secondary"
+                  style="flex: 0.42"
+                  onclick="togglePoInfoEdit('map', false)"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  id="po-info-save-map-btn"
+                  class="dm-btn dm-btn-primary"
+                  style="flex: 1"
+                  onclick="savePoInfoDetails('map')"
+                >
+                  💾 Save
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+
     <!-- CUSTOM HISTORY MODAL -->
     <div
       id="history-modal-overlay"

@@ -854,6 +854,7 @@ function loadOfficeStaffFromCache() {
   loadDuplicateResolutionsFromCache();
   loadPostOfficeRefIndexFromCache();
   loadOfficeMnemonicsFromCache();
+  hydratePostOfficeDetailsFromCache();
   return loadedOffices;
 }
 
@@ -1175,6 +1176,72 @@ async function fetchPostOfficeRefIndexBackground(triggerRefresh = true) {
   }
 }
 
+function rebuildPostOfficeDetailsMap(rows) {
+  const nextMap = new Map();
+  const list = Array.isArray(rows) ? rows : [];
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    const poId = Number(r && r.post_office_id);
+    if (!Number.isFinite(poId) || poId <= 0) continue;
+    const desc = r.description ? String(r.description) : null;
+    const mapUrl = r.maps_url ? String(r.maps_url) : null;
+    if (!desc && !mapUrl) continue;
+    nextMap.set(poId, {
+      post_office_id: poId,
+      description: desc,
+      maps_url: mapUrl,
+      updated_at: r.updated_at || null,
+    });
+  }
+  postOfficeDetailsByPoIdMap = nextMap;
+  cachedPostOfficeDetails = Array.from(nextMap.values());
+  return cachedPostOfficeDetails;
+}
+
+function hydratePostOfficeDetailsFromCache() {
+  if (cachedPostOfficeDetails.length > 0) {
+    if (postOfficeDetailsByPoIdMap.size === 0) {
+      rebuildPostOfficeDetailsMap(cachedPostOfficeDetails);
+    }
+    return cachedPostOfficeDetails;
+  }
+  try {
+    const raw = localStorage.getItem(PO_DETAILS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return rebuildPostOfficeDetailsMap(parsed);
+  } catch (_) {
+    return [];
+  }
+}
+
+async function fetchPostOfficeDetailsBackground() {
+  if (!supabaseClient || !currentUserId) return;
+  try {
+    const { data, error } = await supabaseClient
+      .from("post_office_details")
+      .select("post_office_id, description, maps_url, updated_at")
+      .order("post_office_id", { ascending: true });
+    if (error) throw error;
+
+    const cleanList = rebuildPostOfficeDetailsMap(data || []);
+    try {
+      localStorage.setItem(PO_DETAILS_CACHE_KEY, JSON.stringify(cleanList));
+    } catch (_) {}
+
+    if (typeof refreshPoInfoModalIfOpen === "function") {
+      refreshPoInfoModalIfOpen();
+    }
+    if (
+      typeof applyDirectoryFilters === "function" &&
+      document.getElementById("view-directory")?.classList.contains("active")
+    ) {
+      applyDirectoryFilters();
+    }
+  } catch (_) {}
+}
+
 async function fetchOfficeMnemonicsBackground(triggerRefresh = true) {
   if (!navigator.onLine || !supabaseClient) return false;
   try {
@@ -1486,6 +1553,8 @@ async function fetchFromServerBackground(force = false) {
         localStorage.getItem(POST_OFFICE_REF_INDEX_CACHE_KEY) !== null;
       const hasLocalMnemonicsCache =
         localStorage.getItem(OFFICE_MNEMONICS_CACHE_KEY) !== null;
+      const hasLocalPoDetailsCache =
+        localStorage.getItem(PO_DETAILS_CACHE_KEY) !== null;
 
       const needDeliveryOffices =
         force ||
@@ -1529,6 +1598,13 @@ async function fetchFromServerBackground(force = false) {
         !serverMeta ||
         serverMeta.office_mnemonics === undefined ||
         localMeta.office_mnemonics !== serverMeta.office_mnemonics;
+
+      const needPoDetails =
+        force ||
+        !hasLocalPoDetailsCache ||
+        !serverMeta ||
+        serverMeta.post_office_details === undefined ||
+        localMeta.post_office_details !== serverMeta.post_office_details;
 
       const updatedMeta = { ...localMeta };
 
@@ -1652,6 +1728,14 @@ async function fetchFromServerBackground(force = false) {
           if (serverMeta && serverMeta.office_mnemonics !== undefined) {
             updatedMeta.office_mnemonics = serverMeta.office_mnemonics;
           }
+        }
+      }
+
+      // 7. Sync sparse post_office_details (sync_meta gated)
+      if (needPoDetails) {
+        await fetchPostOfficeDetailsBackground();
+        if (serverMeta && serverMeta.post_office_details !== undefined) {
+          updatedMeta.post_office_details = serverMeta.post_office_details;
         }
       }
 
@@ -2667,6 +2751,16 @@ function initRealtimeSync() {
           invalidateContributionsCache();
         }
         scheduleSyncMetaCatchup("upload_batches", true);
+      }
+    )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "post_office_details" },
+      () => {
+        if (typeof fetchPostOfficeDetailsBackground === "function") {
+          fetchPostOfficeDetailsBackground();
+        }
+        scheduleSyncMetaCatchup("post_office_details");
       }
     )
     .on(

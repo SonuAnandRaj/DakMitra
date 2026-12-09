@@ -85,17 +85,26 @@ function clearAppCache() {
       localStorage.removeItem(DUPLICATE_RESOLUTIONS_CACHE_KEY);
       localStorage.removeItem(POST_OFFICE_REF_INDEX_CACHE_KEY);
       localStorage.removeItem(OFFICE_MNEMONICS_CACHE_KEY);
+      if (typeof PO_DETAILS_CACHE_KEY !== "undefined") {
+        localStorage.removeItem(PO_DETAILS_CACHE_KEY);
+      }
       localStorage.removeItem("dakmitra_offline_office_staff");
       localStorage.removeItem("dakmitra_sync_meta");
       cachedDeliveryOffices = [];
       cachedBranchOfficeStaff = [];
       cachedDuplicateResolutions = [];
       cachedOfficeMnemonics = [];
+      if (typeof cachedPostOfficeDetails !== "undefined") {
+        cachedPostOfficeDetails = [];
+      }
       deliveryOfficeByIdMap.clear();
       deliveryOfficeByKeyMap.clear();
       branchOfficeStaffByPoIdMap.clear();
       duplicateResolutionByKeyMap.clear();
       officeMnemonicByOfficeIdMap.clear();
+      if (typeof postOfficeDetailsByPoIdMap !== "undefined") {
+        postOfficeDetailsByPoIdMap = new Map();
+      }
       if (typeof resetPostOfficeRefIndexMemory === "function") {
         resetPostOfficeRefIndexMemory();
       } else {
