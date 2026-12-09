@@ -1832,15 +1832,75 @@ body.keyboard-open #view-learn #learn-display-area {
   line-height: 1.4;
 }
 
-@media (max-width: 390px) {
+@media (max-width: 520px) {
+  .learn-lb-sort-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    overflow: visible;
+    padding-bottom: 0;
+  }
+
+  .learn-lb-sort-pill {
+    padding: 7px 4px;
+    font-size: 11px;
+    gap: 3px;
+  }
+
+  .learn-lb-sort-pill .dm-inline-ico {
+    width: 12px;
+    height: 12px;
+  }
+
   .learn-lb-row {
-    gap: 8px;
-    padding: 10px;
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    column-gap: 8px;
+    row-gap: 9px;
+    align-items: start;
+    padding: 11px;
+  }
+
+  .learn-lb-rank {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    font-size: 11.5px;
+    margin-top: 2px;
   }
 
   .learn-lb-avatar {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    font-size: 14px;
+    margin-top: 1px;
+  }
+
+  .learn-lb-score {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 2px 0;
+    border-top: 1px dashed var(--border);
+    text-align: left;
+  }
+
+  .learn-lb-score-main {
+    font-size: 13.5px;
+  }
+}
+
+@media (max-width: 390px) {
+  .learn-lb-sort-pill {
+    font-size: 10.5px;
+    padding: 6px 2px;
+  }
+
+  .learn-lb-avatar {
+    width: 30px;
+    height: 30px;
     border-radius: 10px;
     font-size: 13px;
   }
