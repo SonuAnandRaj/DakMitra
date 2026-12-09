@@ -2847,3 +2847,183 @@ function clearBackgroundJobs() {
   backgroundJobs = [];
   renderBackgroundJobPill();
 }
+
+// --- SHARED ADDRESS DETAILS & GOOGLE MAPS HELPERS (BOOT-AVAILABLE) ---
+const PO_INFO_MAPS_URL_RE =
+  /^https?:\/\/((www\.|m\.)?google\.[a-z]{2,3}(\.[a-z]{2})?\/maps([/?#].*)?|maps\.google\.[a-z]{2,3}(\.[a-z]{2})?([/?#].*)?|(www\.)?goo\.gl\/maps\/.+|maps\.app\.goo\.gl\/.+)$/i;
+const PO_INFO_COORDS_RE =
+  /^([-+]?\d{1,2}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)$/;
+const PO_INFO_GEO_RE =
+  /^geo:([-+]?\d{1,2}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)([?;].*)?$/i;
+
+function getPostOfficeDetail(postOfficeId) {
+  if (
+    postOfficeId === undefined ||
+    postOfficeId === null ||
+    postOfficeId === ""
+  ) {
+    return null;
+  }
+  if (typeof hydratePostOfficeDetailsFromCache === "function") {
+    hydratePostOfficeDetailsFromCache();
+  }
+  const idNum = Number(postOfficeId);
+  if (
+    Number.isFinite(idNum) &&
+    typeof postOfficeDetailsByPoIdMap !== "undefined"
+  ) {
+    return postOfficeDetailsByPoIdMap.get(idNum) || null;
+  }
+  return null;
+}
+
+function normalizePoMapInput(rawValue) {
+  const trimmed = String(rawValue || "").trim();
+  if (!trimmed) return { ok: true, value: "" };
+
+  // Extract URL from Android Google Maps "Share -> Copy" text (e.g. "Place Name https://maps.app.goo.gl/...")
+  const urlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+  const candidate = urlMatch ? urlMatch[0] : trimmed;
+
+  const coordMatch = candidate.match(PO_INFO_COORDS_RE);
+  if (coordMatch) {
+    const lat = Number(coordMatch[1]);
+    const lng = Number(coordMatch[2]);
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return {
+        ok: false,
+        error: "Coordinates out of valid range (lat -90..90, lng -180..180).",
+      };
+    }
+    return {
+      ok: true,
+      value: `https://www.google.com/maps/search/?api=1&query=${coordMatch[1]},${coordMatch[2]}`,
+    };
+  }
+
+  const geoMatch = candidate.match(PO_INFO_GEO_RE);
+  if (geoMatch) {
+    const lat = Number(geoMatch[1]);
+    const lng = Number(geoMatch[2]);
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return {
+        ok: false,
+        error: "Coordinates out of valid range (lat -90..90, lng -180..180).",
+      };
+    }
+    return {
+      ok: true,
+      value: `https://www.google.com/maps/search/?api=1&query=${geoMatch[1]},${geoMatch[2]}`,
+    };
+  }
+
+  if (!/\s/.test(candidate) && PO_INFO_MAPS_URL_RE.test(candidate)) {
+    const httpsUrl = candidate.replace(/^http:\/\//i, "https://");
+    if (httpsUrl.length > 500) {
+      return {
+        ok: false,
+        error:
+          "Google Maps link is too long (max 500 chars). Use the Share short link.",
+      };
+    }
+    return { ok: true, value: httpsUrl };
+  }
+
+  return {
+    ok: false,
+    error: "Please enter a valid Google Maps link or coordinates (lat, lng).",
+  };
+}
+
+function extractSixDigitPincode(recordOrPin) {
+  const rawVal =
+    recordOrPin && typeof recordOrPin === "object"
+      ? recordOrPin.Pin ?? recordOrPin.pin ?? ""
+      : recordOrPin ?? "";
+  const rawPin = String(rawVal).trim();
+  if (/^\d{6}$/.test(rawPin)) return rawPin;
+  const match = rawPin.match(/\b(\d{6})\b/);
+  return match ? match[1] : "";
+}
+
+function buildFallbackGoogleMapsUrl(recordOrPin) {
+  const pin6 = extractSixDigitPincode(recordOrPin);
+  if (!pin6) {
+    return "https://www.google.com/maps";
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    pin6
+  )}`;
+}
+
+function resolvePoMapLaunchInfo(record, detailRow) {
+  const rawSaved = detailRow?.maps_url ? String(detailRow.maps_url).trim() : "";
+  if (rawSaved) {
+    const parsed = normalizePoMapInput(rawSaved);
+    if (parsed.ok && parsed.value) {
+      return {
+        url: parsed.value,
+        hasCustomLink: true,
+        label: `Saved Map Link:\n${parsed.value}`,
+      };
+    }
+  }
+  const pin6 = extractSixDigitPincode(record);
+  return {
+    url: buildFallbackGoogleMapsUrl(record),
+    hasCustomLink: false,
+    label: pin6
+      ? `No custom link — opens Google Maps for PIN ${pin6}`
+      : "No custom link or 6-digit PIN — opens Google Maps",
+  };
+}
+
+function hasCustomPoMapLink(postOfficeId) {
+  const det = getPostOfficeDetail(postOfficeId);
+  const rawSaved = det?.maps_url ? String(det.maps_url).trim() : "";
+  if (!rawSaved) return false;
+  const parsed = normalizePoMapInput(rawSaved);
+  return Boolean(parsed.ok && parsed.value);
+}
+
+function openRecordGoogleMaps(recordId, fallbackPin = "") {
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  const hasId =
+    recordId !== undefined && recordId !== null && String(recordId) !== "";
+  const rec = hasId
+    ? (cachedPostOffices || []).find(
+        (r) => String(r.id) === String(recordId)
+      ) || { id: recordId, Pin: fallbackPin }
+    : { Pin: fallbackPin };
+  const det = getPostOfficeDetail(rec?.id);
+  const { url, hasCustomLink } = resolvePoMapLaunchInfo(rec, det);
+  const pin6 = extractSixDigitPincode(rec);
+
+  if (!hasCustomLink && !pin6) {
+    showToast("⚠️ No map link or 6-digit PIN available.", "warning");
+    return;
+  }
+  if (navigator.vibrate) navigator.vibrate(16);
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function openPinGoogleMaps(pinValue) {
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  const pin6 = extractSixDigitPincode(pinValue);
+  if (!pin6) {
+    showToast("⚠️ Valid 6-digit PIN not available.", "warning");
+    return;
+  }
+  if (navigator.vibrate) navigator.vibrate(16);
+  window.open(
+    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+      pin6
+    )}`,
+    "_blank",
+    "noopener,noreferrer"
+  );
+}

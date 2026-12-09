@@ -1226,6 +1226,17 @@ body.keyboard-open #view-learn #learn-display-area {
   border-radius: 14px;
   background: var(--bg);
   border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.mastery-weak-row.selected-chip {
+  border-color: var(--primary);
+  background: rgba(79, 70, 229, 0.08);
+}
+
+[data-theme="dark"] .mastery-weak-row.selected-chip {
+  background: rgba(129, 140, 248, 0.14);
 }
 
 .mastery-weak-info {

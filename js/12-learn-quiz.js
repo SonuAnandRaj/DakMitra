@@ -4543,17 +4543,39 @@ function finishLearnQuiz() {
 
   if (q.missedRecords.length > 0 && missedWrap && missedList && retryBtn) {
     missedList.innerHTML = q.missedRecords
-      .map(
-        (r) => `
-          <div class="mastery-weak-row">
+      .map((r) => {
+        const hasCustomMap =
+          typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(r.id);
+        return `
+          <div class="mastery-weak-row"
+               onclick="openDirectoryChipActions(this)"
+               data-record-id="${escapeHTML(r.id)}"
+               data-address="${escapeHTML(r.Address)}"
+               data-office="${escapeHTML(r.Office)}"
+               data-pin="${escapeHTML(r.Pin || "")}"
+               title="Tap for address options">
             <div class="mastery-weak-info">
               <strong>${escapeHTML(r.Address)}</strong>
-              <span>🏢 ${escapeHTML(r.Office)} • 📍 ${escapeHTML(
-          r.Pin || "N/A"
-        )}</span>
+              <span>
+                <span ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+                  r.Office
+                )}')" title="Double-tap to open in Directory">🏢 ${escapeHTML(
+          r.Office
+        )}</span> • <span ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
+          r.id
+        )}', '${escapeForOnclick(r.Pin || "")}')" title="${
+          hasCustomMap
+            ? "Custom map pin saved — double-tap to open in Google Maps"
+            : "Double-tap to open PIN in Google Maps"
+        }">📍 ${escapeHTML(r.Pin || "N/A")}${
+          hasCustomMap
+            ? `<span class="pin-map-dot" aria-hidden="true"></span>`
+            : ""
+        }</span>
+              </span>
             </div>
-          </div>`
-      )
+          </div>`;
+      })
       .join("");
     missedWrap.classList.remove("hidden");
     retryBtn.textContent = `🎯 Drill ${q.missedRecords.length} Missed ${
@@ -4850,13 +4872,36 @@ function renderMasteryWeakList(progOverride = null) {
     .slice(0, 8)
     .map(({ record, card }) => {
       const missText = card.misses === 1 ? "1 miss" : `${card.misses} misses`;
+      const hasCustomMap =
+        typeof hasCustomPoMapLink === "function" &&
+        hasCustomPoMapLink(record.id);
       return `
-        <div class="mastery-weak-row">
+        <div class="mastery-weak-row"
+             onclick="openDirectoryChipActions(this)"
+             data-record-id="${escapeHTML(record.id)}"
+             data-address="${escapeHTML(record.Address)}"
+             data-office="${escapeHTML(record.Office)}"
+             data-pin="${escapeHTML(record.Pin || "")}"
+             title="Tap for address options">
           <div class="mastery-weak-info">
             <strong>${escapeHTML(record.Address)}</strong>
-            <span>🏢 ${escapeHTML(record.Office)} • 📍 ${escapeHTML(
-        record.Pin || "N/A"
-      )}</span>
+            <span>
+              <span ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+                record.Office
+              )}')" title="Double-tap to open in Directory">🏢 ${escapeHTML(
+        record.Office
+      )}</span> • <span ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
+        record.id
+      )}', '${escapeForOnclick(record.Pin || "")}')" title="${
+        hasCustomMap
+          ? "Custom map pin saved — double-tap to open in Google Maps"
+          : "Double-tap to open PIN in Google Maps"
+      }">📍 ${escapeHTML(record.Pin || "N/A")}${
+        hasCustomMap
+          ? `<span class="pin-map-dot" aria-hidden="true"></span>`
+          : ""
+      }</span>
+            </span>
           </div>
           <span class="mastery-miss-pill">${missText}</span>
         </div>`;

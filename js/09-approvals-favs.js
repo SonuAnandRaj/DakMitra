@@ -74,7 +74,11 @@ function renderFavorites() {
     .map((f) => {
       const live = liveById.get(String(f.id));
       const prio = live ? Number(live.priority ?? 0) : "none";
-      return `${f.id}|${f.address}|${f.office}|${f.pin}|${prio}`;
+      const hasCustomMap =
+        typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(f.id)
+          ? 1
+          : 0;
+      return `${f.id}|${f.address}|${f.office}|${f.pin}|${prio}|${hasCustomMap}`;
     })
     .join(";");
 
@@ -108,24 +112,46 @@ function renderFavorites() {
         ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
         : getVerifiedBadgeHTML(false, liveRec)
       : "";
+    const hasCustomMap =
+      typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id);
 
     html += `
-        <li class="list-item" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
+        <li class="list-item"
+            onclick="openDirectoryChipActions(this)"
+            data-record-id="${escapeHTML(row.id)}"
+            data-address="${escapeHTML(row.address)}"
+            data-office="${escapeHTML(row.office)}"
+            data-pin="${escapeHTML(row.pin || "")}"
+            style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
           <div style="flex: 1 1 200px;">
             <div class="office-title">${escapeHTML(
               row.address
             )}${statusBadgeHtml}</div>
             <div class="sub-office">
-              <span class="badge badge-primary">🏢 ${escapeHTML(
+              <span class="badge badge-primary" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
                 row.office
-              )}</span>
-              <span class="badge">📍 ${escapeHTML(row.pin) || "N/A"}</span>
+              )}')" title="Double-tap to open in Directory">${
+      DM_ICONS.office
+    }${escapeHTML(row.office)}</span>
+              <span class="badge pin-map-badge${
+                hasCustomMap ? " has-custom-map" : ""
+              }" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
+      row.id
+    )}', '${escapeForOnclick(row.pin || "")}')" title="${
+      hasCustomMap
+        ? "Custom map pin saved — double-tap to open in Google Maps"
+        : "Double-tap to open PIN in Google Maps"
+    }">${DM_ICONS.pin}${escapeHTML(row.pin) || "N/A"}${
+      hasCustomMap ? `<span class="pin-map-dot" aria-hidden="true"></span>` : ""
+    }</span>
             </div>
           </div>
           <div style="display: flex; justify-content: flex-end;">
-            <button onclick="toggleFavorite('${row.id}', '${escapeForOnclick(
-      row.address
-    )}', '${escapeForOnclick(row.office)}', '${escapeForOnclick(
+            <button onclick="event.stopPropagation(); if (typeof closeAllDirectoryActionTrays === 'function') closeAllDirectoryActionTrays(); toggleFavorite('${escapeForOnclick(
+              row.id
+            )}', '${escapeForOnclick(row.address)}', '${escapeForOnclick(
+      row.office
+    )}', '${escapeForOnclick(
       row.pin
     )}', null)" class="toolbar-btn" style="padding: 6px 12px; font-size: 13px; font-weight: 600; border: 1px solid transparent; border-radius: 8px; cursor: pointer; transition: 0.2s; color: #f59e0b; background-color: rgba(245, 158, 11, 0.1); display: inline-flex; align-items: center; justify-content: center; gap: 4px;">
               ${ICON_STAR_FILLED} Saved

@@ -1227,6 +1227,23 @@ function persistPostOfficeDetailsCache() {
   }
 }
 
+function notifyPostOfficeDetailsChanged() {
+  if (typeof refreshPoInfoModalIfOpen === "function") {
+    refreshPoInfoModalIfOpen();
+  }
+  if (typeof refreshSearchInPlace === "function") {
+    refreshSearchInPlace(true);
+  }
+  if (
+    document.getElementById("view-favorites")?.classList.contains("active") &&
+    typeof renderFavorites === "function"
+  ) {
+    renderFavorites();
+  } else {
+    window.markViewDirty?.("favorites");
+  }
+}
+
 function upsertLocalPostOfficeDetail(row) {
   const poId = Number(row && row.post_office_id);
   if (!Number.isFinite(poId) || poId <= 0) return;
@@ -1251,10 +1268,7 @@ function upsertLocalPostOfficeDetail(row) {
   postOfficeDetailsByPoIdMap.set(poId, cleanItem);
   cachedPostOfficeDetails = Array.from(postOfficeDetailsByPoIdMap.values());
   persistPostOfficeDetailsCache();
-
-  if (typeof refreshPoInfoModalIfOpen === "function") {
-    refreshPoInfoModalIfOpen();
-  }
+  notifyPostOfficeDetailsChanged();
 }
 
 function removeLocalPostOfficeDetail(rowOrPoId) {
@@ -1267,10 +1281,7 @@ function removeLocalPostOfficeDetail(rowOrPoId) {
   postOfficeDetailsByPoIdMap.delete(poId);
   cachedPostOfficeDetails = Array.from(postOfficeDetailsByPoIdMap.values());
   persistPostOfficeDetailsCache();
-
-  if (typeof refreshPoInfoModalIfOpen === "function") {
-    refreshPoInfoModalIfOpen();
-  }
+  notifyPostOfficeDetailsChanged();
 }
 
 async function fetchPostOfficeDetailsBackground() {
@@ -1303,9 +1314,7 @@ async function fetchPostOfficeDetailsBackground() {
         localStorage.setItem(PO_DETAILS_CACHE_KEY, newJson);
       } catch (_) {}
 
-      if (typeof refreshPoInfoModalIfOpen === "function") {
-        refreshPoInfoModalIfOpen();
-      }
+      notifyPostOfficeDetailsChanged();
     }
     return true;
   } catch (err) {

@@ -1871,7 +1871,11 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
               <span class="search-office-type-tag">${officeType}</span>
             </div>
             <div class="search-office-card-meta">
-              <span>📍 ${escapeHTML(item.pin || "N/A")}</span>
+              <span class="search-office-pin is-map-pin" ondblclick="event.stopPropagation(); openPinGoogleMaps('${escapeForOnclick(
+                item.pin || ""
+              )}')" title="Double-tap to open PIN in Google Maps">📍 ${escapeHTML(
+        item.pin || "N/A"
+      )}</span>
               <span class="meta-dot">•</span>
               ${metaSubHtml}
             </div>
@@ -1935,6 +1939,10 @@ function getSearchResultSignature(result, highlightQuery) {
   const row = result.item;
   const refs =
     typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(row.id) : [];
+  const hasCustomMap =
+    typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id)
+      ? 1
+      : 0;
   const matchKeys = Array.isArray(result.matches)
     ? result.matches.map((m) => m.key).join(",")
     : "";
@@ -1942,7 +1950,7 @@ function getSearchResultSignature(result, highlightQuery) {
     row.Pin ?? ""
   }|${Number(row.priority ?? 0)}|${refs.length}|${
     refs[0]?.path || ""
-  }|${matchKeys}|${highlightQuery}`;
+  }|${hasCustomMap}|${matchKeys}|${highlightQuery}`;
 }
 
 function getMatchedOfficesSignature(matchedOffices, activeQuery) {
@@ -2094,6 +2102,9 @@ function buildSearchListItemHTML(result) {
       </button>`
     : "";
 
+  const hasCustomMap =
+    typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id);
+
   const sideActionsHtml =
     priorityToggleHtml || refToggleHtml || verifyToggleHtml
       ? `<div class="search-card-side-actions">${priorityToggleHtml}${refToggleHtml}${verifyToggleHtml}</div>`
@@ -2115,13 +2126,19 @@ function buildSearchListItemHTML(result) {
             <div class="sub-office">
               <span class="badge badge-primary" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
                 row.Office
-              )}')" title="Double-click to open in Directory">${
+              )}')" title="Double-tap to open in Directory">${
     DM_ICONS.office
   }${officeHtml}</span>
-              <span class="badge" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
-                row.Office
-              )}')" title="Double-click to open in Directory">${DM_ICONS.pin}${
-    PinHtml || "N/A"
+              <span class="badge pin-map-badge${
+                hasCustomMap ? " has-custom-map" : ""
+              }" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
+    row.id
+  )}', '${escapeForOnclick(row.Pin || "")}')" title="${
+    hasCustomMap
+      ? "Custom map pin saved — double-tap to open in Google Maps"
+      : "Double-tap to open PIN in Google Maps"
+  }">${DM_ICONS.pin}${PinHtml || "N/A"}${
+    hasCustomMap ? `<span class="pin-map-dot" aria-hidden="true"></span>` : ""
   }</span>
             </div>
           </div>
@@ -2210,6 +2227,9 @@ function buildSearchTableRowHTML(result) {
       </button>`
     : "";
 
+  const hasCustomMap =
+    typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id);
+
   const tableActionsHtml =
     tablePriorityBtn || tableRefBtn || tableVerifyBtn
       ? `<div class="table-row-actions">${tablePriorityBtn}${tableRefBtn}${tableVerifyBtn}</div>`
@@ -2229,13 +2249,21 @@ function buildSearchTableRowHTML(result) {
                 </td>
                 <td style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
                   row.Office
-                )}')" title="Double-click to open in Directory">
+                )}')" title="Double-tap to open in Directory">
                    ${officeHtml}
                 </td>
-                <td style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
-                  row.Office
-                )}')" title="Double-click to open in Directory">
-                   ${PinHtml || "-"}
+                <td class="pin-map-cell${
+                  hasCustomMap ? " has-custom-map" : ""
+                }" style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
+    row.id
+  )}', '${escapeForOnclick(row.Pin || "")}')" title="${
+    hasCustomMap
+      ? "Custom map pin saved — double-tap to open in Google Maps"
+      : "Double-tap to open PIN in Google Maps"
+  }">
+                   ${PinHtml || "-"}${
+    hasCustomMap ? `<span class="pin-map-dot" aria-hidden="true"></span>` : ""
+  }
                 </td>
              </tr>`;
 }

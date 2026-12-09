@@ -786,7 +786,11 @@ function buildDirectoryTableRowHTML(data, activeQuery, smartSuffix) {
         data-office="${escapeHTML(data.office)}"
         data-pin="${escapeHTML(data.pin || "")}">
         <td>${DM_ICONS.office}${officeTitleHtml}</td>
-        <td>${DM_ICONS.pin}${pinDisplayHtml}</td>
+        <td class="pin-map-cell" ondblclick="event.stopPropagation(); openPinGoogleMaps('${escapeForOnclick(
+          data.pin || ""
+        )}')" title="Double-tap to open PIN in Google Maps">${
+    DM_ICONS.pin
+  }${pinDisplayHtml}</td>
       <td><span class="dir-office-count-pill">${countLabel}</span></td>
     </tr>`;
 }
@@ -852,9 +856,11 @@ function buildDirectoryCardHTML(data, activeQuery, smartSuffix) {
     shownCount === 1 ? "Address" : "Addresses"
   }">${countBadgeText}</span>
         </div>
-        <span class="directory-office-pin">${
-          DM_ICONS.pin
-        }${pinDisplayHtml}</span>
+        <span class="directory-office-pin is-map-pin" ondblclick="event.stopPropagation(); openPinGoogleMaps('${escapeForOnclick(
+          data.pin || ""
+        )}')" title="Double-tap to open PIN in Google Maps">${
+    DM_ICONS.pin
+  }${pinDisplayHtml}</span>
           </div>
 
           <div class="directory-header-actions">
@@ -1649,7 +1655,7 @@ function closeAllDirectoryActionTrays() {
   }
   document
     .querySelectorAll(
-      ".directory-address-chip.selected-chip, .list-item.selected-chip, .dir-table-row.selected-chip"
+      ".directory-address-chip.selected-chip, .list-item.selected-chip, .dir-table-row.selected-chip, .mastery-weak-row.selected-chip"
     )
     .forEach((c) => c.classList.remove("selected-chip"));
 }
@@ -1909,7 +1915,9 @@ document.addEventListener(
       return;
 
     if (
-      e.target.closest(".directory-address-chip, .list-item, .dir-table-row")
+      e.target.closest(
+        ".directory-address-chip, .list-item, .dir-table-row, .mastery-weak-row"
+      )
     ) {
       e.stopPropagation();
       e.preventDefault();
@@ -1918,12 +1926,16 @@ document.addEventListener(
   true
 );
 
-document
-  .getElementById("directory-display-area")
-  ?.addEventListener("scroll", closeAllDirectoryActionTrays, { passive: true });
-document
-  .getElementById("results-display-area")
-  ?.addEventListener("scroll", closeAllDirectoryActionTrays, { passive: true });
+document.addEventListener(
+  "scroll",
+  (e) => {
+    const bar = document.getElementById("directory-floating-bar");
+    if (!bar || !bar.classList.contains("open")) return;
+    if (e.target instanceof Element && bar.contains(e.target)) return;
+    closeAllDirectoryActionTrays();
+  },
+  { capture: true, passive: true }
+);
 
 // --- OFFICE STAFF DETAILS MODAL (BO / SO / HO CRUD) ---
 let activeOfficeRecord = null;
@@ -2758,94 +2770,9 @@ function closeOfficeDetailsModal() {
 }
 
 // --- ADDRESS INFO MODAL (DESCRIPTION, MAP & OFFICE STAFF) ---
+// Shared map/detail helpers live in 02-utils.js (boot-available for Search, Favorites & Learn)
 let activePoInfoRecordId = null;
 let poInfoBusy = false;
-
-const PO_INFO_MAPS_URL_RE =
-  /^https?:\/\/((www\.|m\.)?google\.[a-z]{2,3}(\.[a-z]{2})?\/maps([/?#].*)?|maps\.google\.[a-z]{2,3}(\.[a-z]{2})?([/?#].*)?|(www\.)?goo\.gl\/maps\/.+|maps\.app\.goo\.gl\/.+)$/i;
-const PO_INFO_COORDS_RE =
-  /^([-+]?\d{1,2}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)$/;
-const PO_INFO_GEO_RE =
-  /^geo:([-+]?\d{1,2}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)([?;].*)?$/i;
-
-function getPostOfficeDetail(postOfficeId) {
-  if (
-    postOfficeId === undefined ||
-    postOfficeId === null ||
-    postOfficeId === ""
-  ) {
-    return null;
-  }
-  if (typeof hydratePostOfficeDetailsFromCache === "function") {
-    hydratePostOfficeDetailsFromCache();
-  }
-  const idNum = Number(postOfficeId);
-  if (
-    Number.isFinite(idNum) &&
-    typeof postOfficeDetailsByPoIdMap !== "undefined"
-  ) {
-    return postOfficeDetailsByPoIdMap.get(idNum) || null;
-  }
-  return null;
-}
-
-function normalizePoMapInput(rawValue) {
-  const trimmed = String(rawValue || "").trim();
-  if (!trimmed) return { ok: true, value: "" };
-
-  // Extract URL from Android Google Maps "Share -> Copy" text (e.g. "Place Name https://maps.app.goo.gl/...")
-  const urlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
-  const candidate = urlMatch ? urlMatch[0] : trimmed;
-
-  const coordMatch = candidate.match(PO_INFO_COORDS_RE);
-  if (coordMatch) {
-    const lat = Number(coordMatch[1]);
-    const lng = Number(coordMatch[2]);
-    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      return {
-        ok: false,
-        error: "Coordinates out of valid range (lat -90..90, lng -180..180).",
-      };
-    }
-    return {
-      ok: true,
-      value: `https://www.google.com/maps/search/?api=1&query=${coordMatch[1]},${coordMatch[2]}`,
-    };
-  }
-
-  const geoMatch = candidate.match(PO_INFO_GEO_RE);
-  if (geoMatch) {
-    const lat = Number(geoMatch[1]);
-    const lng = Number(geoMatch[2]);
-    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      return {
-        ok: false,
-        error: "Coordinates out of valid range (lat -90..90, lng -180..180).",
-      };
-    }
-    return {
-      ok: true,
-      value: `https://www.google.com/maps/search/?api=1&query=${geoMatch[1]},${geoMatch[2]}`,
-    };
-  }
-
-  if (!/\s/.test(candidate) && PO_INFO_MAPS_URL_RE.test(candidate)) {
-    const httpsUrl = candidate.replace(/^http:\/\//i, "https://");
-    if (httpsUrl.length > 500) {
-      return {
-        ok: false,
-        error:
-          "Google Maps link is too long (max 500 chars). Use the Share short link.",
-      };
-    }
-    return { ok: true, value: httpsUrl };
-  }
-
-  return {
-    ok: false,
-    error: "Please enter a valid Google Maps link or coordinates (lat, lng).",
-  };
-}
 
 function getPoInfoStaffCount(record, officeType) {
   if (!record || !officeType) return 0;
@@ -2903,45 +2830,6 @@ function getPoInfoStaffCount(record, officeType) {
   }
 
   return regStaff.length + manualCount;
-}
-
-function extractSixDigitPincode(record) {
-  const rawPin = String(record?.Pin ?? "").trim();
-  if (/^\d{6}$/.test(rawPin)) return rawPin;
-  const match = rawPin.match(/\b(\d{6})\b/);
-  return match ? match[1] : "";
-}
-
-function buildFallbackGoogleMapsUrl(record) {
-  const pin6 = extractSixDigitPincode(record);
-  if (!pin6) {
-    return "https://www.google.com/maps";
-  }
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    pin6
-  )}`;
-}
-
-function resolvePoMapLaunchInfo(record, detailRow) {
-  const rawSaved = detailRow?.maps_url ? String(detailRow.maps_url).trim() : "";
-  if (rawSaved) {
-    const parsed = normalizePoMapInput(rawSaved);
-    if (parsed.ok && parsed.value) {
-      return {
-        url: parsed.value,
-        hasCustomLink: true,
-        label: `Saved Map Link:\n${parsed.value}`,
-      };
-    }
-  }
-  const pin6 = extractSixDigitPincode(record);
-  return {
-    url: buildFallbackGoogleMapsUrl(record),
-    hasCustomLink: false,
-    label: pin6
-      ? `No custom link — opens Google Maps for PIN ${pin6}`
-      : "No custom link or 6-digit PIN — opens Google Maps",
-  };
 }
 
 function showPoInfoMenuMode() {
