@@ -1,4 +1,4 @@
-# DakMitra — Architecture & AI Context Guide (v1.1.0)
+# DakMitra — Architecture & AI Context Guide (v1.2.0)
 
 > **Purpose of this document:** Provide any AI coding assistant or developer with a complete, accurate mental model of the **DakMitra** PWA so edits can be made safely without breaking global dependencies, CSS cascade order, offline caching, role permissions, or user/admin/superadmin workflows.
 
@@ -29,7 +29,7 @@
 ```text
 dakmitra/
 ├── index.html                  # App shell, active views, deferred <template> views/modals & 2 inline 0ms pre-paint scripts
-├── manifest.json               # PWA manifest (v1.1.0)
+├── manifest.json               # PWA manifest (v1.2.0)
 ├── sw.js                       # Service Worker (po-directory-* app shell + dakmitra-batch-refs-v1 + dakmitra-vendor-cdn-v3)
 ├── icon-192.png                # PWA icon (192x192)
 ├── icon-512.png                # PWA icon (512x512)
@@ -37,8 +37,9 @@ dakmitra/
 ├── dakmitra_design.md          # Unified design tokens, z-index map & animation guide
 ├── PROJECT_MAP.md              # Quick-reference map of files, modules & backend objects
 ├── Edge Functions/
-│   ├── ai-postal-search.txt    # Authenticated Gemini AI postal routing estimation
-│   └── superadmin-auth-ops.txt # Superadmin auth ops (single & bulk approve/verify, password reset, safe delete)
+│   ├── ai-postal-search.txt          # Authenticated Gemini AI postal routing estimation
+│   ├── generate-office-mnemonics.txt # Superadmin-only Gemini generator for Hindi/Hinglish SO memory tricks
+│   └── superadmin-auth-ops.txt       # Superadmin auth ops (single & bulk approve/verify, password reset, safe delete)
 ├── css/
 │   ├── 01-base-layout.css      # Design tokens, OLED dark theme, reset, app bar, sidebar, bottom nav, scroll-lock
 │   ├── 02-components.css       # Unified .dm-* primitives, modals, rich confirm summaries, auto-clear inputs, toasts, autocomplete, skeletons, splash
@@ -47,17 +48,17 @@ dakmitra/
 │   ├── 04-learn.css            # Non-blocking Learn & Quiz (3-way tabs, mastery ring, 3D flashcards, quiz modes, analytics, leaderboard)
 │   └── 05-superadmin.css       # Non-blocking Superadmin Console, scrollable tab bar, announcement banner, user cards, bulk bar, auth alerts & DB explorer
 └── js/
-    ├── 01-config.js            # Version (1.1.0 / #104), APP_CHANGELOG, Supabase/Fuse loaders, live appConfig, shared state
+    ├── 01-config.js            # Version (1.2.0 / #105), APP_CHANGELOG, Supabase/Fuse loaders, live appConfig, shared state (incl. cachedOfficeMnemonics)
     ├── 02-utils.js             # Escaping, Lie-Fi probe, ensureOnline(), toasts, button states, rich confirm dialogs, phonetic key, batch reference helpers & pre-upload analyzer
-    ├── 03-ui-shell.js          # Splash, theme, SW updates, Changelog modal, Help search, unified Escape/Back modal closer, keyboard & scroll-lock, collapsible heroes, swipe/Enter nav & global auto-clear inputs
-    ├── 04-data-sync.js         # sync_meta-gated sync for post_offices, delivery_offices, branch_office_staff & duplicate_resolutions; Realtime sync & offline-to-online hydration
+    ├── 03-ui-shell.js          # Splash, theme, SW updates & 1-tap update banner, Changelog modal, Help search, dynamic app bar, unified Escape/Back modal closer, keyboard & scroll-lock, collapsible heroes, swipe/Enter nav, auto-clear inputs & password eye toggles
+    ├── 04-data-sync.js         # sync_meta-gated sync for post_offices, delivery_offices, branch_office_staff, duplicate_resolutions, office_mnemonics & ref index; Realtime sync & offline-to-online hydration
     ├── 05-auth-profile.js      # Sign in/up, 6-digit OTP Forgot Password, Change Password, strict device_id enforcement, Passkeys, Storage avatars (512x512), Cropper, Lightbox, Employees & User Profile modal
     ├── 06-search-ai.js         # 2-stage 5-pool phonetic + fuzzy search engine, pinned Delivery Office cards, filter pills, history, voice/TTS, AI fallback, copy/CSV
-    ├── 07-directory-staff.js   # Directory Cards/Table, full search & category chips, floating bar, BO/SO/HO & delivery_offices staff CRUD, 1-tap & Bulk Priority/Verify, Quick-Add/Delete, Cross-Office Duplicates Audit
+    ├── 07-directory-staff.js   # Directory Cards/Table (collapsible village chips), full search & category chips, floating bar, BO/SO/HO & delivery_offices staff CRUD, 1-tap & Bulk Priority/Verify, Quick-Add/Delete, Cross-Office Duplicates Audit
     ├── 08-records-upload.js    # Inline Edit modal, Delete, Record History audit & Admin Undo, Manual/Bulk/Excel upload, Past Batches Manager, Shared Reference Library & unified Office autocomplete
     ├── 09-approvals-favs.js    # Saved Favorites & server-side Approvals (Pending/Resolved, voting, Admin Undo/Restore/Batch Undo/Re-open, deep-linking)
     ├── 11-feedback.js          # Report & Suggest Hub (bugs, features, upvotes, compressed screenshots, diagnostics, admin triage)
-    ├── 12-learn-quiz.js        # Leitner spaced-repetition flashcards with Smart Mix traps, 3-mode Quiz engine, Mastery analytics, cloud sync & Division Leaderboard
+    ├── 12-learn-quiz.js        # Leitner spaced-repetition flashcards with Smart Mix traps, Real Letter Mode, Memory Tricks & Mini-Stories (Recall & Editor modals), 3-mode Quiz engine, Mastery analytics, cloud sync & Division Leaderboard
     ├── 13-superadmin.js        # Superadmin Console (access/export controls, diffed CMS + support channels, user approvals/roles/bulk actions, Auth Alerts, paginated DB explorer with array support, audit logs)
     ├── 14-ref-viewer.js        # Offline-cached Reference File Viewer (PDF.js, SheetJS, Images, batch address chips, exact + phonetic Find & Highlight)
     └── 10-settings-boot.js     # LOADED LAST: Settings, live CMS & Direct Support UI, cache clear, admin/superadmin checks, full Excel export, 0ms boot & session sync
@@ -86,10 +87,10 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ### `js/01-config.js` — Configuration, Live CMS Flags & Global State
 
-- **Version:** `APP_VERSION` (`"1.1.0"`), `APP_BUILD_CODE` (`"104"`), `APP_CHANGELOG`.
+- **Version:** `APP_VERSION` (`"1.2.0"`), `APP_BUILD_CODE` (`"105"`), `APP_CHANGELOG`.
 - **Supabase & SDK Loaders:** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `supabaseClient`, `initSupabaseClient()`, deduplicated `ensureSupabaseReady()`.
 - **Live App Config (`appConfig`):** Synced with `app_settings` (`dakmitra_app_config`). Exposes `canExportCSV()`, `canCopyResults()`, `canExportExcel()`, `getCommunityVoteThreshold()`, and `getSupportContactConfig()`.
-- **Shared State:** Normalized caches (`cachedPostOffices`, `cachedDeliveryOffices`, `deliveryOfficeByIdMap`, `deliveryOfficeByKeyMap`, `cachedBranchOfficeStaff`, `branchOfficeStaffByPoIdMap`, `cachedDuplicateResolutions`, `duplicateResolutionByKeyMap`), `approvalsCache`, and role flags.
+- **Shared State:** Normalized caches (`cachedPostOffices`, `cachedDeliveryOffices`, `deliveryOfficeByIdMap`, `deliveryOfficeByKeyMap`, `cachedBranchOfficeStaff`, `branchOfficeStaffByPoIdMap`, `cachedDuplicateResolutions`, `duplicateResolutionByKeyMap`, `cachedOfficeMnemonics`, `officeMnemonicByOfficeIdMap`), `approvalsCache`, and role flags.
 
 ### `js/02-utils.js` — Core Utilities, Phonetic Engine & Shared Helpers
 
@@ -100,13 +101,13 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ### `js/03-ui-shell.js` — App Shell, Navigation & Native-Feel UX
 
-- **Splash, Theme, Changelog & Help:** `showSplashScreen()`, `hideSplashScreen()`, `initAppVersion()`, `checkForAppUpdate()`, `openChangelogModal()`, `filterHelpGuide()`, `applyTheme()`, SW registration (`./sw.js`).
+- **Splash, Theme, Changelog & Help:** `showSplashScreen()`, `hideSplashScreen()`, `initAppVersion()`, `checkForAppUpdate()`, 1-tap PWA update banner (`showAppUpdatePrompt()`), `openChangelogModal()`, `filterHelpGuide()`, `applyTheme()`, SW registration (`./sw.js`).
 - **Unified Back & Escape Controller (`initPwaBackNavigation`):** Shares `MODAL_CLOSE_HANDLERS` across `Escape` and `popstate` so every modal runs its proper cleanup (revoking Object URLs, destroying `pdfDoc`, clearing recovery sessions). Intercepts modals → floating popover → sidebar → Learn quiz/sub-tab → previous view → root exit guard.
-- **Native UX Controllers:** `initGlobalKeyboardHandler()`, `initGlobalOverlayScrollLock()`, `createCollapsibleHero()`, `initSwipeNavigation()`, `initSidebarDragOpen()`, `initSmartEnterNavigation()`, `initInnerToOuterTopScrollChain()`, `initGlobalInputClearButtons()` (with `window.syncInputClearButton`), contextual top-bar Page Reset, and non-blocking Background Job pill (`runBackgroundJob()` / `#bg-job-pill` with Retry & Restore).
+- **Native UX Controllers:** Dynamic app bar (`updateAppBarHeader()` / `handleTopBarBack()`), `initGlobalKeyboardHandler()`, `initGlobalOverlayScrollLock()`, `createCollapsibleHero()`, `initSwipeNavigation()`, `initSidebarDragOpen()` (incl. swipe-left close), `initSmartEnterNavigation()`, `initGlobalInputClearButtons()` (with `window.syncInputClearButton`), `initGlobalPasswordToggles()`, contextual top-bar Page Reset, and non-blocking Background Job pill (`runBackgroundJob()` / `#bg-job-pill` with Retry & Restore).
 
 ### `js/04-data-sync.js` — Normalized Data Store, Indexing & Realtime Sync
 
-- **Normalized Caches:** `delivery_offices` (parent HO/SO/NSH/ICH + `is_home_hub` + PIN + staff), `branch_office_staff` (sparse BO/SO/HO contacts), `duplicate_resolutions`, compact `upload_batches` reference-file index (`get_post_office_ref_index`, warmed in idle slices), and slim `post_offices` rows hydrated in memory with `Office`/`Pin`.
+- **Normalized Caches:** `delivery_offices` (parent HO/SO/NSH/ICH + `is_home_hub` + PIN + staff), `branch_office_staff` (sparse BO/SO/HO contacts), `duplicate_resolutions`, `office_mnemonics` (shared Hindi/Hinglish memory tricks synced via `sync_meta`), compact `upload_batches` reference-file index (`get_post_office_ref_index`, warmed in idle slices), and slim `post_offices` rows hydrated in memory with `Office`/`Pin`.
 - **Boot & Session Protection:** Single-RPC `fetchBootState()` (`get_boot_state`) + `hasActiveSupabaseSession()` guard + `resolveProfileOfficeNames()` helper.
 - **Sync & Indexes:** `sync_meta`-gated `fetchFromServerBackground()`, `buildPinSuffixIndex()`, `parseSmartSearchQuery()`, cached `Fuse` pool, `searchIndexMap` warmed in background chunks, and registered-staff matching for Office Staff cards.
 - **Realtime & Reconnect:** Subscribes to `post_offices`, `delivery_offices`, `branch_office_staff`, `duplicate_resolutions`, `upload_batches`, `edit_requests`, `request_approvals`, `feedback_items`, `feedback_votes`, `app_settings`, `admins`, `profiles` (live-syncing Office Assignment & Office Admin status), and Superadmin `auth_alerts`.
@@ -144,7 +145,7 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ### `js/12-learn-quiz.js` — Spaced-Repetition Learn, Quiz & Mastery
 
-- 5-box Leitner flashcards with Smart Mix neighbor traps, **Real Letter Mode** (4 realistic envelope skins with wrong PIN/BO traps & Balanced/Traps-Only mix), 3-mode Quiz engine (Standard Sort, PIN Sniper, Spot Intruder), Mastery analytics, background cloud sync (`user_learning_progress`), and opt-in Division Leaderboard (excludes Unverified `-1` records).
+- 5-box Leitner flashcards with Smart Mix neighbor traps, spoiler-free memory clues, **Real Letter Mode** (4 realistic envelope skins with wrong PIN/BO traps & Balanced/Traps-Only mix), **Memory Tricks & Mini-Stories** (Hindi/Hinglish SO mascots, chunked scenes, Recall Test Mode, Quick-Recall modal, and Superadmin AI/Manual Editor via `generate-office-mnemonics`), 3-mode Quiz engine (Standard Sort, PIN Sniper with 3-digit Auto-Submit, Spot Intruder), GPU feedback FX, Mastery analytics, background cloud sync (`user_learning_progress`), and opt-in Division Leaderboard (excludes Unverified `-1` records).
 
 ### `js/13-superadmin.js` — Superadmin Console
 
@@ -152,7 +153,7 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ### `js/14-ref-viewer.js` — Offline-Cached Reference File Viewer
 
-- Cache-first `dakmitra-batch-refs-v1` Storage viewer for PDFs (`pdf.js`), Excel/CSV (`xlsx`), and Images with multi-file switcher, pinch-to-zoom/pan gestures, collapsible Batch Addresses strip (`get_batch_addresses` RPC), and exact + phonetic Find & Highlight with page/sheet jump.
+- Cache-first `dakmitra-batch-refs-v1` Storage viewer for PDFs (`pdf.js`), Excel/CSV (`xlsx`), and Images with multi-file switcher, pinch-to-zoom/pan gestures, collapsible Batch Addresses strip (`get_batch_addresses` RPC), and exact + phonetic Find & Highlight.
 
 ### `js/10-settings-boot.js` — Settings, Live CMS Enforcement & 0ms Boot (Loaded Last)
 
@@ -162,16 +163,17 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ## 5. Backend Contract (Supabase)
 
-### Database Tables (18)
+### Database Tables (19)
 
 | Table                    | Purpose & Key Columns                                                                                                                                                                                                                                                                                                                                                 |
-| :----------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| :----------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- |
 | `post_offices`           | Master directory (`id`, `Address`, `office_id`, `priority` [`-1`/`0`/`1`], `is_deleted`, `user_id`, `last_modified_by`, `last_approved_by`, `upload_method`, `batch_id`, `inserted_at`, `address_updated_at`)                                                                                                                                                         |
 | `post_offices_history`   | Audit log (`id`, `post_office_id`, `action`, `old_data`, `new_data`, `changed_by`, `approved_by`, `changed_at`, `reverted_at`, `reverted_by`, `revert_reason`)                                                                                                                                                                                                        |
 | `delivery_offices`       | Parent Delivery Office & Home Hub (`HO`/`SO`/`NSH`/`ICH`) directory & staff (`id`, `office_name`, `office_key`, `office_type`, `pin`, `is_home_hub`, `pm_*`, `spm_*`, `pa_list`, `mts_list`)                                                                                                                                                                          |
 | `branch_office_staff`    | Sparse `BO`/`SO`/`HO` staff contacts (`post_office_id`, `office_type`, `bpm_*`, `abpm_*`, `spm_*`, `pm_*`, `pa_list`, `mts_list`)                                                                                                                                                                                                                                     |
 | `duplicate_resolutions`  | Admin-reviewed cross-office duplicate groups (`match_key`, `match_type`, `status`, `resolved_office_ids` [`smallint[]`], `note`, `reviewed_by`, `reviewed_at`)                                                                                                                                                                                                        |
-| `sync_meta`              | Per-table sync version counters (`table_name`, `version`, `updated_at`)                                                                                                                                                                                                                                                                                               |
+| `office_mnemonics`       | Shared Hindi & Hinglish memory tricks per Delivery Office (`office_id`, `mascot_hi`, `mascot_rom`, `border_trap_hi`, `border_trap_rom`, `stories` [`jsonb`], `item_hooks` [`jsonb`], `updated_by`, `updated_at`)                                                                                                                                                      |
+| `sync_meta`              | Per-table sync version counters (`table_name`, `version`, `updated_at`)                                                                                                                                                                                                                                                                                               |     |
 | `upload_batches`         | Bulk/quick-add/Excel batch metadata & shared reference files (`id`, `upload_type`, `description`, `file_name`, `target_office`, `row_count`, `reverted_*`, `reference_path/name/mime/size/sha256`)                                                                                                                                                                    |
 | `edit_requests`          | Community queue (`id`, `post_office_id`, `action_type`, `original_data`, `proposed_data`, `status`, `requested_by`, `last_approved_by`, `reverted_at`, `reverted_by`, `revert_reason`)                                                                                                                                                                                |
 | `request_approvals`      | Votes per request (`request_id`, `approved_by`, `is_admin`, `approved_at`)                                                                                                                                                                                                                                                                                            |

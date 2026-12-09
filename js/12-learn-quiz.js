@@ -5055,10 +5055,13 @@ function practiceOfficeFromDirectory(officeName) {
     closeAllDirectoryActionTrays();
   }
 
+  pauseOrLeaveLearnView(true);
   learnState.officeScope = officeName;
   learnState.categoryFilter = LEARN_DEFAULT_CATEGORY;
   learnState.activeTab = "learn";
+  learnState.learnSubMode = "flashcards";
   resetLearnFlashcardDeck();
+  window.markViewDirty?.("learn");
 
   if (typeof switchDashboardView === "function") {
     switchDashboardView("learn");
@@ -6150,10 +6153,20 @@ async function generateOfficeMnemonicsWithAI(mode = "full") {
     }
 
     applyGeneratedMnemonicDraft(gen, isMissingOnly);
-    showToast(
-      "✨ Draft generated! Review and tap Save Tricks Live.",
-      "success"
-    );
+    const truncated = Number(data?.truncatedCount || 0);
+    if (truncated > 0) {
+      showToast(
+        `✨ Draft ready! ${truncated} more ${
+          truncated === 1 ? "address" : "addresses"
+        } left — tap ➕ Missing next.`,
+        "info"
+      );
+    } else {
+      showToast(
+        "✨ Draft generated! Review and tap Save Tricks Live.",
+        "success"
+      );
+    }
   } catch (err) {
     showToast("❌ " + (err?.message || "AI generation failed."), "error");
   } finally {

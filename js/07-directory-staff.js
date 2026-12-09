@@ -3669,6 +3669,7 @@ async function verifySingleRecord(recordId) {
       target_ids: [Number(recordId)],
     });
     if (error) throw error;
+    localStorage.removeItem("dakmitra_history_" + recordId);
   } catch (err) {
     const rollbackRow = cachedPostOffices.find(
       (r) => String(r.id) === String(recordId)
@@ -4797,6 +4798,7 @@ async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
         if (verifySet.has(idStr) && Number(row.priority) === -1) {
           row.priority = 0;
           updateSearchIndexRow(row);
+          localStorage.removeItem("dakmitra_history_" + idStr);
         } else if (
           unverifySet.has(idStr) &&
           Number(row.priority) === 0 &&
@@ -4804,6 +4806,7 @@ async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
         ) {
           row.priority = -1;
           updateSearchIndexRow(row);
+          localStorage.removeItem("dakmitra_history_" + idStr);
         }
       });
 
@@ -6129,7 +6132,7 @@ async function executeResolveDuplicateGroup(matchKey, status, note = "") {
       data?.resolution &&
       typeof upsertLocalDuplicateResolution === "function"
     ) {
-      upsertLocalDuplicateResolution(data.resolution);
+      upsertLocalDuplicateResolution(data.resolution, false);
     }
 
     const verifiedIds = Array.isArray(data?.verified_ids)
@@ -6141,6 +6144,7 @@ async function executeResolveDuplicateGroup(matchKey, status, note = "") {
         if (verifiedSet.has(String(row.id)) && Number(row.priority) === -1) {
           row.priority = 0;
           updateSearchIndexRow(row);
+          localStorage.removeItem("dakmitra_history_" + row.id);
         }
       });
       persistPostOfficeCache();

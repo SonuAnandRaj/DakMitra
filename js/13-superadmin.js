@@ -10,6 +10,7 @@ const saState = {
   selectedUserIds: new Set(),
   lastFilteredUserIds: [],
   alerts: [],
+  alertsDirty: false,
   alertFilter: "open",
   openAlertsCount: 0,
   alertRefreshTimer: null,
@@ -38,6 +39,7 @@ function resetSuperadminState() {
   saState.selectedUserIds.clear();
   saState.lastFilteredUserIds = [];
   saState.alerts = [];
+  saState.alertsDirty = false;
   syncSuperadminBulkUI();
   saState.alertFilter = "open";
   saState.openAlertsCount = 0;
@@ -2046,7 +2048,14 @@ const SA_ALERT_EVENT_META = {
 function openSuperadminAlerts() {
   if (!isCurrentUserSuperadmin) return;
   saState.activeTab = "alerts";
-  switchDashboardView("superadmin");
+  saState.alertsDirty = true;
+  const saView = document.getElementById("view-superadmin");
+  if (saView?.classList.contains("active")) {
+    switchSuperadminTab("alerts", { preserveScroll: false });
+  } else {
+    window.markViewDirty?.("superadmin");
+    switchDashboardView("superadmin");
+  }
 }
 
 function updateSuperadminAlertsBadge(count) {
@@ -2134,6 +2143,9 @@ function handleSuperadminAlertRealtimeEvent(payload) {
     saState.alertRefreshTimer = setTimeout(() => {
       loadSuperadminAlerts(true);
     }, 250);
+  } else {
+    saState.alertsDirty = true;
+    window.markViewDirty?.("superadmin");
   }
 }
 
@@ -2152,7 +2164,8 @@ function setSuperadminAlertFilter(filter) {
 async function loadSuperadminAlerts(force = false) {
   const listEl = document.getElementById("sa-alerts-list");
   if (!listEl) return;
-  if (!force && saState.alerts.length > 0) {
+  const shouldForce = Boolean(force || saState.alertsDirty);
+  if (!shouldForce && saState.alerts.length > 0) {
     renderSuperadminAlertsList();
     return;
   }
@@ -2176,6 +2189,7 @@ async function loadSuperadminAlerts(force = false) {
     );
     if (error) throw error;
     saState.alerts = Array.isArray(data) ? data : [];
+    saState.alertsDirty = false;
     renderSuperadminAlertsList();
     if (hasExisting && scrollArea) scrollArea.scrollTop = prevScroll;
     refreshSuperadminAlertsBadge();

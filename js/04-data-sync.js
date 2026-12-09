@@ -432,13 +432,14 @@ function loadDuplicateResolutionsFromCache() {
   return false;
 }
 
-function upsertLocalDuplicateResolution(row) {
+function upsertLocalDuplicateResolution(row, notify = true) {
   if (!row || !row.match_key) return;
   const key = String(row.match_key).toLowerCase();
   const idx = cachedDuplicateResolutions.findIndex(
     (r) => String(r.match_key || "").toLowerCase() === key
   );
   if (idx > -1) {
+    if (isRowDataUnchanged(cachedDuplicateResolutions[idx], row)) return;
     cachedDuplicateResolutions[idx] = {
       ...cachedDuplicateResolutions[idx],
       ...row,
@@ -448,9 +449,12 @@ function upsertLocalDuplicateResolution(row) {
   }
   rebuildDuplicateResolutionsMap();
   persistDuplicateResolutionsCache();
+  if (notify && typeof onDuplicateResolutionsUpdated === "function") {
+    onDuplicateResolutionsUpdated();
+  }
 }
 
-function removeLocalDuplicateResolution(matchKey) {
+function removeLocalDuplicateResolution(matchKey, notify = true) {
   const key = String(matchKey || "")
     .trim()
     .toLowerCase();
@@ -462,6 +466,9 @@ function removeLocalDuplicateResolution(matchKey) {
   if (cachedDuplicateResolutions.length === beforeLen) return;
   rebuildDuplicateResolutionsMap();
   persistDuplicateResolutionsCache();
+  if (notify && typeof onDuplicateResolutionsUpdated === "function") {
+    onDuplicateResolutionsUpdated();
+  }
 }
 
 const EMPTY_POST_OFFICE_REFS = Object.freeze([]);
