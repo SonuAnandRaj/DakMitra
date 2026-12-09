@@ -2011,6 +2011,9 @@ function clearSessionCachesAndState() {
   membersDirectoryData = [];
   membersDirectoryLoaded = false;
   if (typeof userProfileCache !== "undefined") userProfileCache.clear();
+  if (typeof resetContributionsState === "function") {
+    resetContributionsState();
+  }
 
   if (typeof resetAllViewRenderState === "function") {
     resetAllViewRenderState();
@@ -2397,6 +2400,13 @@ function renderUserProfileUI(profileData, userEmail) {
       el.textContent = initial;
     }
   });
+
+  if (typeof loadMyProfileContributions === "function") {
+    const isProfileOpen = Boolean(
+      document.getElementById("view-profile")?.classList.contains("active")
+    );
+    loadMyProfileContributions(false, !isProfileOpen);
+  }
 
   pingUserLastSeen(false);
 }
@@ -3706,9 +3716,10 @@ function renderUserProfileModalContent(profile, isOfflineBasic = false) {
   <div class="sidebar-designation" style="margin: 0 auto 4px; font-size: 12px; padding: 5px 12px;">
     ${escapeHTML(designation)}
   </div>
+  ${buildUserModalContributionHeaderHTML(profile)}
 </div>
 
-${statsHtml}
+${statsHtml}${buildUserModalBadgesHTML(profile)}
 
 <div class="profile-info-grid" style="padding: 14px 20px 18px;">
   <div class="profile-detail-box">
@@ -3802,16 +3813,34 @@ async function openUserProfileModal(userId, fallbackName = "") {
 
   try {
     await ensureSupabaseReady();
-    const { data, error } = await supabaseClient.rpc(
-      "get_user_public_profile",
-      { target_user_id: userId }
-    );
-    if (error) throw error;
+    const [profileRes, contribRes] = await Promise.all([
+      supabaseClient.rpc("get_user_public_profile", {
+        target_user_id: userId,
+      }),
+      supabaseClient
+        .rpc("get_user_contributions", {
+          p_target_user_id: userId,
+          p_period: "all_time",
+        })
+        .then((r) => r)
+        .catch(() => ({ data: null, error: null })),
+    ]);
 
-    const profile = Array.isArray(data) ? data[0] : data;
+    if (profileRes.error) throw profileRes.error;
+
+    const profile = Array.isArray(profileRes.data)
+      ? profileRes.data[0]
+      : profileRes.data;
     if (!profile) {
       bodyEl.innerHTML = `<div style="padding: 40px 20px; color: var(--text-light); font-size: 14px;">Profile not found.</div>`;
       return;
+    }
+
+    const contribRow = Array.isArray(contribRes?.data)
+      ? contribRes.data[0]
+      : contribRes?.data;
+    if (contribRow && typeof contribRow === "object") {
+      profile._contributions = contribRow;
     }
 
     userProfileCache.set(cacheKey, { data: profile, ts: Date.now() });
@@ -3824,5 +3853,889 @@ async function openUserProfileModal(userId, fallbackName = "") {
     bodyEl.innerHTML = `<div style="padding: 40px 20px; color: #ef4444; font-size: 14px;">Error loading profile: ${escapeHTML(
       err.message
     )}</div>`;
+  }
+}
+
+// =========================================================
+// CONTRIBUTIONS, LEVELS, BADGES & TOP CONTRIBUTORS BOARD
+// =========================================================
+const CONTRIB_MY_CACHE_PREFIX = "dakmitra_my_contrib_";
+const CONTRIB_LB_CACHE_KEY = "dakmitra_contrib_lb_cache";
+const CONTRIB_CACHE_TTL_MS = 60 * 1000;
+
+const CONTRIB_LEVELS = [
+  { level: 1, title: "Dak Runner", minPts: 0 },
+  { level: 2, title: "Beat Helper", minPts: 25 },
+  { level: 3, title: "Mail Sorter", minPts: 75 },
+  { level: 4, title: "Route Mapper", minPts: 150 },
+  { level: 5, title: "Pin Pathfinder", minPts: 300 },
+  { level: 6, title: "Beat Verifier", minPts: 600 },
+  { level: 7, title: "Circle Guide", minPts: 1200 },
+  { level: 8, title: "Division Expert", minPts: 2500 },
+  { level: 9, title: "Postal Architect", minPts: 5000 },
+  { level: 10, title: "DakMitra Legend", minPts: 10000 },
+];
+
+const CONTRIB_BADGES = [
+  {
+    key: "trailblazer",
+    icon: "🗺️",
+    name: "Trailblazer",
+    unit: "addresses added",
+    desc: "Add approved new villages, localities, or BOs (+10 pts each).",
+    thresholds: [5, 25, 100],
+    getValue: (s) => Number(s?.adds_count || 0),
+  },
+  {
+    key: "fact_checker",
+    icon: "✏️",
+    name: "Fact Checker",
+    unit: "edits approved",
+    desc: "Fix spellings, office mappings, or PIN codes (+8 pts each).",
+    thresholds: [5, 25, 75],
+    getValue: (s) => Number(s?.edits_count || 0),
+  },
+  {
+    key: "truth_seeker",
+    icon: "✅",
+    name: "Truth Seeker",
+    unit: "addresses verified",
+    desc: "Verify unverified bulk-uploaded addresses (+3 pts each).",
+    thresholds: [10, 50, 200],
+    getValue: (s) => Number(s?.verifies_count || 0),
+  },
+  {
+    key: "community_pillar",
+    icon: "🗳️",
+    name: "Community Pillar",
+    unit: "votes cast",
+    desc: "Review and vote on colleagues' approval requests (+2 pts each).",
+    thresholds: [10, 50, 150],
+    getValue: (s) => Number(s?.votes_count || 0),
+  },
+  {
+    key: "data_sweeper",
+    icon: "🧹",
+    name: "Data Sweeper",
+    unit: "cleanups",
+    desc: "Remove outdated entries & audit cross-office duplicates (+5 pts each).",
+    thresholds: [5, 20, 60],
+    getValue: (s) =>
+      Number(s?.deletes_count || 0) + Number(s?.dup_reviews_count || 0),
+  },
+  {
+    key: "proof_collector",
+    icon: "📎",
+    name: "Proof Collector",
+    unit: "proof files",
+    desc: "Attach reference proof files to approved upload batches (+15 pts each).",
+    thresholds: [1, 5, 15],
+    getValue: (s) => Number(s?.ref_batches_count || 0),
+  },
+  {
+    key: "bug_hunter",
+    icon: "🐛",
+    name: "Bug Hunter",
+    unit: "resolved reports",
+    desc: "Report bugs fixed or suggest features shipped (+20 pts each).",
+    thresholds: [1, 3, 10],
+    getValue: (s) => Number(s?.resolved_feedback_count || 0),
+  },
+];
+
+let membersActiveTab = "colleagues"; // 'colleagues' | 'contributors'
+let contribPeriod = "all_time"; // 'all_time' | 'month'
+let contribExcludeAdmins = false;
+const contribLeaderboardCache = new Map();
+const myProfileContribState = {
+  userId: null,
+  ts: 0,
+  data: null,
+  selectedBadgeKey: null,
+};
+
+function getContributorLevelInfo(rawPoints) {
+  const pts = Math.max(0, Number(rawPoints || 0));
+  let cur = CONTRIB_LEVELS[0];
+  let next = CONTRIB_LEVELS[1] || null;
+
+  for (let i = 0; i < CONTRIB_LEVELS.length; i++) {
+    if (pts >= CONTRIB_LEVELS[i].minPts) {
+      cur = CONTRIB_LEVELS[i];
+      next = CONTRIB_LEVELS[i + 1] || null;
+    } else {
+      break;
+    }
+  }
+
+  const pct = next
+    ? Math.min(
+        100,
+        Math.max(
+          0,
+          Math.round(((pts - cur.minPts) / (next.minPts - cur.minPts)) * 100)
+        )
+      )
+    : 100;
+
+  const tierCls =
+    cur.level >= 10
+      ? "is-tier-legend"
+      : cur.level >= 7
+      ? "is-tier-high"
+      : cur.level >= 4
+      ? "is-tier-mid"
+      : "";
+
+  return {
+    points: pts,
+    level: cur.level,
+    title: cur.title,
+    minPts: cur.minPts,
+    nextLevel: next ? next.level : null,
+    nextTitle: next ? next.title : null,
+    nextPts: next ? next.minPts : null,
+    remainingPts: next ? Math.max(0, next.minPts - pts) : 0,
+    pct,
+    tierCls,
+  };
+}
+
+function evaluateContributorBadges(stats) {
+  return CONTRIB_BADGES.map((def) => {
+    const val = def.getValue(stats);
+    const [b, s, g] = def.thresholds;
+    let tierIndex = 0;
+    let tierKey = "locked";
+    let tierLabel = "Locked";
+    let nextTarget = b;
+
+    if (val >= g) {
+      tierIndex = 3;
+      tierKey = "gold";
+      tierLabel = "Master";
+      nextTarget = g;
+    } else if (val >= s) {
+      tierIndex = 2;
+      tierKey = "silver";
+      tierLabel = "Expert";
+      nextTarget = g;
+    } else if (val >= b) {
+      tierIndex = 1;
+      tierKey = "bronze";
+      tierLabel = "Novice";
+      nextTarget = s;
+    }
+
+    const progressPct = Math.min(
+      100,
+      Math.round((val / Math.max(1, nextTarget)) * 100)
+    );
+
+    return {
+      ...def,
+      value: val,
+      tierIndex,
+      tierKey,
+      tierLabel,
+      nextTarget,
+      progressPct,
+    };
+  });
+}
+
+function renderContributorLevelPillHTML(points, includeTitle = false) {
+  const info = getContributorLevelInfo(points);
+  const label = includeTitle
+    ? `★ Lv ${info.level} • ${info.title}`
+    : `★ Lv ${info.level}`;
+  return `<span class="contrib-level-pill ${info.tierCls}">${escapeHTML(
+    label
+  )}</span>`;
+}
+
+function buildUserModalContributionHeaderHTML(profile) {
+  const c = profile?._contributions;
+  if (!c) return "";
+  const pts = Number(c.total_points || 0);
+  return `
+    <div class="contrib-modal-level-row">
+      ${renderContributorLevelPillHTML(pts, true)}
+      <span class="contrib-metric-pill"><b>${pts.toLocaleString(
+        "en-IN"
+      )}</b> pts</span>
+    </div>`;
+}
+
+function buildUserModalBadgesHTML(profile) {
+  const c = profile?._contributions;
+  if (!c) return "";
+  const unlocked = evaluateContributorBadges(c).filter((b) => b.tierIndex > 0);
+  if (unlocked.length === 0) return "";
+
+  return `
+    <div class="contrib-modal-badges" aria-label="Earned badges">
+      ${unlocked
+        .map(
+          (b) =>
+            `<span class="contrib-modal-badge-pill is-${
+              b.tierKey
+            }" title="${escapeHTML(
+              `${b.name} (${b.tierLabel}) — ${b.value} ${b.unit}`
+            )}">${b.icon} ${escapeHTML(b.name)}</span>`
+        )
+        .join("")}
+    </div>`;
+}
+
+function invalidateContributionsCache() {
+  contribLeaderboardCache.clear();
+  myProfileContribState.ts = 0;
+  if (currentUserId && typeof userProfileCache !== "undefined") {
+    userProfileCache.delete(String(currentUserId));
+  }
+}
+
+function resetContributionsState() {
+  membersActiveTab = "colleagues";
+  contribPeriod = "all_time";
+  contribExcludeAdmins = false;
+  contribLeaderboardCache.clear();
+  myProfileContribState.userId = null;
+  myProfileContribState.ts = 0;
+  myProfileContribState.data = null;
+  myProfileContribState.selectedBadgeKey = null;
+  try {
+    localStorage.removeItem(CONTRIB_LB_CACHE_KEY);
+  } catch (_) {}
+}
+
+// --- PROFILE PAGE: MY CONTRIBUTIONS & BADGES CARD ---
+function getMyContribStorageKey() {
+  return `${CONTRIB_MY_CACHE_PREFIX}${currentUserId || "guest"}`;
+}
+
+function selectProfileContribBadge(badgeKey) {
+  myProfileContribState.selectedBadgeKey =
+    myProfileContribState.selectedBadgeKey === badgeKey ? null : badgeKey;
+  if (navigator.vibrate) navigator.vibrate(14);
+  if (myProfileContribState.data) {
+    renderMyProfileContributionsCard(myProfileContribState.data);
+  }
+}
+
+function renderMyProfileContributionsCard(stats, isOffline = false) {
+  const bodyEl = document.getElementById("profile-contrib-body");
+  const subEl = document.getElementById("profile-contrib-sub");
+  if (!bodyEl) return;
+
+  const data = stats || {
+    total_points: 0,
+    adds_count: 0,
+    edits_count: 0,
+    deletes_count: 0,
+    verifies_count: 0,
+    votes_count: 0,
+    ref_batches_count: 0,
+    excel_batches_count: 0,
+    dup_reviews_count: 0,
+    resolved_feedback_count: 0,
+  };
+
+  const lv = getContributorLevelInfo(data.total_points);
+  const badges = evaluateContributorBadges(data);
+  const unlockedCount = badges.filter((b) => b.tierIndex > 0).length;
+
+  if (subEl) {
+    subEl.textContent = `${unlockedCount} / ${badges.length} badges unlocked${
+      isOffline ? " • Offline cache" : ""
+    }`;
+  }
+
+  const breakdownItems = [
+    { icon: "➕", label: "Added", val: Number(data.adds_count || 0) },
+    { icon: "✏️", label: "Edited", val: Number(data.edits_count || 0) },
+    { icon: "✅", label: "Verified", val: Number(data.verifies_count || 0) },
+    { icon: "🗳️", label: "Votes", val: Number(data.votes_count || 0) },
+    {
+      icon: "🧹",
+      label: "Cleanups",
+      val:
+        Number(data.deletes_count || 0) + Number(data.dup_reviews_count || 0),
+    },
+    { icon: "📎", label: "Proofs", val: Number(data.ref_batches_count || 0) },
+    {
+      icon: "📊",
+      label: "Excel",
+      val: Number(data.excel_batches_count || 0),
+    },
+    {
+      icon: "🐛",
+      label: "Fixed",
+      val: Number(data.resolved_feedback_count || 0),
+    },
+  ].filter((m) => m.val > 0);
+
+  const breakdownHtml =
+    breakdownItems.length > 0
+      ? `<div class="contrib-breakdown-strip">${breakdownItems
+          .map(
+            (m) =>
+              `<span class="contrib-metric-pill">${m.icon} <b>${m.val}</b> ${m.label}</span>`
+          )
+          .join("")}</div>`
+      : `<div class="contrib-how-box" style="margin-top: 0; margin-bottom: 12px;">
+           Start earning points by adding villages (+10), fixing details (+8), verifying bulk entries (+3), or voting on approvals (+2).
+         </div>`;
+
+  const selectedBadge = myProfileContribState.selectedBadgeKey
+    ? badges.find((b) => b.key === myProfileContribState.selectedBadgeKey)
+    : null;
+
+  const badgeGridHtml = badges
+    .map((b) => {
+      const isSelected = selectedBadge && selectedBadge.key === b.key;
+      const progText =
+        b.tierIndex >= 3 ? `${b.value} ★` : `${b.value}/${b.nextTarget}`;
+      return `
+        <button
+          type="button"
+          class="contrib-badge-tile is-${b.tierKey} ${
+        isSelected ? "is-selected" : ""
+      }"
+          onclick="selectProfileContribBadge('${escapeForOnclick(b.key)}')"
+        >
+          <div class="contrib-badge-top">
+            <span class="contrib-badge-ico" aria-hidden="true">${b.icon}</span>
+            <span class="contrib-tier-tag">${escapeHTML(b.tierLabel)}</span>
+          </div>
+          <div class="contrib-badge-name">${escapeHTML(b.name)}</div>
+          <div class="contrib-badge-prog">
+            <div class="contrib-badge-bar">
+              <div class="contrib-badge-bar-fill" style="width: ${
+                b.progressPct
+              }%"></div>
+            </div>
+            <span>${escapeHTML(progText)}</span>
+          </div>
+        </button>`;
+    })
+    .join("");
+
+  let detailHtml = "";
+  if (selectedBadge) {
+    const tierNames = ["Novice", "Expert", "Master"];
+    const tiersRow = selectedBadge.thresholds
+      .map((t, idx) => {
+        const done = selectedBadge.value >= t;
+        return `<span class="contrib-badge-tier-chip ${
+          done ? "is-done" : ""
+        }">${done ? "✓ " : ""}${tierNames[idx]} (${t})</span>`;
+      })
+      .join("");
+
+    detailHtml = `
+      <div class="contrib-badge-detail">
+        <div class="contrib-badge-detail-head">
+          <strong>${selectedBadge.icon} ${escapeHTML(
+      selectedBadge.name
+    )} — ${escapeHTML(selectedBadge.tierLabel)}</strong>
+          <span style="font-size: 11.5px; font-weight: 800; color: var(--primary);">${
+            selectedBadge.value
+          } ${escapeHTML(selectedBadge.unit)}</span>
+        </div>
+        <p>${escapeHTML(selectedBadge.desc)}</p>
+        <div class="contrib-badge-tiers-row">${tiersRow}</div>
+      </div>`;
+  }
+
+  const nextLineLeft = lv.nextLevel
+    ? `Next: Lv ${lv.nextLevel} ${lv.nextTitle}`
+    : "Max Level Reached";
+  const nextLineRight = lv.nextLevel
+    ? `${lv.remainingPts.toLocaleString("en-IN")} pts to go`
+    : "🏆 Legend";
+
+  bodyEl.innerHTML = `
+    <div class="contrib-level-hero">
+      <div class="contrib-level-hero-top">
+        <div class="contrib-level-identity">
+          <div class="contrib-level-crest">L${lv.level}</div>
+          <div class="contrib-level-title-wrap">
+            <strong>${escapeHTML(lv.title)}</strong>
+            <span>Level ${lv.level} of 10</span>
+          </div>
+        </div>
+        <div class="contrib-pts-total">
+          <strong>${lv.points.toLocaleString("en-IN")}</strong>
+          <span>Points</span>
+        </div>
+      </div>
+      <div class="contrib-progress-track">
+        <div class="contrib-progress-fill" style="width: ${lv.pct}%"></div>
+      </div>
+      <div class="contrib-progress-meta">
+        <span>${escapeHTML(nextLineLeft)}</span>
+        <span>${escapeHTML(nextLineRight)}</span>
+      </div>
+    </div>
+
+    ${breakdownHtml}
+
+    <div class="contrib-badges-head">
+      <span class="appr-filter-label">Badges (Tap for details)</span>
+      <span style="font-size: 11.5px; font-weight: 700; color: var(--text-light);">${unlockedCount} / ${
+    badges.length
+  }</span>
+    </div>
+    <div class="contrib-badges-grid">${badgeGridHtml}</div>
+    ${detailHtml}
+  `;
+}
+
+async function loadMyProfileContributions(force = false, cacheOnly = false) {
+  const bodyEl = document.getElementById("profile-contrib-body");
+  if (!bodyEl || !currentUserId) return;
+
+  // 1. Instant paint from memory or localStorage
+  if (
+    myProfileContribState.userId !== currentUserId ||
+    !myProfileContribState.data
+  ) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(getMyContribStorageKey()));
+      if (saved && saved.data) {
+        myProfileContribState.userId = currentUserId;
+        myProfileContribState.data = saved.data;
+        myProfileContribState.ts = Number(saved.ts || 0);
+      }
+    } catch (_) {}
+  }
+
+  if (myProfileContribState.data) {
+    renderMyProfileContributionsCard(
+      myProfileContribState.data,
+      !navigator.onLine
+    );
+  }
+
+  if (cacheOnly || !navigator.onLine) {
+    if (!myProfileContribState.data && !navigator.onLine) {
+      renderMyProfileContributionsCard(null, true);
+    }
+    return;
+  }
+
+  const isFresh =
+    !force &&
+    myProfileContribState.data &&
+    Date.now() - myProfileContribState.ts < CONTRIB_CACHE_TTL_MS;
+  if (isFresh) return;
+
+  try {
+    await ensureSupabaseReady();
+    if (!supabaseClient) return;
+    const { data, error } = await supabaseClient.rpc("get_user_contributions", {
+      p_target_user_id: currentUserId,
+      p_period: "all_time",
+    });
+    if (error) throw error;
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (row) {
+      myProfileContribState.userId = currentUserId;
+      myProfileContribState.data = row;
+      myProfileContribState.ts = Date.now();
+      try {
+        localStorage.setItem(
+          getMyContribStorageKey(),
+          JSON.stringify({ ts: myProfileContribState.ts, data: row })
+        );
+      } catch (_) {}
+      renderMyProfileContributionsCard(row, false);
+    }
+  } catch (err) {
+    console.warn("Could not load user contributions:", err?.message || err);
+    if (!myProfileContribState.data) {
+      bodyEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 18px 12px; font-size: 13px;">Could not load contributions right now.</div>`;
+    }
+  }
+}
+
+// --- EMPLOYEES VIEW: COLLEAGUES | TOP CONTRIBUTORS TAB & LEADERBOARD ---
+function syncContributorsFilterUI() {
+  document
+    .getElementById("contrib-period-all")
+    ?.classList.toggle("active", contribPeriod === "all_time");
+  document
+    .getElementById("contrib-period-month")
+    ?.classList.toggle("active", contribPeriod === "month");
+  document
+    .getElementById("contrib-exclude-admins-chip")
+    ?.classList.toggle("active", Boolean(contribExcludeAdmins));
+}
+
+function switchMembersTab(tab) {
+  const next = tab === "contributors" ? "contributors" : "colleagues";
+  const isContrib = next === "contributors";
+  const tabChanged = membersActiveTab !== next;
+  membersActiveTab = next;
+
+  const tabsEl = document.getElementById("members-segmented-tabs");
+  tabsEl?.classList.toggle("is-signup", isContrib);
+
+  const colBtn = document.getElementById("tab-members-colleagues");
+  const conBtn = document.getElementById("tab-members-contributors");
+  colBtn?.classList.toggle("active", !isContrib);
+  colBtn?.setAttribute("aria-selected", !isContrib ? "true" : "false");
+  conBtn?.classList.toggle("active", isContrib);
+  conBtn?.setAttribute("aria-selected", isContrib ? "true" : "false");
+
+  document
+    .getElementById("members-search-wrap")
+    ?.classList.toggle("hidden", isContrib);
+  document
+    .getElementById("members-colleagues-filter-bar")
+    ?.classList.toggle("hidden", isContrib);
+  document
+    .getElementById("members-contributors-filter-bar")
+    ?.classList.toggle("hidden", !isContrib);
+  document
+    .getElementById("members-content")
+    ?.classList.toggle("hidden", isContrib);
+  document
+    .getElementById("contributors-content")
+    ?.classList.toggle("hidden", !isContrib);
+
+  if (tabChanged) {
+    const area = document.getElementById("members-display-area");
+    if (area) area.scrollTop = 0;
+    if (typeof membersHeroController !== "undefined") {
+      membersHeroController.setCollapsed(false, true);
+    }
+    if (navigator.vibrate) navigator.vibrate(14);
+  }
+
+  if (isContrib) {
+    syncContributorsFilterUI();
+    loadContributorsLeaderboard(false);
+  }
+}
+
+function openContributorsLeaderboard() {
+  if (typeof switchDashboardView === "function") {
+    switchDashboardView("members");
+  }
+  switchMembersTab("contributors");
+}
+
+function setContributorsPeriod(period) {
+  const next = period === "month" ? "month" : "all_time";
+  if (contribPeriod === next) return;
+  contribPeriod = next;
+  syncContributorsFilterUI();
+  if (navigator.vibrate) navigator.vibrate(14);
+  loadContributorsLeaderboard(false);
+}
+
+function toggleContributorsExcludeAdmins() {
+  contribExcludeAdmins = !contribExcludeAdmins;
+  syncContributorsFilterUI();
+  if (navigator.vibrate) navigator.vibrate(14);
+  loadContributorsLeaderboard(false);
+}
+
+function scrollToMyContribRow() {
+  const el = document.getElementById("contrib-lb-row-me");
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("record-updated-flash");
+  void el.offsetWidth;
+  el.classList.add("record-updated-flash");
+  setTimeout(() => el.classList.remove("record-updated-flash"), 1200);
+}
+
+function buildContribPodiumCardHTML(row, rankNum) {
+  const isMe = currentUserId && String(row.user_id) === String(currentUserId);
+  const name = row.name || "DakMitra User";
+  const shortName = name.trim().split(/\s+/).slice(0, 2).join(" ");
+  const initial = name.trim().charAt(0).toUpperCase() || "U";
+  const pts = Number(row.total_points || 0);
+  const lv = getContributorLevelInfo(pts);
+
+  return `
+    <div
+      ${isMe ? 'id="contrib-lb-row-me"' : ""}
+      class="contrib-podium-card is-rank-${rankNum} ${isMe ? "is-me" : ""}"
+      onclick="openUserProfileModal('${escapeForOnclick(
+        row.user_id
+      )}', '${escapeForOnclick(name)}')"
+      title="Rank #${rankNum}: ${escapeHTML(name)} — Tap to view profile"
+    >
+      <div class="contrib-podium-avatar" aria-hidden="true">
+        ${escapeHTML(initial)}
+        <span class="contrib-podium-num">${rankNum}</span>
+      </div>
+      <div class="contrib-podium-name">${escapeHTML(shortName)}</div>
+      <div class="contrib-podium-pts">${pts.toLocaleString("en-IN")} pts</div>
+      <div class="contrib-podium-lvl">${isMe ? "You • " : ""}Lv ${
+    lv.level
+  }</div>
+    </div>`;
+}
+
+function buildContribRowHTML(row, rankNum) {
+  const isMe = currentUserId && String(row.user_id) === String(currentUserId);
+  const name = row.name || "DakMitra User";
+  const initial = name.trim().charAt(0).toUpperCase() || "U";
+  const desig = row.designation || "Employee";
+  const officeName = row.branch_office_name || row.office_name || "";
+  const subline = officeName ? `${desig} • ${officeName}` : desig;
+  const pts = Number(row.total_points || 0);
+
+  const rankCls =
+    rankNum === 1
+      ? "is-gold"
+      : rankNum === 2
+      ? "is-silver"
+      : rankNum === 3
+      ? "is-bronze"
+      : "";
+
+  const roleBadge = row.is_admin
+    ? getAdminBadgeHTML()
+    : row.is_office_admin
+    ? getOfficeAdminBadgeHTML()
+    : "";
+
+  const chips = [];
+  if (Number(row.adds_count) > 0) {
+    chips.push(`<span class="contrib-lb-chip">➕ ${row.adds_count}</span>`);
+  }
+  if (Number(row.edits_count) > 0) {
+    chips.push(`<span class="contrib-lb-chip">✏️ ${row.edits_count}</span>`);
+  }
+  if (Number(row.verifies_count) > 0) {
+    chips.push(`<span class="contrib-lb-chip">✅ ${row.verifies_count}</span>`);
+  }
+  if (Number(row.votes_count) > 0) {
+    chips.push(`<span class="contrib-lb-chip">🗳️ ${row.votes_count}</span>`);
+  }
+  const cleanups =
+    Number(row.deletes_count || 0) + Number(row.dup_reviews_count || 0);
+  if (cleanups > 0) {
+    chips.push(`<span class="contrib-lb-chip">🧹 ${cleanups}</span>`);
+  }
+  if (Number(row.ref_batches_count) > 0) {
+    chips.push(
+      `<span class="contrib-lb-chip">📎 ${row.ref_batches_count}</span>`
+    );
+  }
+
+  return `
+    <div
+      ${isMe ? 'id="contrib-lb-row-me"' : ""}
+      class="contrib-lb-row ${isMe ? "is-me" : ""}"
+      onclick="openUserProfileModal('${escapeForOnclick(
+        row.user_id
+      )}', '${escapeForOnclick(name)}')"
+      title="Tap to view ${escapeHTML(name)}'s profile & badges"
+    >
+      <span class="contrib-lb-rank ${rankCls}">#${rankNum}</span>
+      <span class="contrib-lb-avatar" aria-hidden="true">${escapeHTML(
+        initial
+      )}</span>
+      <div class="contrib-lb-info">
+        <div class="contrib-lb-name-row">
+          <span class="contrib-lb-name">${escapeHTML(name)}</span>
+          ${isMe ? `<span class="member-you-badge">You</span>` : ""}
+          ${roleBadge}
+        </div>
+        <div class="contrib-lb-sub">${escapeHTML(subline)}</div>
+        ${
+          chips.length > 0
+            ? `<div class="contrib-lb-chips">${chips
+                .slice(0, 4)
+                .join("")}</div>`
+            : ""
+        }
+      </div>
+      <div class="contrib-lb-score">
+        <span class="contrib-lb-pts">${pts.toLocaleString("en-IN")} pts</span>
+        ${renderContributorLevelPillHTML(pts, false)}
+      </div>
+    </div>`;
+}
+
+function renderContributorsLeaderboardRows(rows, isOffline = false) {
+  const container = document.getElementById("contributors-content");
+  if (!container) return;
+
+  const list = Array.isArray(rows) ? rows : [];
+  const howBoxHtml = `
+    <div class="contrib-how-box">
+      <strong>How Contribution Points Work</strong>
+      ➕ Add (+10) • ✏️ Edit (+8) • 🗑️ Delete / 👯 Duplicate Audit (+5) • ✅ Verify (+3) • 🗳️ Vote (+2) • 📎 Proof File (+15) • 🐛 Resolved Report (+20). Reverted changes don't count.
+    </div>`;
+
+  if (list.length === 0) {
+    const isMonth = contribPeriod === "month";
+    container.innerHTML = `
+      <div class="list-empty" style="margin: 0; padding: 26px 16px; gap: 10px;">
+        <span>${
+          isOffline
+            ? "📴 Offline — connect to the internet to load Top Contributors."
+            : isMonth
+            ? "No contributions recorded yet this month — be #1!"
+            : "No contributions recorded yet."
+        }</span>
+        ${
+          isMonth && !isOffline
+            ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="setContributorsPeriod('all_time')">View All Time</button>`
+            : ""
+        }
+      </div>
+      ${howBoxHtml}`;
+    return;
+  }
+
+  const total = list.length;
+  const myIdx = currentUserId
+    ? list.findIndex((r) => String(r.user_id) === String(currentUserId))
+    : -1;
+
+  let myRankHtml = "";
+  if (myIdx !== -1) {
+    const rank = myIdx + 1;
+    const myRow = list[myIdx];
+    const myPts = Number(myRow.total_points || 0);
+    const myLv = getContributorLevelInfo(myPts);
+    const showJump = total > 3;
+    myRankHtml = `
+      <div class="contrib-my-rank ${showJump ? "is-clickable" : ""}" ${
+      showJump ? 'onclick="scrollToMyContribRow()"' : ""
+    }>
+        <div class="contrib-my-rank-left">
+          <span class="contrib-my-rank-badge">#${rank} / ${total}</span>
+          <div class="contrib-my-rank-text">
+            Your Rank ${isOffline ? "(Offline cache)" : ""}
+            <span>${myPts.toLocaleString("en-IN")} pts • Lv ${
+      myLv.level
+    } ${escapeHTML(myLv.title)}</span>
+          </div>
+        </div>
+        ${showJump ? `<span class="contrib-my-rank-cta">Jump ↓</span>` : ""}
+      </div>`;
+  } else if (contribExcludeAdmins && isCurrentUserAdmin) {
+    myRankHtml = `
+      <div class="contrib-my-rank">
+        <div class="contrib-my-rank-text">
+          Showing non-admin staff only
+          <span>Tap "Exclude Admins" above to include Admins on the board</span>
+        </div>
+      </div>`;
+  }
+
+  const usePodium = list.length >= 3;
+  const podiumHtml = usePodium
+    ? `<div class="contrib-podium">${[0, 1, 2]
+        .map((idx) => buildContribPodiumCardHTML(list[idx], idx + 1))
+        .join("")}</div>`
+    : "";
+
+  const listRows = usePodium ? list.slice(3) : list;
+  const startRank = usePodium ? 4 : 1;
+  const rowsHtml = listRows
+    .map((row, idx) => buildContribRowHTML(row, startRank + idx))
+    .join("");
+
+  container.innerHTML = `
+    ${myRankHtml}
+    ${podiumHtml}
+    ${rowsHtml ? `<div class="contrib-lb-list">${rowsHtml}</div>` : ""}
+    ${howBoxHtml}
+  `;
+}
+
+async function loadContributorsLeaderboard(forceRefresh = false) {
+  const container = document.getElementById("contributors-content");
+  const refreshBtn = document.getElementById("contrib-lb-refresh-btn");
+  if (!container) return;
+
+  const cacheKey = `${contribPeriod}|${contribExcludeAdmins ? 1 : 0}`;
+  let cached = contribLeaderboardCache.get(cacheKey);
+
+  if (!cached && cacheKey === "all_time|0") {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CONTRIB_LB_CACHE_KEY));
+      if (saved && Array.isArray(saved.rows)) {
+        cached = saved;
+        contribLeaderboardCache.set(cacheKey, cached);
+      }
+    } catch (_) {}
+  }
+
+  if (cached && Array.isArray(cached.rows)) {
+    renderContributorsLeaderboardRows(cached.rows, !navigator.onLine);
+  } else if (navigator.onLine) {
+    container.innerHTML = `
+      <div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>
+      <div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>`;
+  }
+
+  if (!navigator.onLine) {
+    if (!cached) renderContributorsLeaderboardRows([], true);
+    return;
+  }
+
+  const isFresh =
+    !forceRefresh &&
+    cached &&
+    Date.now() - Number(cached.ts || 0) < CONTRIB_CACHE_TTL_MS;
+  if (isFresh) return;
+
+  if (refreshBtn) {
+    refreshBtn.classList.add("is-spinning");
+    refreshBtn.disabled = true;
+  }
+
+  try {
+    await ensureSupabaseReady();
+    if (!supabaseClient) return;
+
+    const { data, error } = await supabaseClient.rpc(
+      "get_contributors_leaderboard",
+      {
+        p_period: contribPeriod,
+        p_exclude_admins: Boolean(contribExcludeAdmins),
+        p_limit: 50,
+      }
+    );
+    if (error) throw error;
+
+    const rows = Array.isArray(data) ? data : [];
+    const entry = { ts: Date.now(), rows };
+    contribLeaderboardCache.set(cacheKey, entry);
+
+    if (cacheKey === "all_time|0") {
+      try {
+        localStorage.setItem(CONTRIB_LB_CACHE_KEY, JSON.stringify(entry));
+      } catch (_) {}
+    }
+
+    // Only paint if user didn't switch filter while request was in-flight
+    if (`${contribPeriod}|${contribExcludeAdmins ? 1 : 0}` === cacheKey) {
+      renderContributorsLeaderboardRows(rows, false);
+    }
+  } catch (err) {
+    console.warn("Contributors leaderboard failed:", err?.message || err);
+    if (!cached) {
+      container.innerHTML = `<div class="list-empty" style="margin: 0; padding: 24px 14px; font-size: 13px;">Could not load Top Contributors right now.</div>`;
+    }
+  } finally {
+    if (refreshBtn) {
+      refreshBtn.classList.remove("is-spinning");
+      refreshBtn.disabled = false;
+    }
   }
 }

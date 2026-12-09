@@ -105,6 +105,10 @@ function clearAppCache() {
       localStorage.removeItem("dakmitra_members_cache");
       localStorage.removeItem("dakmitra_feedback_cache");
       localStorage.removeItem("dakmitra_learning_leaderboard_cache");
+      localStorage.removeItem("dakmitra_contrib_lb_cache");
+      if (typeof getMyContribStorageKey === "function") {
+        localStorage.removeItem(getMyContribStorageKey());
+      }
       localStorage.removeItem("dakmitra_approvals_cache_pending");
       localStorage.removeItem("dakmitra_approvals_cache_resolved");
       clearAllCachedRecordHistories();
@@ -119,6 +123,9 @@ function clearAppCache() {
       }
       if (typeof learnLeaderboardMemCache !== "undefined") {
         learnLeaderboardMemCache = { ts: 0, rows: null };
+      }
+      if (typeof invalidateContributionsCache === "function") {
+        invalidateContributionsCache();
       }
       if (typeof clearBatchReferenceUrlCache === "function") {
         clearBatchReferenceUrlCache();

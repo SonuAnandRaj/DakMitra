@@ -3682,7 +3682,7 @@ async function verifySingleRecord(recordId) {
   if (typeof highlightUpdatedRecord === "function") {
     highlightUpdatedRecord(recordId);
   }
-  showToast("✅ Address marked as Verified", "success");
+  showToast("✅ Address verified! (+3 pts)", "success");
 
   try {
     await ensureSupabaseReady();
@@ -3691,6 +3691,9 @@ async function verifySingleRecord(recordId) {
     });
     if (error) throw error;
     localStorage.removeItem("dakmitra_history_" + recordId);
+    if (typeof invalidateContributionsCache === "function") {
+      invalidateContributionsCache();
+    }
   } catch (err) {
     const rollbackRow = cachedPostOffices.find(
       (r) => String(r.id) === String(recordId)
@@ -4837,6 +4840,9 @@ async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
       if (typeof onLearnDatabaseUpdated === "function") {
         onLearnDatabaseUpdated();
       }
+      if (typeof invalidateContributionsCache === "function") {
+        invalidateContributionsCache();
+      }
 
       if (typeof updatedCount === "number" && updatedCount !== totalChanges) {
         showToast(
@@ -4853,7 +4859,7 @@ async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
         showToast(
           `✅ Verified ${verifySnap.length} ${
             verifySnap.length === 1 ? "address" : "addresses"
-          } in ${officeLabel}!`,
+          } in ${officeLabel}! (+${verifySnap.length * 3} pts)`,
           "success"
         );
       } else {
@@ -6178,6 +6184,9 @@ async function executeResolveDuplicateGroup(matchKey, status, note = "") {
 
     dupModalState.selectedByKey.delete(group.matchKey);
     updateDirectoryDuplicatesBadge();
+    if (typeof invalidateContributionsCache === "function") {
+      invalidateContributionsCache();
+    }
 
     if (status === "VALID_HOMONYM") {
       const vCnt = Number(data?.verified_count || 0);

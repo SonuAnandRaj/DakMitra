@@ -448,4 +448,7 @@ let approvalsCache = {
 function invalidateApprovalsCache() {
   approvalsCache.pending = createEmptyApprovalsCacheEntry();
   approvalsCache.resolved = createEmptyApprovalsCacheEntry();
+  if (typeof invalidateContributionsCache === "function") {
+    invalidateContributionsCache();
+  }
 }

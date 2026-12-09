@@ -1228,6 +1228,53 @@
             </div>
           </div>
 
+          <!-- Contributions, Level & Badges Card -->
+          <div
+            id="profile-contributions-card"
+            class="dm-surface contrib-profile-card"
+          >
+            <div class="dm-header" style="margin-bottom: 14px">
+              <div class="dm-header-left">
+                <div class="dm-icon-badge contrib-icon-badge">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.1"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="8" r="6"></circle>
+                    <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
+                  </svg>
+                </div>
+                <div style="min-width: 0">
+                  <h3 class="settings-card-title">
+                    Contributions &amp; Badges
+                  </h3>
+                  <span id="profile-contrib-sub" class="settings-card-sub">
+                    Your database accuracy points &amp; level
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="help-jump-btn"
+                onclick="openContributorsLeaderboard()"
+                title="View Top Contributors Leaderboard"
+              >
+                🏆 Board →
+              </button>
+            </div>
+
+            <div id="profile-contrib-body">
+              <div class="skeleton-line medium"></div>
+              <div class="skeleton-line short" style="margin-bottom: 0"></div>
+            </div>
+          </div>
+
           <!-- Update Profile Details Card -->
           <div class="profile-edit-card">
             <div class="profile-edit-header">
@@ -1583,15 +1630,51 @@
             id="members-hero-collapse-wrap"
           >
             <div class="search-hero-collapse-inner">
-              <div class="search-hero" style="text-align: center">
-                <h2 style="margin-bottom: 6px">Employees Directory</h2>
-                <p style="color: var(--text-light); font-size: 14px">
-                  Connect with DakMitra colleagues and view their profiles.
+              <div
+                class="search-hero approvals-hero"
+                style="text-align: center"
+              >
+                <h2 style="margin-bottom: 4px">Employees</h2>
+                <p style="color: var(--text-light); font-size: 13.5px">
+                  Connect with DakMitra colleagues &amp; celebrate top
+                  contributors.
                 </p>
 
+                <!-- Colleagues / Top Contributors Switcher -->
                 <div
+                  class="auth-segmented-tabs"
+                  id="members-segmented-tabs"
+                  role="tablist"
+                  aria-label="Employees sections"
+                  style="margin-top: 14px"
+                >
+                  <div class="auth-tab-slider" aria-hidden="true"></div>
+                  <button
+                    type="button"
+                    class="tab-btn active"
+                    id="tab-members-colleagues"
+                    role="tab"
+                    aria-selected="true"
+                    onclick="switchMembersTab('colleagues')"
+                  >
+                    👥 Colleagues
+                  </button>
+                  <button
+                    type="button"
+                    class="tab-btn"
+                    id="tab-members-contributors"
+                    role="tab"
+                    aria-selected="false"
+                    onclick="switchMembersTab('contributors')"
+                  >
+                    🏆 Contributors
+                  </button>
+                </div>
+
+                <div
+                  id="members-search-wrap"
                   style="
-                    margin-top: 16px;
+                    margin-top: 12px;
                     max-width: 420px;
                     margin-left: auto;
                     margin-right: auto;
@@ -1624,8 +1707,8 @@
             </div>
           </div>
 
-          <!-- Designation Filter Chips (Stays pinned when hero collapses) -->
-          <div class="dir-filter-bar">
+          <!-- Designation Filter Chips (Colleagues tab — stays pinned) -->
+          <div id="members-colleagues-filter-bar" class="dir-filter-bar">
             <div
               id="members-filter-chips"
               class="dir-filter-chips"
@@ -1634,11 +1717,81 @@
             ></div>
           </div>
 
+          <!-- Contributors Filter Strip (Contributors tab — stays pinned) -->
+          <div
+            id="members-contributors-filter-bar"
+            class="dir-filter-bar hidden"
+          >
+            <div class="contrib-lb-controls-row">
+              <div
+                class="dir-filter-chips"
+                role="group"
+                aria-label="Filter contributors leaderboard"
+              >
+                <button
+                  type="button"
+                  id="contrib-period-all"
+                  class="dir-filter-chip active"
+                  onclick="setContributorsPeriod('all_time')"
+                >
+                  <span>All Time</span>
+                </button>
+                <button
+                  type="button"
+                  id="contrib-period-month"
+                  class="dir-filter-chip is-office"
+                  onclick="setContributorsPeriod('month')"
+                >
+                  <span>This Month</span>
+                </button>
+                <span class="appr-chip-divider" aria-hidden="true"></span>
+                <button
+                  type="button"
+                  id="contrib-exclude-admins-chip"
+                  class="dir-filter-chip is-priority"
+                  onclick="toggleContributorsExcludeAdmins()"
+                  title="Toggle showing Global Admins on the leaderboard"
+                >
+                  <span>Exclude Admins</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                id="contrib-lb-refresh-btn"
+                class="contrib-refresh-btn"
+                onclick="loadContributorsLeaderboard(true)"
+                title="Refresh Leaderboard"
+                aria-label="Refresh Leaderboard"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <polyline points="1 20 1 14 7 14"></polyline>
+                  <path
+                    d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+                  ></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+
           <div
             class="results-container-scroll expanded"
             id="members-display-area"
           >
             <div id="members-content" style="padding: 8px"></div>
+            <div
+              id="contributors-content"
+              class="hidden"
+              style="padding: 8px"
+            ></div>
           </div>
         </section>
 

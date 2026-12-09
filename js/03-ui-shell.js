@@ -1084,6 +1084,13 @@ function switchDashboardView(viewId) {
       }
       markViewInitialized("members");
     }
+    if (
+      typeof membersActiveTab !== "undefined" &&
+      membersActiveTab === "contributors" &&
+      typeof loadContributorsLeaderboard === "function"
+    ) {
+      loadContributorsLeaderboard(false);
+    }
     restoreViewScrollPosition("members");
   } else if (viewId === "feedback") {
     const syncFeedback = () => {
@@ -1209,6 +1216,9 @@ function switchDashboardView(viewId) {
     restoreViewScrollPosition("help");
   } else if (viewId === "profile") {
     if (!alreadyInit) markViewInitialized("profile");
+    if (typeof loadMyProfileContributions === "function") {
+      loadMyProfileContributions(false);
+    }
     restoreViewScrollPosition("profile");
   }
 
@@ -4018,7 +4028,12 @@ const VIEW_RESETTERS = {
       return Boolean(
         document.getElementById("members-filter-input")?.value.trim() ||
           (typeof activeMemberRoleFilter !== "undefined" &&
-            activeMemberRoleFilter !== "all")
+            activeMemberRoleFilter !== "all") ||
+          (typeof membersActiveTab !== "undefined" &&
+            membersActiveTab !== "colleagues") ||
+          (typeof contribPeriod !== "undefined" &&
+            contribPeriod !== "all_time") ||
+          (typeof contribExcludeAdmins !== "undefined" && contribExcludeAdmins)
       );
     },
     reset() {
@@ -4029,6 +4044,20 @@ const VIEW_RESETTERS = {
       }
       if (typeof activeMemberRoleFilter !== "undefined") {
         activeMemberRoleFilter = "all";
+      }
+      if (typeof contribPeriod !== "undefined") contribPeriod = "all_time";
+      if (typeof contribExcludeAdmins !== "undefined") {
+        contribExcludeAdmins = false;
+      }
+      if (typeof syncContributorsFilterUI === "function") {
+        syncContributorsFilterUI();
+      }
+      if (
+        typeof membersActiveTab !== "undefined" &&
+        membersActiveTab !== "colleagues" &&
+        typeof switchMembersTab === "function"
+      ) {
+        switchMembersTab("colleagues");
       }
       const chipsEl = document.getElementById("members-filter-chips");
       if (chipsEl) chipsEl.scrollLeft = 0;

@@ -840,13 +840,19 @@ async function viewHistory(postOfficeId) {
            </div>`
         : isVerificationLog
         ? `<div style="font-size: 12px; color: var(--text-light); margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
-             <div style="color: var(--primary); margin-bottom: 4px;"><b>${verMethodLabel}</b>${batchPillHtml}</div>
-             <div>👤 ${
-               verBatchId ? "Uploaded by" : "By"
-             }: ${requesterLink} (${escapeHTML(requesterId)})</div>
-             ${verBatchId || verSource === "manual_match" ? approverHtml : ""}
-             ${batchDetailsHtml}
-           </div>`
+                <div style="color: var(--primary); margin-bottom: 4px;"><b>${verMethodLabel}</b>${batchPillHtml}</div>
+                <div>👤 ${
+                  verBatchId
+                    ? "Uploaded by"
+                    : verEventType === "MANUAL_UNVERIFY"
+                    ? "Unverified by"
+                    : "Verified by"
+                }: ${requesterLink} (${escapeHTML(requesterId)})</div>
+                ${
+                  verBatchId || verSource === "manual_match" ? approverHtml : ""
+                }
+                ${batchDetailsHtml}
+              </div>`
         : isBulkExcelUpload
         ? `<div style="font-size: 12px; color: var(--success-text); margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
              <div>📊 <b>Added via Excel Bulk Upload</b>${batchPillHtml}</div>
@@ -3581,7 +3587,10 @@ async function executeExcelUpload({
         referenceFile.previewUrl = null;
       }
       await fetchAllPostOffices(true);
-      showToast(`✅ Uploaded ${uploadedCount} rows (${batch.id})!`);
+      if (typeof invalidateContributionsCache === "function") {
+        invalidateContributionsCache();
+      }
+      showToast(`✅ Uploaded ${uploadedCount} rows (${batch.id})! (+25 pts)`);
     },
     restore: () => {
       switchDashboardView("upload");

@@ -2452,10 +2452,10 @@ async function executeApproveRequest(reqId) {
     if (error) throw error;
 
     if (data === "APPROVED") {
-      showToast("✅ Request approved and executed!");
+      showToast("✅ Request approved and executed! (+2 pts)");
       await fetchAllPostOffices(true);
     } else {
-      showToast("👍 Vote recorded!");
+      showToast("👍 Vote recorded! (+2 pts)");
     }
     invalidateApprovalsCache();
     refreshApprovalsInPlace();
