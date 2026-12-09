@@ -91,6 +91,7 @@ const learnState = {
   officePickerSort: "az", // 'az' | 'mastery'
   masterySortLowest: true,
   masteryShowAllOffices: false,
+  leaderboardSort: "mastered", // 'mastered' | 'xp' | 'accuracy' | 'streak'
 };
 
 // --- DATE & STORAGE HELPERS ---
@@ -435,6 +436,9 @@ function updateQuizSummarySyncStatus(statusText) {
 }
 
 async function pushLearningProgressToCloud() {
+  clearTimeout(learnState.syncTimer);
+  learnState.syncTimer = null;
+
   if (!navigator.onLine || !currentUserId) {
     updateLearnSyncStatusText("📴 Saved offline — will sync online");
     updateQuizSummarySyncStatus("📴 Saved offline");
@@ -3268,6 +3272,7 @@ function resetLearnMemoryState() {
   learnState.tricksRecallTest = false;
   learnState.tricksFocusStoryIdx = -1;
   learnState.fcHintStage = 0;
+  learnState.leaderboardSort = "mastered";
   resetLearnFlashcardDeck();
   learnLeaderboardMemCache = { ts: 0, rows: null };
   const badge = document.getElementById("sidebar-learn-badge");
@@ -4863,71 +4868,385 @@ function drillWeakSpotsNow() {
 }
 
 // --- OPT-IN DIVISION LEADERBOARD ---
+const LEARN_LB_MEDAL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="6"></circle><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path></svg>`;
+const LEARN_LB_ACC_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+const LEARN_LB_STREAK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path></svg>`;
+
+function getLeaderboardOfficeLookup() {
+  const map = new Map();
+  const formatOffice =
+    typeof formatProfileOfficeDisplay === "function"
+      ? formatProfileOfficeDisplay
+      : null;
+
+  if (typeof getCachedMembersListForStaff === "function") {
+    const members = getCachedMembersListForStaff();
+    for (let i = 0; i < members.length; i++) {
+      const m = members[i];
+      if (!m?.id) continue;
+      const primary = formatOffice
+        ? formatOffice(m).primary
+        : m.branch_office_name || m.office_name || "";
+      if (primary) map.set(String(m.id), primary);
+    }
+  }
+
+  if (currentUserId && !map.has(String(currentUserId))) {
+    try {
+      const prof = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
+      if (prof) {
+        const primary = formatOffice
+          ? formatOffice(prof).primary
+          : prof.branch_office_name || prof.office_name || "";
+        if (primary) map.set(String(currentUserId), primary);
+      }
+    } catch (_) {}
+  }
+  return map;
+}
+
+function sortLeaderboardRows(rows, sortKey = "mastered") {
+  const list = [...(Array.isArray(rows) ? rows : [])];
+  const n = (v) => Number(v || 0);
+  const byName = (a, b) =>
+    String(a.name || "").localeCompare(String(b.name || ""));
+
+  if (sortKey === "xp") {
+    return list.sort(
+      (a, b) =>
+        n(b.xp) - n(a.xp) ||
+        n(b.mastered_count) - n(a.mastered_count) ||
+        n(b.accuracy_pct) - n(a.accuracy_pct) ||
+        byName(a, b)
+    );
+  }
+  if (sortKey === "accuracy") {
+    return list.sort(
+      (a, b) =>
+        n(b.accuracy_pct) - n(a.accuracy_pct) ||
+        n(b.total_answered) - n(a.total_answered) ||
+        n(b.mastered_count) - n(a.mastered_count) ||
+        byName(a, b)
+    );
+  }
+  if (sortKey === "streak") {
+    return list.sort(
+      (a, b) =>
+        n(b.streak_days) - n(a.streak_days) ||
+        n(b.mastered_count) - n(a.mastered_count) ||
+        n(b.xp) - n(a.xp) ||
+        byName(a, b)
+    );
+  }
+  return list.sort(
+    (a, b) =>
+      n(b.mastered_count) - n(a.mastered_count) ||
+      n(b.xp) - n(a.xp) ||
+      n(b.accuracy_pct) - n(a.accuracy_pct) ||
+      n(b.streak_days) - n(a.streak_days) ||
+      byName(a, b)
+  );
+}
+
+function getLeaderboardScoreDisplay(row, sortKey) {
+  const mastered = Number(row.mastered_count || 0);
+  const xp = Number(row.xp || 0);
+  const acc = Number(row.accuracy_pct || 0);
+  const streak = Number(row.streak_days || 0);
+  const answered = Number(row.total_answered || 0);
+
+  if (sortKey === "xp") {
+    return {
+      main: `${xp.toLocaleString("en-IN")} XP`,
+      sub: `${mastered} mastered`,
+    };
+  }
+  if (sortKey === "accuracy") {
+    return {
+      main: `${acc}% acc`,
+      sub:
+        answered > 0
+          ? `${answered.toLocaleString("en-IN")} ans`
+          : `${mastered} mastered`,
+    };
+  }
+  if (sortKey === "streak") {
+    return {
+      main: `${streak}d streak`,
+      sub: `${mastered} mastered`,
+    };
+  }
+  return {
+    main: `${mastered} mastered`,
+    sub: `${xp.toLocaleString("en-IN")} XP`,
+  };
+}
+
+function syncLeaderboardSortUI() {
+  const active = learnState.leaderboardSort || "mastered";
+  document
+    .querySelectorAll("#learn-lb-sort-pills [data-lb-sort]")
+    .forEach((btn) => {
+      btn.classList.toggle(
+        "active",
+        btn.getAttribute("data-lb-sort") === active
+      );
+    });
+}
+
+function setLeaderboardSort(sortKey) {
+  const allowed = ["mastered", "xp", "accuracy", "streak"];
+  learnState.leaderboardSort = allowed.includes(sortKey) ? sortKey : "mastered";
+  syncLeaderboardSortUI();
+  if (navigator.vibrate) navigator.vibrate(14);
+  if (Array.isArray(learnLeaderboardMemCache.rows)) {
+    renderLearningLeaderboardRows(
+      learnLeaderboardMemCache.rows,
+      !navigator.onLine
+    );
+  }
+}
+
+function scrollToMyLeaderboardRow() {
+  const el = document.getElementById("learn-lb-row-me");
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("record-updated-flash");
+  void el.offsetWidth;
+  el.classList.add("record-updated-flash");
+  setTimeout(() => el.classList.remove("record-updated-flash"), 1200);
+}
+
+function buildLeaderboardRowHTML(row, rankNum, sortKey, officeMap) {
+  const isMe = currentUserId && String(row.user_id) === String(currentUserId);
+  const name = row.name || "DakMitra User";
+  const initial = name.trim().charAt(0).toUpperCase() || "U";
+  const desig = row.designation || "Employee";
+  const officeName = officeMap.get(String(row.user_id)) || "";
+  const subline = officeName ? `${desig} • ${officeName}` : desig;
+
+  const acc = Number(row.accuracy_pct || 0);
+  const streak = Number(row.streak_days || 0);
+  const answered = Number(row.total_answered || 0);
+  const score = getLeaderboardScoreDisplay(row, sortKey);
+
+  const rankCls =
+    rankNum === 1
+      ? "is-gold"
+      : rankNum === 2
+      ? "is-silver"
+      : rankNum === 3
+      ? "is-bronze"
+      : "";
+  const rankInner = rankNum <= 3 ? LEARN_LB_MEDAL_SVG : `#${rankNum}`;
+
+  const rowClasses = [
+    "learn-lb-row",
+    isMe ? "is-me" : "",
+    rankNum === 1 ? "is-rank-1" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const statPills = [
+    `<span class="learn-lb-stat-pill is-acc">${LEARN_LB_ACC_SVG}${acc}%</span>`,
+    `<span class="learn-lb-stat-pill is-streak">${LEARN_LB_STREAK_SVG}${streak}d</span>`,
+  ];
+  if (answered > 0) {
+    statPills.push(
+      `<span class="learn-lb-stat-pill">${answered.toLocaleString(
+        "en-IN"
+      )} ans</span>`
+    );
+  }
+
+  return `
+    <div
+      ${isMe ? 'id="learn-lb-row-me"' : ""}
+      class="${rowClasses}"
+      onclick="if (typeof openUserProfileModal === 'function') openUserProfileModal('${escapeForOnclick(
+        row.user_id
+      )}', '${escapeForOnclick(name)}')"
+      title="Tap to view ${escapeHTML(name)}'s profile"
+    >
+      <span class="learn-lb-rank ${rankCls}" aria-label="Rank ${rankNum}">${rankInner}</span>
+      <span class="learn-lb-avatar" aria-hidden="true">${escapeHTML(
+        initial
+      )}</span>
+      <div class="learn-lb-info">
+        <div class="learn-lb-name-row">
+          <span class="learn-lb-name">${escapeHTML(name)}</span>
+          ${isMe ? `<span class="member-you-badge">You</span>` : ""}
+          ${row.is_admin ? getAdminBadgeHTML() : ""}
+        </div>
+        <div class="learn-lb-subline">${escapeHTML(subline)}</div>
+        <div class="learn-lb-stats">${statPills.join("")}</div>
+      </div>
+      <div class="learn-lb-score">
+        <strong class="learn-lb-score-main">${escapeHTML(score.main)}</strong>
+        <span class="learn-lb-score-sub">${escapeHTML(score.sub)}</span>
+      </div>
+    </div>`;
+}
+
+function buildLeaderboardPodiumCardHTML(row, rankNum, sortKey) {
+  const isMe = currentUserId && String(row.user_id) === String(currentUserId);
+  const name = row.name || "DakMitra User";
+  const shortName = name.trim().split(/\s+/).slice(0, 2).join(" ");
+  const initial = name.trim().charAt(0).toUpperCase() || "U";
+  const score = getLeaderboardScoreDisplay(row, sortKey);
+
+  return `
+    <div
+      ${isMe ? 'id="learn-lb-row-me"' : ""}
+      class="learn-lb-podium-card is-rank-${rankNum} ${isMe ? "is-me" : ""}"
+      onclick="if (typeof openUserProfileModal === 'function') openUserProfileModal('${escapeForOnclick(
+        row.user_id
+      )}', '${escapeForOnclick(name)}')"
+      title="Rank #${rankNum}: ${escapeHTML(name)} — Tap to view profile"
+    >
+      <div class="learn-lb-podium-avatar" aria-hidden="true">
+        ${escapeHTML(initial)}
+        <span class="learn-lb-podium-num">${rankNum}</span>
+      </div>
+      <div class="learn-lb-podium-name">${escapeHTML(shortName)}</div>
+      <div class="learn-lb-podium-score">${escapeHTML(score.main)}</div>
+      <div class="learn-lb-podium-sub">${isMe ? "You • " : ""}${escapeHTML(
+    score.sub
+  )}</div>
+    </div>`;
+}
+
 function renderLearningLeaderboardRows(rows, isOfflineCache = false) {
   const listEl = document.getElementById("learn-leaderboard-list");
+  const podiumEl = document.getElementById("learn-lb-podium");
+  const myRankEl = document.getElementById("learn-lb-my-rank");
+  const sortEl = document.getElementById("learn-lb-sort-pills");
+  const subEl = document.getElementById("learn-lb-sub");
   if (!listEl) return;
 
+  syncLeaderboardSortUI();
+
   if (!Array.isArray(rows) || rows.length === 0) {
+    podiumEl?.classList.add("hidden");
+    if (podiumEl) podiumEl.innerHTML = "";
+    myRankEl?.classList.add("hidden");
+    if (myRankEl) myRankEl.innerHTML = "";
+    sortEl?.classList.add("hidden");
+    if (subEl) {
+      subEl.textContent = isOfflineCache
+        ? "Offline — connect to view rankings"
+        : "Opt-in ranking across colleagues";
+    }
     listEl.innerHTML = `
       <div class="list-empty" style="margin:0; padding:22px 14px; font-size:13px;">
         ${
           isOfflineCache
-            ? "📴 Connect to the internet to load the Division Leaderboard."
-            : "🏆 No colleagues have opted in yet. Turn on the switch above to be #1!"
+            ? "Offline: Connect to the internet to load the Division Leaderboard."
+            : "No colleagues have opted in yet. Turn on the switch above to be #1!"
         }
       </div>`;
     return;
   }
 
-  const medals = ["🥇", "🥈", "🥉"];
+  const sortKey = learnState.leaderboardSort || "mastered";
+  const sorted = sortLeaderboardRows(rows, sortKey);
+  const officeMap = getLeaderboardOfficeLookup();
+  const total = sorted.length;
 
-  listEl.innerHTML = rows
-    .map((row, idx) => {
-      const isMe =
-        currentUserId && String(row.user_id) === String(currentUserId);
-      const rankBadge = idx < 3 ? medals[idx] : String(idx + 1);
-      const name = row.name || "DakMitra User";
-      const desig = row.designation || "Employee";
-      const acc = Number(row.accuracy_pct || 0);
-      const streak = Number(row.streak_days || 0);
-      const mastered = Number(row.mastered_count || 0);
-      const xp = Number(row.xp || 0);
+  sortEl?.classList.remove("hidden");
 
-      return `
-        <div
-          class="learn-lb-row ${isMe ? "is-me" : ""}"
-          onclick="if (typeof openUserProfileModal === 'function') openUserProfileModal('${escapeForOnclick(
-            row.user_id
-          )}', '${escapeForOnclick(name)}')"
-          style="cursor: pointer;"
-          title="Tap to view profile"
-        >
-          <span class="learn-lb-rank ${
-            idx < 3 ? "is-top" : ""
-          }">${rankBadge}</span>
-          <div class="learn-lb-info">
-            <strong>
-              ${escapeHTML(name)}
-              ${
-                isMe
-                  ? `<span class="member-you-badge" style="margin-left:4px;">You</span>`
-                  : ""
-              }
-              ${row.is_admin ? getAdminBadgeHTML("margin-left:4px;") : ""}
-            </strong>
-            <span>${escapeHTML(desig)} • ${acc}% acc • 🔥 ${streak}d</span>
+  if (subEl) {
+    const countLabel = `${total} ${total === 1 ? "colleague" : "colleagues"}`;
+    subEl.textContent = isOfflineCache
+      ? `${countLabel} • Cached offline`
+      : `${countLabel} opted in`;
+  }
+
+  // Personal Standing Strip
+  const myIdx = currentUserId
+    ? sorted.findIndex((r) => String(r.user_id) === String(currentUserId))
+    : -1;
+  const isOptedIn = Boolean(getLearnProgress().leaderboardOptIn);
+
+  if (myRankEl) {
+    if (myIdx !== -1) {
+      const rank = myIdx + 1;
+      const myScore = getLeaderboardScoreDisplay(sorted[myIdx], sortKey);
+      const topPct =
+        total >= 4 ? Math.max(1, Math.round((rank / total) * 100)) : null;
+      const subtitle =
+        rank === 1 && total > 1
+          ? "Leading the division!"
+          : topPct !== null && topPct <= 25
+          ? `Top ${topPct}% • ${myScore.main}`
+          : `${myScore.main} • ${myScore.sub}`;
+      const showJump = total > 3;
+
+      myRankEl.className = `learn-lb-my-rank${showJump ? " is-clickable" : ""}`;
+      myRankEl.onclick = showJump ? scrollToMyLeaderboardRow : null;
+      myRankEl.innerHTML = `
+        <div class="learn-lb-my-rank-left">
+          <span class="learn-lb-my-rank-badge">#${rank} / ${total}</span>
+          <div class="learn-lb-my-rank-text">
+            Your Standing
+            <span>${escapeHTML(subtitle)}</span>
           </div>
-          <div class="learn-lb-score">
-            <strong>${mastered} mastered</strong>
-            <span>${xp} XP</span>
-          </div>
+        </div>
+        ${showJump ? `<span class="learn-lb-my-rank-cta">Jump ↓</span>` : ""}`;
+    } else if (!isOptedIn) {
+      myRankEl.className = "learn-lb-my-rank is-opted-out";
+      myRankEl.onclick = null;
+      myRankEl.innerHTML = `
+        <div class="learn-lb-my-rank-text">
+          You're hidden from rankings
+          <span>Turn on the switch above to see your division rank</span>
         </div>`;
-    })
+    } else {
+      myRankEl.className = "learn-lb-my-rank hidden";
+      myRankEl.onclick = null;
+      myRankEl.innerHTML = "";
+    }
+  }
+
+  // Adaptive Top-3 Podium (only when 3+ colleagues are on the board)
+  const usePodium = sorted.length >= 3;
+  if (podiumEl) {
+    if (usePodium) {
+      podiumEl.innerHTML = [0, 1, 2]
+        .map((idx) =>
+          buildLeaderboardPodiumCardHTML(sorted[idx], idx + 1, sortKey)
+        )
+        .join("");
+      podiumEl.classList.remove("hidden");
+    } else {
+      podiumEl.classList.add("hidden");
+      podiumEl.innerHTML = "";
+    }
+  }
+
+  const listRows = usePodium ? sorted.slice(3) : sorted;
+  const startRank = usePodium ? 4 : 1;
+
+  let listHtml = listRows
+    .map((row, i) =>
+      buildLeaderboardRowHTML(row, startRank + i, sortKey, officeMap)
+    )
     .join("");
+
+  if (sorted.length < 3) {
+    listHtml += `
+      <div class="learn-lb-invite-note">
+        Invite colleagues to turn on <b>Appear on Leaderboard</b> to unlock the Top-3 Podium.
+      </div>`;
+  }
+
+  listEl.innerHTML = listHtml;
 }
 
 async function loadLearningLeaderboard(forceRefresh = false) {
   const listEl = document.getElementById("learn-leaderboard-list");
+  const refreshBtn = document.getElementById("learn-lb-refresh-btn");
   if (!listEl) return;
 
   // 1. Instant paint from memory or localStorage cache
@@ -4962,11 +5281,23 @@ async function loadLearningLeaderboard(forceRefresh = false) {
     return;
   }
 
+  // Flush any pending debounced learning sync so user's latest quiz/cards appear immediately
+  let flushedPendingSync = false;
+  if (learnState.syncTimer && currentUserId) {
+    flushedPendingSync = await pushLearningProgressToCloud();
+  }
+
   const isFresh =
     !forceRefresh &&
+    !flushedPendingSync &&
     learnLeaderboardMemCache.rows &&
     Date.now() - learnLeaderboardMemCache.ts < LEARN_LEADERBOARD_TTL_MS;
   if (isFresh) return;
+
+  if (refreshBtn) {
+    refreshBtn.classList.add("is-spinning");
+    refreshBtn.disabled = true;
+  }
 
   try {
     await ensureSupabaseReady();
@@ -4975,7 +5306,7 @@ async function loadLearningLeaderboard(forceRefresh = false) {
     const { data, error } = await supabaseClient.rpc(
       "get_learning_leaderboard",
       {
-        p_limit: 25,
+        p_limit: 50,
       }
     );
     if (error) throw error;
@@ -4994,6 +5325,11 @@ async function loadLearningLeaderboard(forceRefresh = false) {
     console.warn("Leaderboard fetch failed:", err?.message || err);
     if (!learnLeaderboardMemCache.rows) {
       listEl.innerHTML = `<div class="list-empty" style="margin:0; padding:20px; font-size:13px;">Could not load leaderboard right now.</div>`;
+    }
+  } finally {
+    if (refreshBtn) {
+      refreshBtn.classList.remove("is-spinning");
+      refreshBtn.disabled = false;
     }
   }
 }

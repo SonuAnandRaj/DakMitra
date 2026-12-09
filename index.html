@@ -7096,29 +7096,41 @@
               </div>
 
               <!-- Opt-In Division Leaderboard -->
-              <div class="dm-surface mastery-card">
+              <div class="dm-surface mastery-card learn-lb-card">
                 <div class="mastery-card-head">
                   <div>
                     <h3 class="learn-card-heading">Division Leaderboard</h3>
-                    <span class="learn-card-sub"
+                    <span class="learn-card-sub" id="learn-lb-sub"
                       >Opt-in ranking across colleagues</span
                     >
                   </div>
                   <button
                     type="button"
-                    class="toolbar-btn"
-                    style="
-                      background: var(--input-bg);
-                      border: 1px solid var(--border);
-                    "
+                    id="learn-lb-refresh-btn"
+                    class="learn-lb-refresh-btn"
                     onclick="loadLearningLeaderboard(true)"
                     title="Refresh Leaderboard"
+                    aria-label="Refresh Leaderboard"
                   >
-                    🔄
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polyline points="23 4 23 10 17 10"></polyline>
+                      <polyline points="1 20 1 14 7 14"></polyline>
+                      <path
+                        d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+                      ></path>
+                    </svg>
                   </button>
                 </div>
 
-                <div class="dm-toggle-row" style="margin-bottom: 14px">
+                <div class="dm-toggle-row learn-lb-optin-row">
                   <div>
                     <strong class="learn-toggle-title"
                       >Appear on Leaderboard</strong
@@ -7136,6 +7148,111 @@
                     <span class="dm-toggle-slider"></span>
                   </label>
                 </div>
+
+                <!-- 4-Way Client-Side Sort Bar -->
+                <div
+                  id="learn-lb-sort-pills"
+                  class="learn-lb-sort-bar"
+                  role="group"
+                  aria-label="Sort leaderboard by"
+                >
+                  <button
+                    type="button"
+                    class="learn-lb-sort-pill active"
+                    data-lb-sort="mastered"
+                    onclick="setLeaderboardSort('mastered')"
+                  >
+                    <svg
+                      class="dm-inline-ico"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="8" r="6"></circle>
+                      <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
+                    </svg>
+                    <span>Mastered</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="learn-lb-sort-pill"
+                    data-lb-sort="xp"
+                    onclick="setLeaderboardSort('xp')"
+                  >
+                    <svg
+                      class="dm-inline-ico"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polygon
+                        points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
+                      ></polygon>
+                    </svg>
+                    <span>XP</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="learn-lb-sort-pill"
+                    data-lb-sort="accuracy"
+                    onclick="setLeaderboardSort('accuracy')"
+                  >
+                    <svg
+                      class="dm-inline-ico"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <circle cx="12" cy="12" r="6"></circle>
+                      <circle cx="12" cy="12" r="2"></circle>
+                    </svg>
+                    <span>Accuracy</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="learn-lb-sort-pill"
+                    data-lb-sort="streak"
+                    onclick="setLeaderboardSort('streak')"
+                  >
+                    <svg
+                      class="dm-inline-ico"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"
+                      ></path>
+                    </svg>
+                    <span>Streak</span>
+                  </button>
+                </div>
+
+                <!-- Pinned Personal Standing Strip -->
+                <div
+                  id="learn-lb-my-rank"
+                  class="learn-lb-my-rank hidden"
+                ></div>
+
+                <!-- Adaptive Top-3 Podium (Shown when 3+ colleagues opted in) -->
+                <div id="learn-lb-podium" class="learn-lb-podium hidden"></div>
 
                 <div
                   id="learn-leaderboard-list"
