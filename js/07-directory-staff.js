@@ -6238,6 +6238,9 @@ async function executeUnresolveDuplicateGroup(matchKey) {
       removeLocalDuplicateResolution(matchKey);
     }
     updateDirectoryDuplicatesBadge();
+    if (typeof invalidateContributionsCache === "function") {
+      invalidateContributionsCache();
+    }
     showToast("↩️ Review undone — moved back to Unresolved.", "info");
   } catch (err) {
     alert("Failed to undo review: " + err.message);

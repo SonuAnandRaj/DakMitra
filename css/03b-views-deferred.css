@@ -8402,3 +8402,45 @@ mark.refv-mark.is-active {
     font-size: 13.5px;
   }
 }
+
+@media (max-width: 420px) {
+  .contrib-lb-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    column-gap: 8px;
+    row-gap: 8px;
+    align-items: start;
+    padding: 10px 11px;
+  }
+
+  .contrib-lb-rank {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    font-size: 11px;
+    margin-top: 2px;
+  }
+
+  .contrib-lb-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    font-size: 13px;
+    margin-top: 1px;
+  }
+
+  .contrib-lb-name {
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  .contrib-lb-score {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 2px 0;
+    border-top: 1px dashed var(--border);
+    text-align: left;
+  }
+}

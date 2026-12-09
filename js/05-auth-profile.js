@@ -4105,9 +4105,55 @@ function resetContributionsState() {
   myProfileContribState.ts = 0;
   myProfileContribState.data = null;
   myProfileContribState.selectedBadgeKey = null;
+
   try {
     localStorage.removeItem(CONTRIB_LB_CACHE_KEY);
+    const contribKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(CONTRIB_MY_CACHE_PREFIX)) contribKeys.push(k);
+    }
+    contribKeys.forEach((k) => localStorage.removeItem(k));
   } catch (_) {}
+
+  // Reset Employees tab switcher & Contributors DOM back to default Colleagues view
+  document
+    .getElementById("members-segmented-tabs")
+    ?.classList.remove("is-signup");
+  const colBtn = document.getElementById("tab-members-colleagues");
+  const conBtn = document.getElementById("tab-members-contributors");
+  if (colBtn) {
+    colBtn.classList.add("active");
+    colBtn.setAttribute("aria-selected", "true");
+  }
+  if (conBtn) {
+    conBtn.classList.remove("active");
+    conBtn.setAttribute("aria-selected", "false");
+  }
+  document.getElementById("members-search-wrap")?.classList.remove("hidden");
+  document
+    .getElementById("members-colleagues-filter-bar")
+    ?.classList.remove("hidden");
+  document
+    .getElementById("members-contributors-filter-bar")
+    ?.classList.add("hidden");
+  document.getElementById("members-content")?.classList.remove("hidden");
+  const contribEl = document.getElementById("contributors-content");
+  if (contribEl) {
+    contribEl.classList.add("hidden");
+    contribEl.innerHTML = "";
+  }
+  syncContributorsFilterUI();
+
+  // Reset Profile Contributions card back to skeleton for next sign-in
+  const subEl = document.getElementById("profile-contrib-sub");
+  if (subEl) subEl.textContent = "Your database accuracy points & level";
+  const bodyEl = document.getElementById("profile-contrib-body");
+  if (bodyEl) {
+    bodyEl.innerHTML = `
+      <div class="skeleton-line medium"></div>
+      <div class="skeleton-line short" style="margin-bottom: 0"></div>`;
+  }
 }
 
 // --- PROFILE PAGE: MY CONTRIBUTIONS & BADGES CARD ---
@@ -4528,7 +4574,21 @@ function buildContribRowHTML(row, rankNum) {
   }
   if (Number(row.ref_batches_count) > 0) {
     chips.push(
-      `<span class="contrib-lb-chip">📎 ${row.ref_batches_count}</span>`
+      `<span class="contrib-lb-chip">📎 ${Number(row.ref_batches_count)}</span>`
+    );
+  }
+  if (Number(row.excel_batches_count) > 0) {
+    chips.push(
+      `<span class="contrib-lb-chip">📊 ${Number(
+        row.excel_batches_count
+      )}</span>`
+    );
+  }
+  if (Number(row.resolved_feedback_count) > 0) {
+    chips.push(
+      `<span class="contrib-lb-chip">🐛 ${Number(
+        row.resolved_feedback_count
+      )}</span>`
     );
   }
 

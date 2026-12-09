@@ -1473,6 +1473,9 @@ function deleteFeedbackSubmission(feedbackId) {
         feedbackItemsById.delete(String(feedbackId));
         if (card) card.remove();
         invalidateFeedbackCache();
+        if (typeof invalidateContributionsCache === "function") {
+          invalidateContributionsCache();
+        }
         refreshFeedbackOpenCount();
         showToast("🗑️ Submission deleted.");
       } catch (err) {
@@ -1576,6 +1579,9 @@ async function saveFeedbackAdminUpdate() {
     if (error) throw error;
 
     invalidateFeedbackCache();
+    if (typeof invalidateContributionsCache === "function") {
+      invalidateContributionsCache();
+    }
     refreshFeedbackOpenCount();
 
     saveBtn.classList.remove("is-loading");

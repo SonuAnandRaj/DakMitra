@@ -2584,6 +2584,9 @@ function initRealtimeSync() {
       () => {
         if (typeof scheduleApprovalsRealtimeRefresh === "function") {
           scheduleApprovalsRealtimeRefresh();
+        } else {
+          invalidateApprovalsCache();
+          window.markViewDirty?.("approvals");
         }
       }
     )
@@ -2591,6 +2594,9 @@ function initRealtimeSync() {
       "postgres_changes",
       { event: "*", schema: "public", table: "feedback_items" },
       () => {
+        if (typeof invalidateContributionsCache === "function") {
+          invalidateContributionsCache();
+        }
         if (typeof scheduleFeedbackRealtimeRefresh === "function") {
           scheduleFeedbackRealtimeRefresh();
         }
@@ -2643,6 +2649,9 @@ function initRealtimeSync() {
         } else if (typeof fetchDuplicateResolutionsBackground === "function") {
           fetchDuplicateResolutionsBackground();
         }
+        if (typeof invalidateContributionsCache === "function") {
+          invalidateContributionsCache();
+        }
         scheduleSyncMetaCatchup("duplicate_resolutions");
       }
     )
@@ -2653,6 +2662,9 @@ function initRealtimeSync() {
         // Refresh compact reference index & clear cached signed URLs so batch/reference updates propagate cleanly
         if (typeof clearBatchReferenceUrlCache === "function") {
           clearBatchReferenceUrlCache();
+        }
+        if (typeof invalidateContributionsCache === "function") {
+          invalidateContributionsCache();
         }
         scheduleSyncMetaCatchup("upload_batches", true);
       }
