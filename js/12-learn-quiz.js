@@ -2992,9 +2992,9 @@ function switchLearnTab(tab) {
     }
   }
 
-  learnState.activeTab = ["learn", "quiz", "mastery"].includes(tab)
-    ? tab
-    : "learn";
+  const nextTab = ["learn", "quiz", "mastery"].includes(tab) ? tab : "learn";
+  const tabChanged = learnState.activeTab !== nextTab;
+  learnState.activeTab = nextTab;
 
   const tabsEl = document.getElementById("learn-segmented-tabs");
   const tabIndex =
@@ -3029,6 +3029,14 @@ function switchLearnTab(tab) {
     ?.classList.toggle("hidden", learnState.activeTab !== "mastery");
 
   closeLearnOfficePanels();
+
+  if (tabChanged) {
+    const area = document.getElementById("learn-display-area");
+    if (area) area.scrollTop = 0;
+    if (typeof learnHeroController !== "undefined") {
+      learnHeroController.setCollapsed(false, true);
+    }
+  }
 
   if (learnState.activeTab === "learn") {
     renderLearnOverview();
@@ -3153,6 +3161,7 @@ function pauseOrLeaveLearnView(forceAbort = false) {
     q.elapsedBeforePauseMs = 0;
     q.customPool = null;
     if (hadAnswers) scheduleLearnCloudSync(400);
+    document.getElementById("view-learn")?.classList.remove("is-quiz-active");
     document.getElementById("learn-top-controls")?.classList.remove("hidden");
     document.getElementById("quiz-active-view")?.classList.add("hidden");
     document.getElementById("quiz-summary-view")?.classList.add("hidden");
@@ -3464,6 +3473,7 @@ function renderQuizSetupView() {
   const q = learnState.quiz;
   if (q.active) return;
 
+  document.getElementById("view-learn")?.classList.remove("is-quiz-active");
   document.getElementById("learn-top-controls")?.classList.remove("hidden");
   document.getElementById("quiz-setup-view")?.classList.remove("hidden");
   document.getElementById("quiz-active-view")?.classList.add("hidden");
@@ -3954,7 +3964,8 @@ function startLearnQuiz(customOptions = null) {
   q.missedRecords = [];
   q.answered = false;
 
-  // Hide top segmented tabs during active drill for distraction-free focus
+  // Hide hero & top segmented tabs during active drill for distraction-free focus
+  document.getElementById("view-learn")?.classList.add("is-quiz-active");
   document.getElementById("learn-top-controls")?.classList.add("hidden");
   document.getElementById("quiz-setup-view")?.classList.add("hidden");
   document.getElementById("quiz-summary-view")?.classList.add("hidden");
@@ -4148,8 +4159,8 @@ function renderQuizQuestion() {
   q.timeLeft = 10;
   startQuizQuestionTimer();
 
-  const viewEl = document.getElementById("view-learn");
-  if (viewEl) viewEl.scrollTop = 0;
+  const scrollArea = document.getElementById("learn-display-area");
+  if (scrollArea) scrollArea.scrollTop = 0;
 }
 
 function speakCurrentQuizPrompt() {
@@ -4486,9 +4497,15 @@ function finishLearnQuiz() {
   const acc = Math.round((q.score / total) * 100);
   const avgSec = (q.totalMs / total / 1000).toFixed(1);
 
+  document.getElementById("view-learn")?.classList.remove("is-quiz-active");
   document.getElementById("learn-top-controls")?.classList.remove("hidden");
   document.getElementById("quiz-active-view")?.classList.add("hidden");
   document.getElementById("quiz-summary-view")?.classList.remove("hidden");
+  const scrollArea = document.getElementById("learn-display-area");
+  if (scrollArea) scrollArea.scrollTop = 0;
+  if (typeof learnHeroController !== "undefined") {
+    learnHeroController.setCollapsed(false, true);
+  }
 
   const gradeText =
     acc >= 90

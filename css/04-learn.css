@@ -3,25 +3,62 @@
    Reuses DakMitra tokens & surface components for Light + OLED Dark
    ========================================================= */
 
-/* --- FLEX-FILL SCROLL CONTAINER (Matches #view-profile) --- */
+/* --- FLEX SHELL, COLLAPSIBLE HERO & INNER SCROLL CONTAINER (Matches Upload & Superadmin) --- */
 #view-learn.active {
-  display: block;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+
+.learn-hero {
+  padding: 18px 18px 16px;
+  text-align: center;
+}
+
+.learn-hero h2 {
+  font-size: 22px;
+  margin-bottom: 4px;
+}
+
+.learn-hero p {
+  font-size: 13px;
+  color: var(--text-light);
+  margin: 0;
+}
+
+/* --- PINNED 3-WAY SEGMENTED TABS --- */
+.learn-top-controls {
+  flex-shrink: 0;
+  margin-bottom: 12px;
+}
+
+#view-learn #learn-display-area {
+  flex: 1;
+  min-height: 0;
+  max-height: none !important;
+  margin-bottom: 0;
+  transition: none;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
   padding: 2px 2px 52px;
 }
 
-body.keyboard-open #view-learn.active {
+body.keyboard-open #view-learn #learn-display-area {
   padding-bottom: 18px;
 }
 
-/* --- TOP 3-WAY SEGMENTED TABS --- */
-.learn-top-controls {
-  margin-bottom: 16px;
+/* Distraction-free focus while a quiz is active */
+#view-learn.is-quiz-active #learn-hero-collapse-wrap,
+#view-learn.is-quiz-active .hero-expand-handle,
+#view-learn.is-quiz-active #learn-top-controls {
+  display: none !important;
 }
 
 .learn-segmented-tabs {

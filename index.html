@@ -6143,7 +6143,22 @@
         <!-- LEARN & QUIZ VIEW -->
         <section id="view-learn" class="view-section">
           <template id="tpl-view-learn">
-            <!-- Top Segmented Switcher (Hidden during active quiz for focus) -->
+            <div
+              class="search-hero-collapse-wrap"
+              id="learn-hero-collapse-wrap"
+            >
+              <div class="search-hero-collapse-inner">
+                <div class="search-hero learn-hero">
+                  <h2>Learn &amp; Quiz</h2>
+                  <p>
+                    Master postal routing with flashcards, tricks, and sorting
+                    quizzes.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pinned Segmented Switcher (Hidden during active quiz for focus) -->
             <div id="learn-top-controls" class="learn-top-controls">
               <div
                 class="auth-segmented-tabs learn-segmented-tabs"
@@ -6185,532 +6200,209 @@
               </div>
             </div>
 
-            <!-- ==================== TAB 1: LEARN (FLASHCARDS & TRICKS) ==================== -->
-            <div id="learn-panel-cards" class="learn-tab-panel">
-              <!-- Compact Sub-Switcher (Flashcards vs Memory Tricks) -->
-              <div
-                class="auth-segmented-tabs learn-submode-tabs"
-                id="learn-submode-tabs"
-                role="tablist"
-                aria-label="Learn study mode"
-              >
-                <div class="auth-tab-slider" aria-hidden="true"></div>
-                <button
-                  type="button"
-                  class="tab-btn active"
-                  id="subtab-learn-flashcards"
-                  role="tab"
-                  aria-selected="true"
-                  onclick="switchLearnSubMode('flashcards')"
-                >
-                  🃏 Flashcards
-                </button>
-                <button
-                  type="button"
-                  class="tab-btn"
-                  id="subtab-learn-tricks"
-                  role="tab"
-                  aria-selected="false"
-                  onclick="switchLearnSubMode('tricks')"
-                >
-                  📖 Tricks
-                </button>
-              </div>
-
-              <!-- Mastery Overview Card (Shown in Flashcards mode) -->
-              <div
-                id="learn-overview-card"
-                class="dm-surface learn-overview-card"
-              >
-                <div class="learn-overview-top">
-                  <div class="learn-ring-wrap">
-                    <svg class="learn-ring-svg" viewBox="0 0 100 100">
-                      <defs>
-                        <linearGradient
-                          id="learnRingGrad"
-                          x1="0%"
-                          y1="0%"
-                          x2="100%"
-                          y2="100%"
-                        >
-                          <stop offset="0%" stop-color="var(--primary)" />
-                          <stop offset="100%" stop-color="var(--accent)" />
-                        </linearGradient>
-                      </defs>
-                      <circle
-                        class="learn-ring-track"
-                        cx="50"
-                        cy="50"
-                        r="42"
-                      ></circle>
-                      <circle
-                        class="learn-ring-fill"
-                        id="learn-ring-progress"
-                        cx="50"
-                        cy="50"
-                        r="42"
-                        stroke="url(#learnRingGrad)"
-                        stroke-dasharray="263.89"
-                        stroke-dashoffset="263.89"
-                      ></circle>
-                    </svg>
-                    <div class="learn-ring-center">
-                      <strong id="learn-ring-pct">0%</strong>
-                      <span>Mastered</span>
-                    </div>
-                  </div>
-
-                  <div class="learn-overview-stats">
-                    <div class="learn-streak-row">
-                      <span class="learn-streak-icon" aria-hidden="true"
-                        >🔥</span
-                      >
-                      <div>
-                        <strong id="learn-streak-num">0-Day</strong>
-                        <span>Streak</span>
-                      </div>
-                    </div>
-
-                    <div class="learn-daily-box">
-                      <div class="learn-daily-head">
-                        <span>Daily Goal</span>
-                        <strong id="learn-daily-label">0 / 15</strong>
-                      </div>
-                      <div class="learn-mini-bar">
-                        <div
-                          class="learn-mini-bar-fill"
-                          id="learn-daily-fill"
-                          style="width: 0%"
-                        ></div>
-                      </div>
-                    </div>
-
-                    <div class="learn-studied-meta" id="learn-cards-studied">
-                      0 / 0 studied • 0 due
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 2-Tier Filter Bar: Row 1 (Searchable Office Picker) + Row 2 (Categories) + Row 3 (Smart Mix) -->
-              <div class="dir-filter-bar learn-filter-bar">
+            <div
+              id="learn-display-area"
+              class="results-container-scroll expanded"
+            >
+              <!-- ==================== TAB 1: LEARN (FLASHCARDS & TRICKS) ==================== -->
+              <div id="learn-panel-cards" class="learn-tab-panel">
+                <!-- Compact Sub-Switcher (Flashcards vs Memory Tricks) -->
                 <div
-                  class="dup-office-picker-btn learn-office-picker-btn"
-                  id="learn-office-picker-btn"
+                  class="auth-segmented-tabs learn-submode-tabs"
+                  id="learn-submode-tabs"
+                  role="tablist"
+                  aria-label="Learn study mode"
                 >
+                  <div class="auth-tab-slider" aria-hidden="true"></div>
                   <button
                     type="button"
-                    class="dup-office-picker-main"
-                    onclick="toggleLearnOfficePanel('learn')"
-                    aria-expanded="false"
+                    class="tab-btn active"
+                    id="subtab-learn-flashcards"
+                    role="tab"
+                    aria-selected="true"
+                    onclick="switchLearnSubMode('flashcards')"
                   >
-                    <span>🏢</span>
-                    <span
-                      id="learn-office-picker-label"
-                      class="dup-office-picker-text"
-                      >All Offices</span
-                    >
-                    <span class="dup-office-caret" aria-hidden="true">▾</span>
+                    🃏 Flashcards
                   </button>
                   <button
                     type="button"
-                    id="clear-learn-office-btn"
-                    class="dup-office-clear-btn hidden"
-                    onclick="event.stopPropagation(); setLearnOfficeScope('all')"
-                    title="Show All Offices"
-                    aria-label="Show All Offices"
+                    class="tab-btn"
+                    id="subtab-learn-tricks"
+                    role="tab"
+                    aria-selected="false"
+                    onclick="switchLearnSubMode('tricks')"
                   >
-                    ✕
+                    📖 Tricks
                   </button>
                 </div>
 
+                <!-- Mastery Overview Card (Shown in Flashcards mode) -->
                 <div
-                  id="learn-office-panel"
-                  class="dup-office-panel learn-office-panel hidden"
+                  id="learn-overview-card"
+                  class="dm-surface learn-overview-card"
                 >
-                  <div class="learn-office-panel-top">
-                    <div
-                      class="search-input-wrapper filter-wrapper dup-office-panel-search"
-                    >
-                      <span class="filter-icon">🔍</span>
-                      <input
-                        type="search"
-                        id="learn-office-filter"
-                        placeholder="Search office or PIN (e.g. 226)..."
-                        oninput="handleLearnOfficeFilterInput('learn')"
-                        autocomplete="off"
-                        aria-label="Search delivery office by name or PIN"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      id="learn-office-sort-btn"
-                      class="learn-office-sort-btn"
-                      onclick="toggleLearnOfficePickerSort()"
-                      title="Toggle sort between A–Z and Lowest Mastery"
-                    >
-                      ↕ A–Z
-                    </button>
-                  </div>
-                  <div
-                    id="learn-office-list"
-                    class="dup-office-list learn-office-list"
-                  ></div>
-                </div>
-
-                <div id="learn-fc-controls-wrap" class="learn-fc-controls-wrap">
-                  <div
-                    id="learn-category-chips"
-                    class="dir-filter-chips"
-                    role="group"
-                    aria-label="Filter addresses by category"
-                  ></div>
-
-                  <div
-                    id="learn-smart-mix-bar"
-                    class="dir-filter-summary learn-smart-mix-bar hidden"
-                  >
-                    <div class="learn-smart-mix-info">
-                      <strong>🔀 Smart Mix</strong>
-                      <span id="learn-smart-mix-sub">Neighbor traps</span>
-                    </div>
-                    <label
-                      class="dm-toggle-switch learn-mini-toggle"
-                      title="Mix ~25% neighboring office addresses to prevent auto-piloting"
-                    >
-                      <input
-                        type="checkbox"
-                        id="learn-opt-smart-mix"
-                        checked
-                        onchange="toggleLearnSmartMix(this.checked)"
-                      />
-                      <span class="dm-toggle-slider"></span>
-                    </label>
-                  </div>
-
-                  <div
-                    id="learn-real-letter-bar"
-                    class="dir-filter-summary learn-smart-mix-bar learn-real-letter-bar"
-                  >
-                    <div class="learn-rl-top-row">
-                      <div class="learn-smart-mix-info">
-                        <strong>✉️ Real Letter</strong>
-                        <span id="learn-real-letter-sub"
-                          >Full envelopes &amp; traps</span
-                        >
-                      </div>
-                      <label
-                        class="dm-toggle-switch learn-mini-toggle"
-                        title="Practice realistic letters with name, BO, and wrong PIN/BO traps"
-                      >
-                        <input
-                          type="checkbox"
-                          id="learn-opt-real-letter"
-                          onchange="toggleLearnRealLetter(this.checked)"
-                        />
-                        <span class="dm-toggle-slider"></span>
-                      </label>
-                    </div>
-
-                    <div
-                      id="learn-real-letter-mix-row"
-                      class="appr-pill-row learn-rl-mix-pills hidden"
-                      role="group"
-                      aria-label="Real Letter trap ratio"
-                    >
-                      <button
-                        type="button"
-                        class="appr-mini-pill active"
-                        data-rl-mix="balanced"
-                        onclick="setLearnRealLetterMix('balanced')"
-                      >
-                        ⚖️ Mix
-                      </button>
-                      <button
-                        type="button"
-                        class="appr-mini-pill"
-                        data-rl-mix="traps"
-                        onclick="setLearnRealLetterMix('traps')"
-                      >
-                        🎯 Traps Only
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- SUB-PANEL A: 3D FLASHCARDS -->
-              <div id="learn-subpanel-flashcards">
-                <!-- 3D Flip Flashcard Stage -->
-                <div
-                  id="learn-flashcard-stage"
-                  class="learn-flashcard-stage"
-                ></div>
-
-                <!-- Fixed-Height Bottom Action Slot (Zero Layout Jump on Flip) -->
-                <div id="learn-action-slot" class="learn-action-slot">
-                  <!-- Browse Nav Bar (Shown before flipping) -->
-                  <div id="learn-nav-bar" class="learn-nav-bar hidden">
-                    <button
-                      type="button"
-                      id="learn-prev-btn"
-                      class="learn-nav-btn"
-                      onclick="goToPrevFlashcard()"
-                      disabled
-                    >
-                      ‹ Prev
-                    </button>
-                    <div id="learn-nav-counter" class="learn-nav-counter">
-                      Card 1
-                    </div>
-                    <button
-                      type="button"
-                      id="learn-next-btn"
-                      class="learn-nav-btn"
-                      onclick="goToNextFlashcard()"
-                    >
-                      Next ›
-                    </button>
-                  </div>
-
-                  <!-- Spaced-Repetition Rating Bar (Shown after flipping) -->
-                  <div id="learn-rating-bar" class="learn-rating-bar hidden">
-                    <button
-                      type="button"
-                      class="learn-rate-btn is-again"
-                      data-rate="again"
-                      onclick="rateLearnCard('again')"
-                    >
-                      <strong>Again</strong>
-                      <span id="fc-int-again">2 min</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="learn-rate-btn is-good"
-                      data-rate="good"
-                      onclick="rateLearnCard('good')"
-                    >
-                      <strong>Good</strong>
-                      <span id="fc-int-good">1 day</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="learn-rate-btn is-easy"
-                      data-rate="easy"
-                      onclick="rateLearnCard('easy')"
-                    >
-                      <strong>Easy</strong>
-                      <span id="fc-int-easy">3 days</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- SUB-PANEL B: MEMORY TRICKS & MINI-STORIES -->
-              <div id="learn-subpanel-tricks" class="hidden">
-                <div id="learn-tricks-stage"></div>
-              </div>
-            </div>
-
-            <!-- ==================== TAB 2: QUIZ ==================== -->
-            <div id="learn-panel-quiz" class="learn-tab-panel hidden">
-              <!-- Sub-view 2A: Quiz Setup -->
-              <div id="quiz-setup-view">
-                <div class="dm-surface quiz-setup-card">
-                  <div class="dm-header" style="margin-bottom: 16px">
-                    <div class="dm-header-left">
-                      <div class="dm-icon-badge">
-                        <svg
-                          width="20"
-                          height="20"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="2.2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        >
-                          <polygon
-                            points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
-                          ></polygon>
-                        </svg>
-                      </div>
-                      <div>
-                        <h3 class="learn-card-heading">Postal Sorting Quiz</h3>
-                        <span class="learn-card-sub"
-                          >Train speed &amp; routing accuracy</span
-                        >
+                  <div class="learn-overview-top">
+                    <div class="learn-ring-wrap">
+                      <svg class="learn-ring-svg" viewBox="0 0 100 100">
+                        <defs>
+                          <linearGradient
+                            id="learnRingGrad"
+                            x1="0%"
+                            y1="0%"
+                            x2="100%"
+                            y2="100%"
+                          >
+                            <stop offset="0%" stop-color="var(--primary)" />
+                            <stop offset="100%" stop-color="var(--accent)" />
+                          </linearGradient>
+                        </defs>
+                        <circle
+                          class="learn-ring-track"
+                          cx="50"
+                          cy="50"
+                          r="42"
+                        ></circle>
+                        <circle
+                          class="learn-ring-fill"
+                          id="learn-ring-progress"
+                          cx="50"
+                          cy="50"
+                          r="42"
+                          stroke="url(#learnRingGrad)"
+                          stroke-dasharray="263.89"
+                          stroke-dashoffset="263.89"
+                        ></circle>
+                      </svg>
+                      <div class="learn-ring-center">
+                        <strong id="learn-ring-pct">0%</strong>
+                        <span>Mastered</span>
                       </div>
                     </div>
-                  </div>
 
-                  <!-- 3 Drill Modes -->
-                  <div class="quiz-setup-section">
-                    <span class="appr-filter-label">Drill Mode</span>
-                    <div class="quiz-mode-grid" id="quiz-mode-grid">
-                      <button
-                        type="button"
-                        class="quiz-mode-tile active"
-                        data-quiz-mode="standard"
-                        onclick="selectQuizMode('standard')"
-                      >
-                        <span class="quiz-mode-emoji">📮</span>
-                        <strong>Standard Sort</strong>
-                        <span>Address → Office MCQ</span>
-                      </button>
-                      <button
-                        type="button"
-                        class="quiz-mode-tile"
-                        data-quiz-mode="pin"
-                        onclick="selectQuizMode('pin')"
-                      >
-                        <span class="quiz-mode-emoji">🎯</span>
-                        <strong>PIN Sniper</strong>
-                        <span>Type last 3 PIN digits</span>
-                      </button>
-                      <button
-                        type="button"
-                        class="quiz-mode-tile"
-                        data-quiz-mode="intruder"
-                        onclick="selectQuizMode('intruder')"
-                      >
-                        <span class="quiz-mode-emoji">🕵️</span>
-                        <strong>Spot Intruder</strong>
-                        <span>Find odd address out</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <!-- Deck Scope Picker (Synced with Learn: Offices + Categories) -->
-                  <div class="quiz-setup-section">
-                    <span class="appr-filter-label">Delivery Office</span>
-                    <div
-                      class="dup-office-picker-btn"
-                      id="quiz-office-picker-btn"
-                    >
-                      <button
-                        type="button"
-                        class="dup-office-picker-main"
-                        onclick="toggleLearnOfficePanel('quiz')"
-                        aria-expanded="false"
-                      >
-                        <span>🏢</span>
-                        <span
-                          id="quiz-office-picker-label"
-                          class="dup-office-picker-text"
-                          >All Offices</span
+                    <div class="learn-overview-stats">
+                      <div class="learn-streak-row">
+                        <span class="learn-streak-icon" aria-hidden="true"
+                          >🔥</span
                         >
-                        <span class="dup-office-caret" aria-hidden="true"
-                          >▾</span
-                        >
-                      </button>
-                      <button
-                        type="button"
-                        id="clear-quiz-office-btn"
-                        class="dup-office-clear-btn hidden"
-                        onclick="event.stopPropagation(); setLearnOfficeScope('all')"
-                        title="Show All Offices"
-                        aria-label="Show All Offices"
-                      >
-                        ✕
-                      </button>
-                    </div>
-
-                    <div
-                      id="quiz-office-panel"
-                      class="dup-office-panel learn-office-panel hidden"
-                    >
-                      <div class="learn-office-panel-top">
-                        <div
-                          class="search-input-wrapper filter-wrapper dup-office-panel-search"
-                        >
-                          <span class="filter-icon">🔍</span>
-                          <input
-                            type="search"
-                            id="quiz-office-filter"
-                            placeholder="Search office or PIN (e.g. 226)..."
-                            oninput="handleLearnOfficeFilterInput('quiz')"
-                            autocomplete="off"
-                            aria-label="Search quiz delivery office by name or PIN"
-                          />
+                        <div>
+                          <strong id="learn-streak-num">0-Day</strong>
+                          <span>Streak</span>
                         </div>
-                        <button
-                          type="button"
-                          id="quiz-office-sort-btn"
-                          class="learn-office-sort-btn"
-                          onclick="toggleLearnOfficePickerSort()"
-                          title="Toggle sort between A–Z and Lowest Mastery"
-                        >
-                          ↕ A–Z
-                        </button>
                       </div>
-                      <div
-                        id="quiz-office-list"
-                        class="dup-office-list learn-office-list"
-                      ></div>
-                    </div>
 
-                    <span class="appr-filter-label" style="margin-top: 10px">
-                      Address Category
-                    </span>
+                      <div class="learn-daily-box">
+                        <div class="learn-daily-head">
+                          <span>Daily Goal</span>
+                          <strong id="learn-daily-label">0 / 15</strong>
+                        </div>
+                        <div class="learn-mini-bar">
+                          <div
+                            class="learn-mini-bar-fill"
+                            id="learn-daily-fill"
+                            style="width: 0%"
+                          ></div>
+                        </div>
+                      </div>
+
+                      <div class="learn-studied-meta" id="learn-cards-studied">
+                        0 / 0 studied • 0 due
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 2-Tier Filter Bar: Row 1 (Searchable Office Picker) + Row 2 (Categories) + Row 3 (Smart Mix) -->
+                <div class="dir-filter-bar learn-filter-bar">
+                  <div
+                    class="dup-office-picker-btn learn-office-picker-btn"
+                    id="learn-office-picker-btn"
+                  >
+                    <button
+                      type="button"
+                      class="dup-office-picker-main"
+                      onclick="toggleLearnOfficePanel('learn')"
+                      aria-expanded="false"
+                    >
+                      <span>🏢</span>
+                      <span
+                        id="learn-office-picker-label"
+                        class="dup-office-picker-text"
+                        >All Offices</span
+                      >
+                      <span class="dup-office-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <button
+                      type="button"
+                      id="clear-learn-office-btn"
+                      class="dup-office-clear-btn hidden"
+                      onclick="event.stopPropagation(); setLearnOfficeScope('all')"
+                      title="Show All Offices"
+                      aria-label="Show All Offices"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div
+                    id="learn-office-panel"
+                    class="dup-office-panel learn-office-panel hidden"
+                  >
+                    <div class="learn-office-panel-top">
+                      <div
+                        class="search-input-wrapper filter-wrapper dup-office-panel-search"
+                      >
+                        <span class="filter-icon">🔍</span>
+                        <input
+                          type="search"
+                          id="learn-office-filter"
+                          placeholder="Search office or PIN (e.g. 226)..."
+                          oninput="handleLearnOfficeFilterInput('learn')"
+                          autocomplete="off"
+                          aria-label="Search delivery office by name or PIN"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        id="learn-office-sort-btn"
+                        class="learn-office-sort-btn"
+                        onclick="toggleLearnOfficePickerSort()"
+                        title="Toggle sort between A–Z and Lowest Mastery"
+                      >
+                        ↕ A–Z
+                      </button>
+                    </div>
                     <div
-                      id="quiz-category-chips"
-                      class="dir-filter-chips"
-                      role="group"
-                      aria-label="Quiz address category"
+                      id="learn-office-list"
+                      class="dup-office-list learn-office-list"
                     ></div>
                   </div>
 
-                  <!-- Question Count -->
-                  <div class="quiz-setup-section">
-                    <span class="appr-filter-label">Questions</span>
-                    <div class="appr-pill-row" id="quiz-count-pills">
-                      <button
-                        type="button"
-                        class="appr-mini-pill"
-                        data-quiz-count="10"
-                        onclick="selectQuizCount(10)"
-                      >
-                        10 Questions
-                      </button>
-                      <button
-                        type="button"
-                        class="appr-mini-pill active"
-                        data-quiz-count="15"
-                        onclick="selectQuizCount(15)"
-                      >
-                        15 Questions
-                      </button>
-                      <button
-                        type="button"
-                        class="appr-mini-pill"
-                        data-quiz-count="25"
-                        onclick="selectQuizCount(25)"
-                      >
-                        25 Questions
-                      </button>
-                    </div>
-                  </div>
-
-                  <!-- Quiz Options -->
-                  <div class="quiz-toggles-wrap">
+                  <div
+                    id="learn-fc-controls-wrap"
+                    class="learn-fc-controls-wrap"
+                  >
                     <div
-                      class="dm-toggle-row hidden"
-                      id="quiz-opt-smart-mix-row"
-                      style="margin-bottom: 10px"
+                      id="learn-category-chips"
+                      class="dir-filter-chips"
+                      role="group"
+                      aria-label="Filter addresses by category"
+                    ></div>
+
+                    <div
+                      id="learn-smart-mix-bar"
+                      class="dir-filter-summary learn-smart-mix-bar hidden"
                     >
-                      <div>
-                        <strong class="learn-toggle-title"
-                          >🔀 Smart Mix (Neighbor Traps)</strong
-                        >
-                        <span class="learn-toggle-sub"
-                          >Mix nearby office cards so every answer counts</span
-                        >
+                      <div class="learn-smart-mix-info">
+                        <strong>🔀 Smart Mix</strong>
+                        <span id="learn-smart-mix-sub">Neighbor traps</span>
                       </div>
-                      <label class="dm-toggle-switch">
+                      <label
+                        class="dm-toggle-switch learn-mini-toggle"
+                        title="Mix ~25% neighboring office addresses to prevent auto-piloting"
+                      >
                         <input
                           type="checkbox"
-                          id="quiz-opt-smart-mix"
+                          id="learn-opt-smart-mix"
                           checked
                           onchange="toggleLearnSmartMix(this.checked)"
                         />
@@ -6719,36 +6411,34 @@
                     </div>
 
                     <div
-                      class="dm-toggle-row learn-real-letter-quiz-row"
-                      id="quiz-opt-real-letter-row"
-                      style="margin-bottom: 10px"
+                      id="learn-real-letter-bar"
+                      class="dir-filter-summary learn-smart-mix-bar learn-real-letter-bar"
                     >
-                      <div class="learn-rl-quiz-top">
-                        <div>
-                          <strong class="learn-toggle-title"
-                            >✉️ Real Letter Mode</strong
-                          >
-                          <span
-                            class="learn-toggle-sub"
-                            id="quiz-real-letter-sub"
-                            >Practice full envelopes with wrong PIN/BO
-                            traps</span
+                      <div class="learn-rl-top-row">
+                        <div class="learn-smart-mix-info">
+                          <strong>✉️ Real Letter</strong>
+                          <span id="learn-real-letter-sub"
+                            >Full envelopes &amp; traps</span
                           >
                         </div>
-                        <label class="dm-toggle-switch">
+                        <label
+                          class="dm-toggle-switch learn-mini-toggle"
+                          title="Practice realistic letters with name, BO, and wrong PIN/BO traps"
+                        >
                           <input
                             type="checkbox"
-                            id="quiz-opt-real-letter"
+                            id="learn-opt-real-letter"
                             onchange="toggleLearnRealLetter(this.checked)"
                           />
                           <span class="dm-toggle-slider"></span>
                         </label>
                       </div>
+
                       <div
-                        id="quiz-real-letter-mix-row"
+                        id="learn-real-letter-mix-row"
                         class="appr-pill-row learn-rl-mix-pills hidden"
                         role="group"
-                        aria-label="Quiz Real Letter trap ratio"
+                        aria-label="Real Letter trap ratio"
                       >
                         <button
                           type="button"
@@ -6768,510 +6458,857 @@
                         </button>
                       </div>
                     </div>
+                  </div>
+                </div>
 
-                    <div class="dm-toggle-row" style="margin-bottom: 10px">
-                      <div>
-                        <strong class="learn-toggle-title"
-                          >Rapid-Fire Timer (10s)</strong
-                        >
-                        <span class="learn-toggle-sub"
-                          >Simulate live sorting table pace</span
-                        >
+                <!-- SUB-PANEL A: 3D FLASHCARDS -->
+                <div id="learn-subpanel-flashcards">
+                  <!-- 3D Flip Flashcard Stage -->
+                  <div
+                    id="learn-flashcard-stage"
+                    class="learn-flashcard-stage"
+                  ></div>
+
+                  <!-- Fixed-Height Bottom Action Slot (Zero Layout Jump on Flip) -->
+                  <div id="learn-action-slot" class="learn-action-slot">
+                    <!-- Browse Nav Bar (Shown before flipping) -->
+                    <div id="learn-nav-bar" class="learn-nav-bar hidden">
+                      <button
+                        type="button"
+                        id="learn-prev-btn"
+                        class="learn-nav-btn"
+                        onclick="goToPrevFlashcard()"
+                        disabled
+                      >
+                        ‹ Prev
+                      </button>
+                      <div id="learn-nav-counter" class="learn-nav-counter">
+                        Card 1
                       </div>
-                      <label class="dm-toggle-switch">
-                        <input type="checkbox" id="quiz-opt-timer" />
-                        <span class="dm-toggle-slider"></span>
-                      </label>
+                      <button
+                        type="button"
+                        id="learn-next-btn"
+                        class="learn-nav-btn"
+                        onclick="goToNextFlashcard()"
+                      >
+                        Next ›
+                      </button>
                     </div>
 
-                    <div
-                      class="dm-toggle-row"
-                      id="quiz-opt-hide-pin-row"
-                      style="margin-bottom: 10px"
-                    >
-                      <div>
-                        <strong class="learn-toggle-title"
-                          >Hard Mode (Hide PINs)</strong
-                        >
-                        <span class="learn-toggle-sub"
-                          >Hide PIN hints on MCQ office options</span
-                        >
-                      </div>
-                      <label class="dm-toggle-switch">
-                        <input type="checkbox" id="quiz-opt-hide-pin" />
-                        <span class="dm-toggle-slider"></span>
-                      </label>
-                    </div>
-
-                    <div
-                      class="dm-toggle-row hidden"
-                      id="quiz-opt-pin-autosubmit-row"
-                      style="margin-bottom: 10px"
-                    >
-                      <div>
-                        <strong class="learn-toggle-title"
-                          >Auto-Submit 3-Digit PIN</strong
-                        >
-                        <span class="learn-toggle-sub"
-                          >Check automatically when 3rd digit is typed</span
-                        >
-                      </div>
-                      <label class="dm-toggle-switch">
-                        <input
-                          type="checkbox"
-                          id="quiz-opt-pin-autosubmit"
-                          checked
-                        />
-                        <span class="dm-toggle-slider"></span>
-                      </label>
-                    </div>
-
-                    <div class="dm-toggle-row" style="margin-bottom: 0">
-                      <div>
-                        <strong class="learn-toggle-title"
-                          >Auto-Advance on Correct</strong
-                        >
-                        <span class="learn-toggle-sub"
-                          >Jump to next parcel automatically</span
-                        >
-                      </div>
-                      <label class="dm-toggle-switch">
-                        <input
-                          type="checkbox"
-                          id="quiz-opt-auto-next"
-                          checked
-                        />
-                        <span class="dm-toggle-slider"></span>
-                      </label>
+                    <!-- Spaced-Repetition Rating Bar (Shown after flipping) -->
+                    <div id="learn-rating-bar" class="learn-rating-bar hidden">
+                      <button
+                        type="button"
+                        class="learn-rate-btn is-again"
+                        data-rate="again"
+                        onclick="rateLearnCard('again')"
+                      >
+                        <strong>Again</strong>
+                        <span id="fc-int-again">2 min</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="learn-rate-btn is-good"
+                        data-rate="good"
+                        onclick="rateLearnCard('good')"
+                      >
+                        <strong>Good</strong>
+                        <span id="fc-int-good">1 day</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="learn-rate-btn is-easy"
+                        data-rate="easy"
+                        onclick="rateLearnCard('easy')"
+                      >
+                        <strong>Easy</strong>
+                        <span id="fc-int-easy">3 days</span>
+                      </button>
                     </div>
                   </div>
+                </div>
 
-                  <button
-                    type="button"
-                    id="quiz-start-btn"
-                    class="dm-btn dm-btn-primary dm-btn-full"
-                    style="margin-top: 16px"
-                    onclick="startLearnQuiz()"
-                  >
-                    ⚡ Start Quiz
-                  </button>
+                <!-- SUB-PANEL B: MEMORY TRICKS & MINI-STORIES -->
+                <div id="learn-subpanel-tricks" class="hidden">
+                  <div id="learn-tricks-stage"></div>
                 </div>
               </div>
 
-              <!-- Sub-view 2B: Active Quiz Screen -->
-              <div id="quiz-active-view" class="hidden">
-                <!-- HUD Bar -->
-                <div class="quiz-hud">
-                  <button
-                    type="button"
-                    class="dm-close-btn"
-                    onclick="confirmExitQuiz()"
-                    title="Exit Quiz"
-                    aria-label="Exit Quiz"
-                  >
-                    ✕
-                  </button>
-                  <div class="quiz-hud-center">
-                    <div class="quiz-hud-label" id="quiz-hud-progress-text">
-                      Question 1 of 15
+              <!-- ==================== TAB 2: QUIZ ==================== -->
+              <div id="learn-panel-quiz" class="learn-tab-panel hidden">
+                <!-- Sub-view 2A: Quiz Setup -->
+                <div id="quiz-setup-view">
+                  <div class="dm-surface quiz-setup-card">
+                    <div class="dm-header" style="margin-bottom: 16px">
+                      <div class="dm-header-left">
+                        <div class="dm-icon-badge">
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2.2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <polygon
+                              points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
+                            ></polygon>
+                          </svg>
+                        </div>
+                        <div>
+                          <h3 class="learn-card-heading">
+                            Postal Sorting Quiz
+                          </h3>
+                          <span class="learn-card-sub"
+                            >Train speed &amp; routing accuracy</span
+                          >
+                        </div>
+                      </div>
                     </div>
-                    <div class="quiz-progress-track">
+
+                    <!-- 3 Drill Modes -->
+                    <div class="quiz-setup-section">
+                      <span class="appr-filter-label">Drill Mode</span>
+                      <div class="quiz-mode-grid" id="quiz-mode-grid">
+                        <button
+                          type="button"
+                          class="quiz-mode-tile active"
+                          data-quiz-mode="standard"
+                          onclick="selectQuizMode('standard')"
+                        >
+                          <span class="quiz-mode-emoji">📮</span>
+                          <strong>Standard Sort</strong>
+                          <span>Address → Office MCQ</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="quiz-mode-tile"
+                          data-quiz-mode="pin"
+                          onclick="selectQuizMode('pin')"
+                        >
+                          <span class="quiz-mode-emoji">🎯</span>
+                          <strong>PIN Sniper</strong>
+                          <span>Type last 3 PIN digits</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="quiz-mode-tile"
+                          data-quiz-mode="intruder"
+                          onclick="selectQuizMode('intruder')"
+                        >
+                          <span class="quiz-mode-emoji">🕵️</span>
+                          <strong>Spot Intruder</strong>
+                          <span>Find odd address out</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Deck Scope Picker (Synced with Learn: Offices + Categories) -->
+                    <div class="quiz-setup-section">
+                      <span class="appr-filter-label">Delivery Office</span>
                       <div
-                        class="quiz-progress-fill"
-                        id="quiz-progress-fill"
-                        style="width: 0%"
+                        class="dup-office-picker-btn"
+                        id="quiz-office-picker-btn"
+                      >
+                        <button
+                          type="button"
+                          class="dup-office-picker-main"
+                          onclick="toggleLearnOfficePanel('quiz')"
+                          aria-expanded="false"
+                        >
+                          <span>🏢</span>
+                          <span
+                            id="quiz-office-picker-label"
+                            class="dup-office-picker-text"
+                            >All Offices</span
+                          >
+                          <span class="dup-office-caret" aria-hidden="true"
+                            >▾</span
+                          >
+                        </button>
+                        <button
+                          type="button"
+                          id="clear-quiz-office-btn"
+                          class="dup-office-clear-btn hidden"
+                          onclick="event.stopPropagation(); setLearnOfficeScope('all')"
+                          title="Show All Offices"
+                          aria-label="Show All Offices"
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      <div
+                        id="quiz-office-panel"
+                        class="dup-office-panel learn-office-panel hidden"
+                      >
+                        <div class="learn-office-panel-top">
+                          <div
+                            class="search-input-wrapper filter-wrapper dup-office-panel-search"
+                          >
+                            <span class="filter-icon">🔍</span>
+                            <input
+                              type="search"
+                              id="quiz-office-filter"
+                              placeholder="Search office or PIN (e.g. 226)..."
+                              oninput="handleLearnOfficeFilterInput('quiz')"
+                              autocomplete="off"
+                              aria-label="Search quiz delivery office by name or PIN"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            id="quiz-office-sort-btn"
+                            class="learn-office-sort-btn"
+                            onclick="toggleLearnOfficePickerSort()"
+                            title="Toggle sort between A–Z and Lowest Mastery"
+                          >
+                            ↕ A–Z
+                          </button>
+                        </div>
+                        <div
+                          id="quiz-office-list"
+                          class="dup-office-list learn-office-list"
+                        ></div>
+                      </div>
+
+                      <span class="appr-filter-label" style="margin-top: 10px">
+                        Address Category
+                      </span>
+                      <div
+                        id="quiz-category-chips"
+                        class="dir-filter-chips"
+                        role="group"
+                        aria-label="Quiz address category"
                       ></div>
                     </div>
+
+                    <!-- Question Count -->
+                    <div class="quiz-setup-section">
+                      <span class="appr-filter-label">Questions</span>
+                      <div class="appr-pill-row" id="quiz-count-pills">
+                        <button
+                          type="button"
+                          class="appr-mini-pill"
+                          data-quiz-count="10"
+                          onclick="selectQuizCount(10)"
+                        >
+                          10 Questions
+                        </button>
+                        <button
+                          type="button"
+                          class="appr-mini-pill active"
+                          data-quiz-count="15"
+                          onclick="selectQuizCount(15)"
+                        >
+                          15 Questions
+                        </button>
+                        <button
+                          type="button"
+                          class="appr-mini-pill"
+                          data-quiz-count="25"
+                          onclick="selectQuizCount(25)"
+                        >
+                          25 Questions
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Quiz Options -->
+                    <div class="quiz-toggles-wrap">
+                      <div
+                        class="dm-toggle-row hidden"
+                        id="quiz-opt-smart-mix-row"
+                        style="margin-bottom: 10px"
+                      >
+                        <div>
+                          <strong class="learn-toggle-title"
+                            >🔀 Smart Mix (Neighbor Traps)</strong
+                          >
+                          <span class="learn-toggle-sub"
+                            >Mix nearby office cards so every answer
+                            counts</span
+                          >
+                        </div>
+                        <label class="dm-toggle-switch">
+                          <input
+                            type="checkbox"
+                            id="quiz-opt-smart-mix"
+                            checked
+                            onchange="toggleLearnSmartMix(this.checked)"
+                          />
+                          <span class="dm-toggle-slider"></span>
+                        </label>
+                      </div>
+
+                      <div
+                        class="dm-toggle-row learn-real-letter-quiz-row"
+                        id="quiz-opt-real-letter-row"
+                        style="margin-bottom: 10px"
+                      >
+                        <div class="learn-rl-quiz-top">
+                          <div>
+                            <strong class="learn-toggle-title"
+                              >✉️ Real Letter Mode</strong
+                            >
+                            <span
+                              class="learn-toggle-sub"
+                              id="quiz-real-letter-sub"
+                              >Practice full envelopes with wrong PIN/BO
+                              traps</span
+                            >
+                          </div>
+                          <label class="dm-toggle-switch">
+                            <input
+                              type="checkbox"
+                              id="quiz-opt-real-letter"
+                              onchange="toggleLearnRealLetter(this.checked)"
+                            />
+                            <span class="dm-toggle-slider"></span>
+                          </label>
+                        </div>
+                        <div
+                          id="quiz-real-letter-mix-row"
+                          class="appr-pill-row learn-rl-mix-pills hidden"
+                          role="group"
+                          aria-label="Quiz Real Letter trap ratio"
+                        >
+                          <button
+                            type="button"
+                            class="appr-mini-pill active"
+                            data-rl-mix="balanced"
+                            onclick="setLearnRealLetterMix('balanced')"
+                          >
+                            ⚖️ Mix
+                          </button>
+                          <button
+                            type="button"
+                            class="appr-mini-pill"
+                            data-rl-mix="traps"
+                            onclick="setLearnRealLetterMix('traps')"
+                          >
+                            🎯 Traps Only
+                          </button>
+                        </div>
+                      </div>
+
+                      <div class="dm-toggle-row" style="margin-bottom: 10px">
+                        <div>
+                          <strong class="learn-toggle-title"
+                            >Rapid-Fire Timer (10s)</strong
+                          >
+                          <span class="learn-toggle-sub"
+                            >Simulate live sorting table pace</span
+                          >
+                        </div>
+                        <label class="dm-toggle-switch">
+                          <input type="checkbox" id="quiz-opt-timer" />
+                          <span class="dm-toggle-slider"></span>
+                        </label>
+                      </div>
+
+                      <div
+                        class="dm-toggle-row"
+                        id="quiz-opt-hide-pin-row"
+                        style="margin-bottom: 10px"
+                      >
+                        <div>
+                          <strong class="learn-toggle-title"
+                            >Hard Mode (Hide PINs)</strong
+                          >
+                          <span class="learn-toggle-sub"
+                            >Hide PIN hints on MCQ office options</span
+                          >
+                        </div>
+                        <label class="dm-toggle-switch">
+                          <input type="checkbox" id="quiz-opt-hide-pin" />
+                          <span class="dm-toggle-slider"></span>
+                        </label>
+                      </div>
+
+                      <div
+                        class="dm-toggle-row hidden"
+                        id="quiz-opt-pin-autosubmit-row"
+                        style="margin-bottom: 10px"
+                      >
+                        <div>
+                          <strong class="learn-toggle-title"
+                            >Auto-Submit 3-Digit PIN</strong
+                          >
+                          <span class="learn-toggle-sub"
+                            >Check automatically when 3rd digit is typed</span
+                          >
+                        </div>
+                        <label class="dm-toggle-switch">
+                          <input
+                            type="checkbox"
+                            id="quiz-opt-pin-autosubmit"
+                            checked
+                          />
+                          <span class="dm-toggle-slider"></span>
+                        </label>
+                      </div>
+
+                      <div class="dm-toggle-row" style="margin-bottom: 0">
+                        <div>
+                          <strong class="learn-toggle-title"
+                            >Auto-Advance on Correct</strong
+                          >
+                          <span class="learn-toggle-sub"
+                            >Jump to next parcel automatically</span
+                          >
+                        </div>
+                        <label class="dm-toggle-switch">
+                          <input
+                            type="checkbox"
+                            id="quiz-opt-auto-next"
+                            checked
+                          />
+                          <span class="dm-toggle-slider"></span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      id="quiz-start-btn"
+                      class="dm-btn dm-btn-primary dm-btn-full"
+                      style="margin-top: 16px"
+                      onclick="startLearnQuiz()"
+                    >
+                      ⚡ Start Quiz
+                    </button>
                   </div>
                 </div>
 
-                <!-- Timer & Streak Pills -->
-                <div class="quiz-hud-pills">
-                  <span id="quiz-timer-pill" class="quiz-hud-pill hidden">
-                    ⏱ 10s
-                  </span>
-                  <span id="quiz-streak-pill" class="quiz-hud-pill is-streak">
-                    🔥 0x Streak
-                  </span>
-                  <span id="quiz-mode-pill" class="quiz-hud-pill">
-                    📮 Standard Sort
-                  </span>
-                </div>
+                <!-- Sub-view 2B: Active Quiz Screen -->
+                <div id="quiz-active-view" class="hidden">
+                  <!-- HUD Bar -->
+                  <div class="quiz-hud">
+                    <button
+                      type="button"
+                      class="dm-close-btn"
+                      onclick="confirmExitQuiz()"
+                      title="Exit Quiz"
+                      aria-label="Exit Quiz"
+                    >
+                      ✕
+                    </button>
+                    <div class="quiz-hud-center">
+                      <div class="quiz-hud-label" id="quiz-hud-progress-text">
+                        Question 1 of 15
+                      </div>
+                      <div class="quiz-progress-track">
+                        <div
+                          class="quiz-progress-fill"
+                          id="quiz-progress-fill"
+                          style="width: 0%"
+                        ></div>
+                      </div>
+                    </div>
+                  </div>
 
-                <!-- Parcel Tag Focal Card -->
-                <div class="dm-surface quiz-parcel-card">
-                  <div class="quiz-parcel-top">
-                    <span class="quiz-parcel-kicker" id="quiz-parcel-kicker">
-                      POSTAL ADDRESS TAG
+                  <!-- Timer & Streak Pills -->
+                  <div class="quiz-hud-pills">
+                    <span id="quiz-timer-pill" class="quiz-hud-pill hidden">
+                      ⏱ 10s
                     </span>
-                    <button
-                      type="button"
-                      class="learn-speak-btn"
-                      onclick="speakCurrentQuizPrompt()"
-                      title="Pronounce address"
-                      aria-label="Pronounce address"
-                    >
-                      🔊
-                    </button>
+                    <span id="quiz-streak-pill" class="quiz-hud-pill is-streak">
+                      🔥 0x Streak
+                    </span>
+                    <span id="quiz-mode-pill" class="quiz-hud-pill">
+                      📮 Standard Sort
+                    </span>
                   </div>
 
-                  <div
-                    id="quiz-letter-stage"
-                    class="rl-envelope-stage hidden"
-                  ></div>
-                  <div class="quiz-parcel-title" id="quiz-parcel-title">
-                    Loading...
-                  </div>
-                  <div class="quiz-parcel-sub" id="quiz-parcel-subtitle">
-                    Sort to which Delivery Office?
-                  </div>
-
-                  <div class="quiz-parcel-tear" aria-hidden="true"></div>
-                  <div class="quiz-parcel-barcode" aria-hidden="true"></div>
-                </div>
-
-                <!-- Dynamic Options / PIN Input Area -->
-                <div id="quiz-answer-area" class="quiz-answer-area"></div>
-
-                <!-- Feedback Note + Next CTA -->
-                <div id="quiz-next-wrap" class="quiz-next-wrap hidden">
-                  <div id="quiz-feedback-note" class="quiz-feedback-note"></div>
-                  <button
-                    type="button"
-                    id="quiz-next-btn"
-                    class="dm-btn dm-btn-primary dm-btn-full"
-                    onclick="advanceQuizQuestion()"
-                  >
-                    Next Address →
-                  </button>
-                </div>
-              </div>
-
-              <!-- Sub-view 2C: Quiz Summary Screen -->
-              <div id="quiz-summary-view" class="hidden">
-                <div class="dm-surface quiz-summary-card">
-                  <div class="quiz-sum-badge" id="quiz-sum-grade">
-                    🎉 Great Sorting!
-                  </div>
-                  <div class="quiz-sum-score" id="quiz-sum-score">0 / 15</div>
-                  <p class="quiz-sum-sub" id="quiz-sum-sub">
-                    Session progress saved &amp; synced
-                  </p>
-
-                  <div class="mastery-kpi-grid" style="margin: 18px 0">
-                    <div class="mastery-kpi-tile">
-                      <strong id="quiz-sum-acc">0%</strong>
-                      <span>Accuracy</span>
+                  <!-- Parcel Tag Focal Card -->
+                  <div class="dm-surface quiz-parcel-card">
+                    <div class="quiz-parcel-top">
+                      <span class="quiz-parcel-kicker" id="quiz-parcel-kicker">
+                        POSTAL ADDRESS TAG
+                      </span>
+                      <button
+                        type="button"
+                        class="learn-speak-btn"
+                        onclick="speakCurrentQuizPrompt()"
+                        title="Pronounce address"
+                        aria-label="Pronounce address"
+                      >
+                        🔊
+                      </button>
                     </div>
-                    <div class="mastery-kpi-tile">
-                      <strong id="quiz-sum-speed">0.0s</strong>
-                      <span>Avg Speed</span>
-                    </div>
-                    <div class="mastery-kpi-tile">
-                      <strong id="quiz-sum-xp">+0</strong>
-                      <span>XP Earned</span>
-                    </div>
-                  </div>
 
-                  <div
-                    id="quiz-sum-missed-wrap"
-                    class="quiz-sum-missed-wrap hidden"
-                  >
-                    <div class="appr-filter-label" style="margin-bottom: 8px">
-                      Missed Addresses to Review
-                    </div>
                     <div
-                      id="quiz-sum-missed-list"
-                      class="quiz-sum-missed-list"
+                      id="quiz-letter-stage"
+                      class="rl-envelope-stage hidden"
                     ></div>
+                    <div class="quiz-parcel-title" id="quiz-parcel-title">
+                      Loading...
+                    </div>
+                    <div class="quiz-parcel-sub" id="quiz-parcel-subtitle">
+                      Sort to which Delivery Office?
+                    </div>
+
+                    <div class="quiz-parcel-tear" aria-hidden="true"></div>
+                    <div class="quiz-parcel-barcode" aria-hidden="true"></div>
                   </div>
 
-                  <div class="quiz-sum-actions">
+                  <!-- Dynamic Options / PIN Input Area -->
+                  <div id="quiz-answer-area" class="quiz-answer-area"></div>
+
+                  <!-- Feedback Note + Next CTA -->
+                  <div id="quiz-next-wrap" class="quiz-next-wrap hidden">
+                    <div
+                      id="quiz-feedback-note"
+                      class="quiz-feedback-note"
+                    ></div>
                     <button
                       type="button"
-                      id="quiz-retry-missed-btn"
-                      class="dm-btn dm-btn-primary dm-btn-full hidden"
-                      onclick="drillMissedFromSummary()"
+                      id="quiz-next-btn"
+                      class="dm-btn dm-btn-primary dm-btn-full"
+                      onclick="advanceQuizQuestion()"
                     >
-                      🎯 Drill Missed Addresses
+                      Next Address →
                     </button>
-                    <div class="quiz-sum-btn-row">
+                  </div>
+                </div>
+
+                <!-- Sub-view 2C: Quiz Summary Screen -->
+                <div id="quiz-summary-view" class="hidden">
+                  <div class="dm-surface quiz-summary-card">
+                    <div class="quiz-sum-badge" id="quiz-sum-grade">
+                      🎉 Great Sorting!
+                    </div>
+                    <div class="quiz-sum-score" id="quiz-sum-score">0 / 15</div>
+                    <p class="quiz-sum-sub" id="quiz-sum-sub">
+                      Session progress saved &amp; synced
+                    </p>
+
+                    <div class="mastery-kpi-grid" style="margin: 18px 0">
+                      <div class="mastery-kpi-tile">
+                        <strong id="quiz-sum-acc">0%</strong>
+                        <span>Accuracy</span>
+                      </div>
+                      <div class="mastery-kpi-tile">
+                        <strong id="quiz-sum-speed">0.0s</strong>
+                        <span>Avg Speed</span>
+                      </div>
+                      <div class="mastery-kpi-tile">
+                        <strong id="quiz-sum-xp">+0</strong>
+                        <span>XP Earned</span>
+                      </div>
+                    </div>
+
+                    <div
+                      id="quiz-sum-missed-wrap"
+                      class="quiz-sum-missed-wrap hidden"
+                    >
+                      <div class="appr-filter-label" style="margin-bottom: 8px">
+                        Missed Addresses to Review
+                      </div>
+                      <div
+                        id="quiz-sum-missed-list"
+                        class="quiz-sum-missed-list"
+                      ></div>
+                    </div>
+
+                    <div class="quiz-sum-actions">
                       <button
                         type="button"
-                        class="dm-btn dm-btn-secondary"
-                        style="flex: 1"
-                        onclick="showQuizSetup()"
+                        id="quiz-retry-missed-btn"
+                        class="dm-btn dm-btn-primary dm-btn-full hidden"
+                        onclick="drillMissedFromSummary()"
                       >
-                        🔄 New Quiz
+                        🎯 Drill Missed Addresses
                       </button>
-                      <button
-                        type="button"
-                        class="dm-btn dm-btn-primary"
-                        style="flex: 1"
-                        onclick="switchLearnTab('mastery')"
-                      >
-                        📊 Mastery
-                      </button>
+                      <div class="quiz-sum-btn-row">
+                        <button
+                          type="button"
+                          class="dm-btn dm-btn-secondary"
+                          style="flex: 1"
+                          onclick="showQuizSetup()"
+                        >
+                          🔄 New Quiz
+                        </button>
+                        <button
+                          type="button"
+                          class="dm-btn dm-btn-primary"
+                          style="flex: 1"
+                          onclick="switchLearnTab('mastery')"
+                        >
+                          📊 Mastery
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <!-- ==================== TAB 3: MASTERY & LEADERBOARD ==================== -->
-            <div id="learn-panel-mastery" class="learn-tab-panel hidden">
-              <!-- 3-Tile KPI Strip -->
-              <div class="mastery-kpi-grid">
-                <div class="mastery-kpi-tile">
-                  <strong id="mastery-kpi-mastered">0</strong>
-                  <span>Mastered</span>
-                </div>
-                <div class="mastery-kpi-tile">
-                  <strong id="mastery-kpi-reviewing">0</strong>
-                  <span>Reviewing</span>
-                </div>
-                <div class="mastery-kpi-tile">
-                  <strong id="mastery-kpi-accuracy">0%</strong>
-                  <span>Accuracy</span>
-                </div>
-              </div>
-
-              <!-- Office Mastery Breakdown -->
-              <div class="dm-surface mastery-card">
-                <div class="mastery-card-head">
-                  <div>
-                    <h3 class="learn-card-heading">Office Mastery</h3>
-                    <span class="learn-card-sub"
-                      >Tap any office to practice it</span
-                    >
-                  </div>
-                  <button
-                    type="button"
-                    id="mastery-sort-btn"
-                    class="toolbar-btn"
-                    style="
-                      background: var(--input-bg);
-                      border: 1px solid var(--border);
-                    "
-                    onclick="toggleMasteryOfficeSort()"
-                  >
-                    ↕ Lowest
-                  </button>
-                </div>
-                <div id="mastery-office-list" class="mastery-office-list"></div>
-                <button
-                  type="button"
-                  id="mastery-office-expand-btn"
-                  class="toolbar-btn hidden"
-                  style="
-                    width: 100%;
-                    justify-content: center;
-                    margin-top: 10px;
-                    background: var(--input-bg);
-                  "
-                  onclick="toggleMasteryShowAllOffices()"
-                >
-                  Show All Offices
-                </button>
-              </div>
-
-              <!-- Tricky Addresses (Weak Spots) -->
-              <div class="dm-surface mastery-card">
-                <div class="mastery-card-head">
-                  <div>
-                    <h3 class="learn-card-heading">Tricky Addresses</h3>
-                    <span class="learn-card-sub">Frequently mis-routed</span>
-                  </div>
-                </div>
-                <div id="mastery-weak-list" class="mastery-weak-list"></div>
-                <button
-                  type="button"
-                  id="mastery-drill-weak-btn"
-                  class="dm-btn dm-btn-primary dm-btn-full hidden"
-                  style="margin-top: 14px"
-                  onclick="drillWeakSpotsNow()"
-                >
-                  ⚡ Drill Weak Spots
-                </button>
-              </div>
-
-              <!-- Opt-In Division Leaderboard -->
-              <div class="dm-surface mastery-card learn-lb-card">
-                <div class="mastery-card-head">
-                  <div>
-                    <h3 class="learn-card-heading">Division Leaderboard</h3>
-                    <span class="learn-card-sub" id="learn-lb-sub"
-                      >Opt-in ranking across colleagues</span
-                    >
-                  </div>
-                  <button
-                    type="button"
-                    id="learn-lb-refresh-btn"
-                    class="learn-lb-refresh-btn"
-                    onclick="loadLearningLeaderboard(true)"
-                    title="Refresh Leaderboard"
-                    aria-label="Refresh Leaderboard"
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <polyline points="23 4 23 10 17 10"></polyline>
-                      <polyline points="1 20 1 14 7 14"></polyline>
-                      <path
-                        d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
-                      ></path>
-                    </svg>
-                  </button>
-                </div>
-
-                <div class="dm-toggle-row learn-lb-optin-row">
-                  <div>
-                    <strong class="learn-toggle-title"
-                      >Appear on Leaderboard</strong
-                    >
-                    <span class="learn-toggle-sub"
-                      >Share your mastery count, accuracy &amp; streak</span
-                    >
-                  </div>
-                  <label class="dm-toggle-switch">
-                    <input
-                      type="checkbox"
-                      id="learn-leaderboard-optin"
-                      onchange="toggleLeaderboardOptIn(this.checked)"
-                    />
-                    <span class="dm-toggle-slider"></span>
-                  </label>
-                </div>
-
-                <!-- 4-Way Client-Side Sort Bar -->
-                <div
-                  id="learn-lb-sort-pills"
-                  class="learn-lb-sort-bar"
-                  role="group"
-                  aria-label="Sort leaderboard by"
-                >
-                  <button
-                    type="button"
-                    class="learn-lb-sort-pill active"
-                    data-lb-sort="mastered"
-                    onclick="setLeaderboardSort('mastered')"
-                  >
-                    <svg
-                      class="dm-inline-ico"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="12" cy="8" r="6"></circle>
-                      <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
-                    </svg>
+              <!-- ==================== TAB 3: MASTERY & LEADERBOARD ==================== -->
+              <div id="learn-panel-mastery" class="learn-tab-panel hidden">
+                <!-- 3-Tile KPI Strip -->
+                <div class="mastery-kpi-grid">
+                  <div class="mastery-kpi-tile">
+                    <strong id="mastery-kpi-mastered">0</strong>
                     <span>Mastered</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="learn-lb-sort-pill"
-                    data-lb-sort="xp"
-                    onclick="setLeaderboardSort('xp')"
-                  >
-                    <svg
-                      class="dm-inline-ico"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <polygon
-                        points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
-                      ></polygon>
-                    </svg>
-                    <span>XP</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="learn-lb-sort-pill"
-                    data-lb-sort="accuracy"
-                    onclick="setLeaderboardSort('accuracy')"
-                  >
-                    <svg
-                      class="dm-inline-ico"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <circle cx="12" cy="12" r="6"></circle>
-                      <circle cx="12" cy="12" r="2"></circle>
-                    </svg>
+                  </div>
+                  <div class="mastery-kpi-tile">
+                    <strong id="mastery-kpi-reviewing">0</strong>
+                    <span>Reviewing</span>
+                  </div>
+                  <div class="mastery-kpi-tile">
+                    <strong id="mastery-kpi-accuracy">0%</strong>
                     <span>Accuracy</span>
-                  </button>
+                  </div>
+                </div>
+
+                <!-- Office Mastery Breakdown -->
+                <div class="dm-surface mastery-card">
+                  <div class="mastery-card-head">
+                    <div>
+                      <h3 class="learn-card-heading">Office Mastery</h3>
+                      <span class="learn-card-sub"
+                        >Tap any office to practice it</span
+                      >
+                    </div>
+                    <button
+                      type="button"
+                      id="mastery-sort-btn"
+                      class="toolbar-btn"
+                      style="
+                        background: var(--input-bg);
+                        border: 1px solid var(--border);
+                      "
+                      onclick="toggleMasteryOfficeSort()"
+                    >
+                      ↕ Lowest
+                    </button>
+                  </div>
+                  <div
+                    id="mastery-office-list"
+                    class="mastery-office-list"
+                  ></div>
                   <button
                     type="button"
-                    class="learn-lb-sort-pill"
-                    data-lb-sort="streak"
-                    onclick="setLeaderboardSort('streak')"
+                    id="mastery-office-expand-btn"
+                    class="toolbar-btn hidden"
+                    style="
+                      width: 100%;
+                      justify-content: center;
+                      margin-top: 10px;
+                      background: var(--input-bg);
+                    "
+                    onclick="toggleMasteryShowAllOffices()"
                   >
-                    <svg
-                      class="dm-inline-ico"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"
-                      ></path>
-                    </svg>
-                    <span>Streak</span>
+                    Show All Offices
                   </button>
                 </div>
 
-                <!-- Pinned Personal Standing Strip -->
-                <div
-                  id="learn-lb-my-rank"
-                  class="learn-lb-my-rank hidden"
-                ></div>
+                <!-- Tricky Addresses (Weak Spots) -->
+                <div class="dm-surface mastery-card">
+                  <div class="mastery-card-head">
+                    <div>
+                      <h3 class="learn-card-heading">Tricky Addresses</h3>
+                      <span class="learn-card-sub">Frequently mis-routed</span>
+                    </div>
+                  </div>
+                  <div id="mastery-weak-list" class="mastery-weak-list"></div>
+                  <button
+                    type="button"
+                    id="mastery-drill-weak-btn"
+                    class="dm-btn dm-btn-primary dm-btn-full hidden"
+                    style="margin-top: 14px"
+                    onclick="drillWeakSpotsNow()"
+                  >
+                    ⚡ Drill Weak Spots
+                  </button>
+                </div>
 
-                <!-- Adaptive Top-3 Podium (Shown when 3+ colleagues opted in) -->
-                <div id="learn-lb-podium" class="learn-lb-podium hidden"></div>
+                <!-- Opt-In Division Leaderboard -->
+                <div class="dm-surface mastery-card learn-lb-card">
+                  <div class="mastery-card-head">
+                    <div>
+                      <h3 class="learn-card-heading">Division Leaderboard</h3>
+                      <span class="learn-card-sub" id="learn-lb-sub"
+                        >Opt-in ranking across colleagues</span
+                      >
+                    </div>
+                    <button
+                      type="button"
+                      id="learn-lb-refresh-btn"
+                      class="learn-lb-refresh-btn"
+                      onclick="loadLearningLeaderboard(true)"
+                      title="Refresh Leaderboard"
+                      aria-label="Refresh Leaderboard"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <polyline points="23 4 23 10 17 10"></polyline>
+                        <polyline points="1 20 1 14 7 14"></polyline>
+                        <path
+                          d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+                        ></path>
+                      </svg>
+                    </button>
+                  </div>
 
-                <div
-                  id="learn-leaderboard-list"
-                  class="learn-leaderboard-list"
-                ></div>
-              </div>
+                  <div class="dm-toggle-row learn-lb-optin-row">
+                    <div>
+                      <strong class="learn-toggle-title"
+                        >Appear on Leaderboard</strong
+                      >
+                      <span class="learn-toggle-sub"
+                        >Share your mastery count, accuracy &amp; streak</span
+                      >
+                    </div>
+                    <label class="dm-toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="learn-leaderboard-optin"
+                        onchange="toggleLeaderboardOptIn(this.checked)"
+                      />
+                      <span class="dm-toggle-slider"></span>
+                    </label>
+                  </div>
 
-              <!-- Cloud Sync Status & Reset -->
-              <div class="learn-footer-controls">
-                <span id="learn-sync-status" class="learn-sync-status">
-                  ☁️ Synced locally
-                </span>
-                <button
-                  type="button"
-                  class="dm-btn dm-btn-danger-soft dm-btn-sm"
-                  onclick="confirmResetLearnProgress()"
-                >
-                  🗑️ Reset Progress
-                </button>
+                  <!-- 4-Way Client-Side Sort Bar -->
+                  <div
+                    id="learn-lb-sort-pills"
+                    class="learn-lb-sort-bar"
+                    role="group"
+                    aria-label="Sort leaderboard by"
+                  >
+                    <button
+                      type="button"
+                      class="learn-lb-sort-pill active"
+                      data-lb-sort="mastered"
+                      onclick="setLeaderboardSort('mastered')"
+                    >
+                      <svg
+                        class="dm-inline-ico"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="8" r="6"></circle>
+                        <path
+                          d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"
+                        ></path>
+                      </svg>
+                      <span>Mastered</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="learn-lb-sort-pill"
+                      data-lb-sort="xp"
+                      onclick="setLeaderboardSort('xp')"
+                    >
+                      <svg
+                        class="dm-inline-ico"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <polygon
+                          points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
+                        ></polygon>
+                      </svg>
+                      <span>XP</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="learn-lb-sort-pill"
+                      data-lb-sort="accuracy"
+                      onclick="setLeaderboardSort('accuracy')"
+                    >
+                      <svg
+                        class="dm-inline-ico"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <circle cx="12" cy="12" r="6"></circle>
+                        <circle cx="12" cy="12" r="2"></circle>
+                      </svg>
+                      <span>Accuracy</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="learn-lb-sort-pill"
+                      data-lb-sort="streak"
+                      onclick="setLeaderboardSort('streak')"
+                    >
+                      <svg
+                        class="dm-inline-ico"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"
+                        ></path>
+                      </svg>
+                      <span>Streak</span>
+                    </button>
+                  </div>
+
+                  <!-- Pinned Personal Standing Strip -->
+                  <div
+                    id="learn-lb-my-rank"
+                    class="learn-lb-my-rank hidden"
+                  ></div>
+
+                  <!-- Adaptive Top-3 Podium (Shown when 3+ colleagues opted in) -->
+                  <div
+                    id="learn-lb-podium"
+                    class="learn-lb-podium hidden"
+                  ></div>
+
+                  <div
+                    id="learn-leaderboard-list"
+                    class="learn-leaderboard-list"
+                  ></div>
+                </div>
+
+                <!-- Cloud Sync Status & Reset -->
+                <div class="learn-footer-controls">
+                  <span id="learn-sync-status" class="learn-sync-status">
+                    ☁️ Synced locally
+                  </span>
+                  <button
+                    type="button"
+                    class="dm-btn dm-btn-danger-soft dm-btn-sm"
+                    onclick="confirmResetLearnProgress()"
+                  >
+                    🗑️ Reset Progress
+                  </button>
+                </div>
               </div>
             </div>
           </template>

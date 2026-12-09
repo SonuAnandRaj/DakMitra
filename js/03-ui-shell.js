@@ -612,7 +612,7 @@ const VIEW_SCROLL_CONTAINERS = {
   help: ["#help-display-area"],
   superadmin: ["#superadmin-display-area"],
   profile: ["#view-profile"],
-  learn: ["#view-learn"],
+  learn: ["#learn-display-area"],
 };
 
 const viewRenderState = {
@@ -773,6 +773,19 @@ function ensureViewMounted(viewId) {
       { collapseAccum: 110, minScrollTop: 70 }
     );
     if (typeof applyAppConfigUI === "function") applyAppConfigUI();
+  } else if (viewId === "learn") {
+    learnHeroController = createCollapsibleHero(
+      "learn-display-area",
+      "learn-hero-collapse-wrap",
+      () => {
+        document.getElementById("learn-office-filter")?.blur();
+        document.getElementById("quiz-office-filter")?.blur();
+        if (typeof closeLearnOfficePanels === "function") {
+          closeLearnOfficePanels();
+        }
+      },
+      { collapseAccum: 110, minScrollTop: 70 }
+    );
   } else if (viewId === "settings") {
     settingsHeroController = createCollapsibleHero(
       "settings-display-area",
@@ -2024,7 +2037,7 @@ function getActiveHeroController() {
 
       const inPullZone = Boolean(
         target.closest(
-          ".app-bar, .results-toolbar, .dir-filter-bar, .upload-pinned-tabs"
+          ".app-bar, .results-toolbar, .dir-filter-bar, .upload-pinned-tabs, .learn-top-controls"
         )
       );
       if (!inPullZone) return;
@@ -2619,6 +2632,7 @@ let settingsHeroController = NOOP_HERO_CTRL;
 
 let uploadHeroController = NOOP_HERO_CTRL;
 let helpHeroController = NOOP_HERO_CTRL;
+let learnHeroController = NOOP_HERO_CTRL;
 
 function setSearchHeroCollapsed(shouldCollapse, instant = false) {
   searchHeroController.setCollapsed(shouldCollapse, instant);
