@@ -816,6 +816,69 @@ function ensureModalMounted(overlayId) {
 }
 window.ensureModalMounted = ensureModalMounted;
 
+const APP_BAR_VIEW_TITLES = {
+  directory: "Directory",
+  learn: "Learn & Quiz",
+  approvals: "Approvals",
+  upload: "Upload Data",
+  settings: "Settings",
+  profile: "Profile",
+  members: "Employees",
+  favorites: "Favorites",
+  help: "Help & Guide",
+  feedback: "Report & Suggest",
+  superadmin: "Superadmin",
+};
+
+function updateAppBarHeader(viewId = null) {
+  const activeId =
+    viewId ||
+    document.querySelector(".view-section.active")?.id?.replace(/^view-/, "") ||
+    "search";
+
+  const titleEl =
+    document.getElementById("app-bar-title") ||
+    document.querySelector(".app-bar h1");
+  if (titleEl) {
+    const brandTitle =
+      String(appConfig?.app_title || "DakMitra").trim() || "DakMitra";
+    const isHome = activeId === "search";
+    titleEl.textContent = isHome
+      ? brandTitle
+      : APP_BAR_VIEW_TITLES[activeId] || brandTitle;
+    titleEl.classList.toggle("is-view-title", !isHome);
+  }
+
+  const isSidebarOnlyView = !viewOrder.includes(activeId);
+  document
+    .getElementById("top-back-btn")
+    ?.classList.toggle("hidden", !isSidebarOnlyView);
+  document
+    .getElementById("top-profile-btn")
+    ?.classList.toggle("hidden", isSidebarOnlyView);
+  document
+    .getElementById("top-settings-btn")
+    ?.classList.toggle("active", activeId === "settings");
+}
+window.updateAppBarHeader = updateAppBarHeader;
+
+function handleTopBarBack() {
+  if (typeof closeSidebar === "function") closeSidebar();
+  const stateNav = history.state?.dakmitraNav;
+  if (stateNav && stateNav !== "root") {
+    history.back();
+    return;
+  }
+  const activeId =
+    document.querySelector(".view-section.active")?.id?.replace(/^view-/, "") ||
+    "search";
+  const fallback =
+    window.lastDashboardView && window.lastDashboardView !== activeId
+      ? window.lastDashboardView
+      : "search";
+  switchDashboardView(fallback);
+}
+
 function switchDashboardView(viewId) {
   ensureViewMounted(viewId);
 
@@ -871,6 +934,7 @@ function switchDashboardView(viewId) {
   activeViewEl?.classList.add("active");
   document.getElementById("nav-" + viewId)?.classList.add("active");
   document.getElementById("bottom-nav-" + viewId)?.classList.add("active");
+  updateAppBarHeader(viewId);
 
   if (
     document.activeElement &&
@@ -1517,6 +1581,8 @@ function renderDirectoryLink(
   let baselineHeight = Math.max(window.innerHeight, vv ? vv.height : 0);
   let lastWidth = vv ? vv.width : window.innerWidth;
   let blurTimer = null;
+  let baselineTimer = null;
+  let syncRafId = null;
 
   function isEditableElement(el) {
     if (!el) return false;
@@ -1613,8 +1679,23 @@ function renderDirectoryLink(
     const activeEl = document.activeElement;
     const activeIsEditable = isEditableElement(activeEl);
 
-    if (!activeIsEditable && vvHeight > baselineHeight) {
-      baselineHeight = vvHeight;
+    if (!activeIsEditable) {
+      if (vvHeight >= baselineHeight) {
+        clearTimeout(baselineTimer);
+        baselineHeight = Math.max(window.innerHeight, vvHeight);
+      } else {
+        // Recalibrate after vertical split-screen resize once keyboard is settled
+        clearTimeout(baselineTimer);
+        baselineTimer = setTimeout(() => {
+          if (!isEditableElement(document.activeElement)) {
+            const settledH = vv ? vv.height : window.innerHeight;
+            baselineHeight = Math.max(window.innerHeight, settledH);
+            syncKeyboardState();
+          }
+        }, 450);
+      }
+    } else {
+      clearTimeout(baselineTimer);
     }
 
     const kbHeight = Math.max(0, Math.round(baselineHeight - vvHeight));
@@ -1644,11 +1725,20 @@ function renderDirectoryLink(
     }
   }
 
-  if (vv) {
-    vv.addEventListener("resize", syncKeyboardState);
-    vv.addEventListener("scroll", syncKeyboardState);
+  function scheduleKeyboardSync() {
+    if (syncRafId !== null) return;
+    syncRafId = requestAnimationFrame(() => {
+      syncRafId = null;
+      syncKeyboardState();
+    });
   }
-  window.addEventListener("resize", syncKeyboardState);
+
+  if (vv) {
+    vv.addEventListener("resize", scheduleKeyboardSync);
+    vv.addEventListener("scroll", scheduleKeyboardSync);
+  }
+  window.addEventListener("resize", scheduleKeyboardSync);
+  syncKeyboardState();
 
   document.addEventListener("focusin", (e) => {
     clearTimeout(blurTimer);
@@ -1742,7 +1832,8 @@ function renderDirectoryLink(
 
     if (
       Math.abs(deltaX) > Math.abs(deltaY) &&
-      findHorizontalScrollableAncestor(e.target, activeOverlay)
+      (activeOverlay.id === "sidebar" ||
+        findHorizontalScrollableAncestor(e.target, activeOverlay))
     ) {
       return;
     }
@@ -2656,10 +2747,21 @@ function filterHelpGuide(resetScroll = false) {
     return false;
   }
 
+  const EDGE_GUARD_PX = 28;
+
   swipeArea.addEventListener(
     "touchstart",
     (e) => {
       if (e.touches.length !== 1) {
+        ignoreSwipe = true;
+        return;
+      }
+
+      const startClientX = e.touches[0].clientX;
+      if (
+        startClientX <= EDGE_GUARD_PX ||
+        startClientX >= window.innerWidth - EDGE_GUARD_PX
+      ) {
         ignoreSwipe = true;
         return;
       }
@@ -2834,6 +2936,95 @@ function filterHelpGuide(resetScroll = false) {
     }
     mouseDownX = null;
   });
+
+  // Swipe left on open sidebar or backdrop to close smoothly
+  const sidebarEl = document.getElementById("sidebar");
+  const overlayEl = document.getElementById("sidebar-overlay");
+  if (sidebarEl && overlayEl) {
+    let closeStartX = 0;
+    let closeStartY = 0;
+    let closeStartTs = 0;
+    let lastDx = 0;
+    let axis = null; // null | "x" | "y"
+    let tracking = false;
+
+    const onCloseTouchStart = (e) => {
+      if (!sidebarEl.classList.contains("open") || e.touches.length !== 1) {
+        tracking = false;
+        return;
+      }
+      closeStartX = e.touches[0].clientX;
+      closeStartY = e.touches[0].clientY;
+      closeStartTs = performance.now();
+      lastDx = 0;
+      axis = null;
+      tracking = true;
+    };
+
+    const onCloseTouchMove = (e) => {
+      if (!tracking || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - closeStartX;
+      const dy = e.touches[0].clientY - closeStartY;
+
+      if (axis === null) {
+        if (Math.hypot(dx, dy) < 8) return;
+        if (dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          axis = "x";
+          sidebarEl.style.transition = "none";
+          overlayEl.style.transition = "none";
+        } else {
+          axis = "y";
+          tracking = false;
+          return;
+        }
+      }
+
+      if (axis !== "x") return;
+      const width = sidebarEl.offsetWidth || 280;
+      const clamped = Math.min(0, Math.max(-width, dx));
+      lastDx = clamped;
+      sidebarEl.style.transform = `translate3d(${clamped}px, 0, 0)`;
+      overlayEl.style.opacity = String(
+        Math.max(0, 1 - Math.abs(clamped) / width)
+      );
+    };
+
+    const onCloseTouchEnd = (cancelled = false) => {
+      if (!tracking) return;
+      const wasHorizontal = axis === "x";
+      const finalDx = lastDx;
+      const elapsed = Math.max(1, performance.now() - closeStartTs);
+      tracking = false;
+      axis = null;
+
+      if (!wasHorizontal) return;
+
+      sidebarEl.style.transition = "";
+      sidebarEl.style.transform = "";
+      overlayEl.style.transition = "";
+      overlayEl.style.opacity = "";
+
+      const width = sidebarEl.offsetWidth || 280;
+      const velocity = Math.abs(finalDx) / elapsed;
+      if (
+        !cancelled &&
+        (finalDx <= -width * 0.28 || (finalDx <= -45 && velocity >= 0.35))
+      ) {
+        closeSidebar();
+      }
+    };
+
+    [sidebarEl, overlayEl].forEach((el) => {
+      el.addEventListener("touchstart", onCloseTouchStart, { passive: true });
+      el.addEventListener("touchmove", onCloseTouchMove, { passive: true });
+      el.addEventListener("touchend", () => onCloseTouchEnd(false), {
+        passive: true,
+      });
+      el.addEventListener("touchcancel", () => onCloseTouchEnd(true), {
+        passive: true,
+      });
+    });
+  }
 })();
 
 // --- GLOBAL SMART ENTER-KEY & KEYBOARD NAVIGATION ---
@@ -3249,6 +3440,165 @@ function filterHelpGuide(resetScroll = false) {
   });
   document.querySelectorAll(".modal-overlay").forEach((modal) => {
     modalSyncObserver.observe(modal, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+  });
+})();
+
+// --- GLOBAL PASSWORD VISIBILITY EYE TOGGLES ---
+(function initGlobalPasswordToggles() {
+  const ICON_EYE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
+  const ICON_EYE_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
+
+  const pwMetaMap = new WeakMap();
+
+  function syncPwButton(input) {
+    const meta = pwMetaMap.get(input);
+    if (!meta) return;
+
+    const isActive = meta.active;
+    meta.btn.classList.toggle("hidden", !isActive);
+    input.classList.toggle("dm-has-pw-toggle", isActive);
+
+    if (!isActive) return;
+
+    const isRevealed = meta.revealed && input.type === "text";
+    meta.btn.classList.toggle("is-revealed", isRevealed);
+    meta.btn.innerHTML = isRevealed ? ICON_EYE_OFF : ICON_EYE;
+    meta.btn.setAttribute(
+      "aria-label",
+      isRevealed ? "Hide password" : "Show password"
+    );
+    meta.btn.setAttribute("aria-pressed", isRevealed ? "true" : "false");
+    meta.btn.title = isRevealed ? "Hide password" : "Show password";
+  }
+
+  function resetPasswordInput(input) {
+    const meta = pwMetaMap.get(input);
+    if (!meta || !meta.revealed) return;
+    meta.revealed = false;
+    if (meta.active) {
+      input.type = "password";
+    }
+    syncPwButton(input);
+  }
+
+  function enhancePasswordInput(input) {
+    if (!input || input.tagName !== "INPUT") return;
+
+    const existing = pwMetaMap.get(input);
+    if (existing) {
+      const shouldBeActive =
+        input.type === "password" || (existing.active && existing.revealed);
+      existing.active = shouldBeActive;
+      if (shouldBeActive) {
+        input.setAttribute("data-no-clear", "1");
+        window.syncInputClearButton?.(input);
+      } else {
+        existing.revealed = false;
+        input.removeAttribute("data-no-clear");
+      }
+      syncPwButton(input);
+      return;
+    }
+
+    if (input.type !== "password") return;
+    const parent = input.parentElement;
+    if (!parent) return;
+
+    input.setAttribute("data-no-clear", "1");
+    window.syncInputClearButton?.(input);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dm-pw-toggle-btn";
+    btn.tabIndex = -1;
+
+    const keepFocus = (e) => e.preventDefault();
+    btn.addEventListener("pointerdown", keepFocus);
+    btn.addEventListener("mousedown", keepFocus);
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const meta = pwMetaMap.get(input);
+      if (!meta || !meta.active || input.disabled || input.readOnly) return;
+
+      const wasFocused = document.activeElement === input;
+      const selStart = wasFocused ? input.selectionStart : null;
+      const selEnd = wasFocused ? input.selectionEnd : null;
+
+      meta.revealed = !meta.revealed;
+      input.type = meta.revealed ? "text" : "password";
+      syncPwButton(input);
+
+      if (wasFocused && selStart !== null) {
+        try {
+          input.setSelectionRange(selStart, selEnd);
+        } catch (_) {}
+      }
+      if (navigator.vibrate) navigator.vibrate(12);
+    });
+
+    if (
+      parent.classList.contains("profile-input-wrapper") ||
+      parent.classList.contains("dm-clear-wrap")
+    ) {
+      parent.appendChild(btn);
+    } else {
+      const wrap = document.createElement("div");
+      wrap.className = "dm-clear-wrap";
+      parent.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      wrap.appendChild(btn);
+    }
+
+    pwMetaMap.set(input, { btn, active: true, revealed: false });
+    syncPwButton(input);
+  }
+
+  function scanPasswords(root) {
+    if (!root || root.nodeType !== 1) return;
+    root.querySelectorAll("input").forEach((inp) => {
+      if (inp.type === "password" || pwMetaMap.has(inp)) {
+        enhancePasswordInput(inp);
+      }
+    });
+  }
+
+  scanPasswords(document.body);
+
+  document.addEventListener("focusin", (e) => {
+    if (e.target?.tagName === "INPUT" && e.target.type === "password") {
+      enhancePasswordInput(e.target);
+    }
+  });
+
+  document.addEventListener("submit", (e) => {
+    if (e.target instanceof Element) {
+      e.target.querySelectorAll("input").forEach(resetPasswordInput);
+    }
+  });
+
+  // Sync on modal open/close (handles <template> modals & dynamic #sa-user-modal-input)
+  const modalPwObserver = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      const el = m.target;
+      if (!el?.classList) continue;
+      if (el.id === "auth-view" && el.classList.contains("hidden")) {
+        el.querySelectorAll("input").forEach(resetPasswordInput);
+        continue;
+      }
+      if (!el.classList.contains("modal-overlay")) continue;
+      if (el.classList.contains("show")) {
+        scanPasswords(el);
+      } else {
+        el.querySelectorAll("input").forEach(resetPasswordInput);
+      }
+    }
+  });
+
+  document.querySelectorAll(".modal-overlay, #auth-view").forEach((el) => {
+    modalPwObserver.observe(el, {
       attributes: true,
       attributeFilter: ["class"],
     });

@@ -221,7 +221,7 @@ function updateActiveFilterIndicators() {
   if (count === 0) {
     if (toggleBtn) {
       toggleBtn.classList.remove("has-active-filters");
-      toggleBtn.innerHTML = "⚙️ Search Options";
+      toggleBtn.innerHTML = `${DM_ICONS.sliders}<span>Search Options</span>`;
     }
     if (bar) {
       bar.classList.add("hidden");
@@ -235,7 +235,8 @@ function updateActiveFilterIndicators() {
     toggleBtn.classList.add("has-active-filters");
     toggleBtn.innerHTML = `
         <span class="filter-pulse-dot"></span>
-        <span>⚙️ Filtered</span>
+        ${DM_ICONS.sliders}
+        <span>Filtered</span>
         <span class="filter-count-badge">${count}</span>
       `;
   }
@@ -2028,12 +2029,14 @@ function buildSearchListItemHTML(result) {
           <div class="search-card-main">
             <div class="office-title">${addressHtml}${unverifiedBadgeHtml}</div>
             <div class="sub-office">
-              <span class="badge badge-primary" style="cursor: pointer; transition: 0.2s;" onmouseover="this.style.opacity='0.7'" onmouseout="this.style.opacity='1'" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+              <span class="badge badge-primary" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
                 row.Office
-              )}')" title="Double-click to open in Directory">🏢 ${officeHtml}</span>
-              <span class="badge" style="cursor: pointer; transition: 0.2s;" onmouseover="this.style.opacity='0.7'" onmouseout="this.style.opacity='1'" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+              )}')" title="Double-click to open in Directory">${
+    DM_ICONS.office
+  }${officeHtml}</span>
+              <span class="badge" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
                 row.Office
-              )}')" title="Double-click to open in Directory">📍 ${
+              )}')" title="Double-click to open in Directory">${DM_ICONS.pin}${
     PinHtml || "N/A"
   }</span>
             </div>

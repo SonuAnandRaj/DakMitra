@@ -293,6 +293,16 @@ function highlightApprovalText(text, query) {
 function syncApprovalsFilterUI() {
   const isPending = currentApprovalTab === "pending";
 
+  const pendingTabBtn = document.getElementById("tab-appr-pending");
+  const resolvedTabBtn = document.getElementById("tab-appr-resolved");
+  pendingTabBtn?.classList.toggle("active", isPending);
+  pendingTabBtn?.setAttribute("aria-selected", isPending ? "true" : "false");
+  resolvedTabBtn?.classList.toggle("active", !isPending);
+  resolvedTabBtn?.setAttribute("aria-selected", !isPending ? "true" : "false");
+  document
+    .getElementById("appr-segmented-tabs")
+    ?.classList.toggle("is-signup", !isPending);
+
   // Keep sort valid on Resolved tab
   if (!isPending && approvalsFilters.sort === "most_votes") {
     approvalsFilters.sort = "newest";
@@ -460,10 +470,10 @@ function syncApprovalsFilterUI() {
   if (toggleBtn) {
     if (advCount > 0) {
       toggleBtn.classList.add("has-active-filters");
-      toggleBtn.innerHTML = `<span class="filter-pulse-dot"></span><span>⚙️ Filters</span><span class="filter-count-badge">${advCount}</span>`;
+      toggleBtn.innerHTML = `<span class="filter-pulse-dot"></span>${DM_ICONS.sliders}<span>Filters</span><span class="filter-count-badge">${advCount}</span>`;
     } else {
       toggleBtn.classList.remove("has-active-filters");
-      toggleBtn.innerHTML = "⚙️ Filters";
+      toggleBtn.innerHTML = `${DM_ICONS.sliders}<span>Filters</span>`;
     }
   }
   if (searchWrap) {
@@ -1409,13 +1419,22 @@ function switchApprovalTab(tab, forceLoad = false, silent = false) {
   currentApprovalTab = tab;
   isApprovalsLoading = false;
 
-  if (tab === "pending") {
-    document.getElementById("tab-appr-pending")?.classList.add("active");
-    document.getElementById("tab-appr-resolved")?.classList.remove("active");
-  } else {
-    document.getElementById("tab-appr-resolved")?.classList.add("active");
-    document.getElementById("tab-appr-pending")?.classList.remove("active");
-  }
+  const isResolvedTab = tab !== "pending";
+  const pendingTabEl = document.getElementById("tab-appr-pending");
+  const resolvedTabEl = document.getElementById("tab-appr-resolved");
+  pendingTabEl?.classList.toggle("active", !isResolvedTab);
+  pendingTabEl?.setAttribute(
+    "aria-selected",
+    !isResolvedTab ? "true" : "false"
+  );
+  resolvedTabEl?.classList.toggle("active", isResolvedTab);
+  resolvedTabEl?.setAttribute(
+    "aria-selected",
+    isResolvedTab ? "true" : "false"
+  );
+  document
+    .getElementById("appr-segmented-tabs")
+    ?.classList.toggle("is-signup", isResolvedTab);
 
   syncApprovalsFilterUI();
 
@@ -1756,12 +1775,12 @@ function buildApprovalCardHTML(req, searchQuery, batchesMap = {}) {
         }
         ${
           (isCurrentUserAdmin || req.can_office_admin) && !isOwnRequest
-            ? `<button onclick="rejectRequest('${safeReqIdJs}')" class="dm-btn dm-btn-danger-soft dm-btn-sm">👎 Reject</button>`
+            ? `<button onclick="rejectRequest('${safeReqIdJs}')" class="dm-btn dm-btn-danger-soft dm-btn-sm">${DM_ICONS.thumbDown}<span>Reject</span></button>`
             : ""
         }
         ${
           !isOwnRequest && !hasAlreadyVoted
-            ? `<button onclick="approveRequest('${safeReqIdJs}')" class="dm-btn dm-btn-primary dm-btn-sm">👍 Approve</button>`
+            ? `<button onclick="approveRequest('${safeReqIdJs}')" class="dm-btn dm-btn-primary dm-btn-sm">${DM_ICONS.thumbUp}<span>Approve</span></button>`
             : ""
         }
         ${

@@ -267,6 +267,37 @@ input[type="search"]::-webkit-search-results-decoration {
   opacity: 0.7;
 }
 
+.app-bar h1.is-view-title {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: var(--text);
+  color: var(--text);
+  font-size: 18.5px;
+}
+
+.top-back-btn {
+  width: 40px;
+  height: 40px;
+  color: var(--text);
+  background: var(--btn-secondary);
+  border: 1px solid var(--border);
+}
+
+.top-back-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.top-settings-btn.active {
+  color: var(--primary);
+  background: rgba(79, 70, 229, 0.12);
+}
+
+[data-theme="dark"] .top-settings-btn.active {
+  background: rgba(129, 140, 248, 0.18);
+}
+
 @media (max-width: 400px) {
   .app-bar {
     padding-left: 14px;
@@ -447,10 +478,10 @@ input[type="search"]::-webkit-search-results-decoration {
 /* --- SIDEBAR DRAWER --- */
 .sidebar-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
+  inset: 0;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
   background: rgba(0, 0, 0, 0.6);
   z-index: 999;
   opacity: 0;
@@ -471,6 +502,7 @@ input[type="search"]::-webkit-search-results-decoration {
   left: 0;
   width: 280px;
   height: 100vh;
+  height: 100dvh;
   background: var(--card-bg);
   z-index: 1000;
   transform: translate3d(-300px, 0, 0);
@@ -644,11 +676,11 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .stat-details span {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--text-light);
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.35px;
 }
 
 .sidebar-nav {
@@ -924,6 +956,12 @@ input[type="search"]::-webkit-search-results-decoration {
   overflow: hidden;
 }
 
+@media (max-width: 480px) {
+  #dashboard-view main.container {
+    padding: 12px 12px calc(46px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 body.keyboard-open #dashboard-view main.container {
   padding-bottom: 0;
 }
@@ -1057,8 +1095,9 @@ body.keyboard-open
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: calc(12px + env(safe-area-inset-top, 0px) + var(--vv-top, 0px)) 0
-    12px;
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 0 6px;
   height: var(--vvh, 100dvh);
   overflow-y: auto;
 }

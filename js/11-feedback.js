@@ -119,13 +119,17 @@ function switchFeedbackTab(tab) {
   const nextTab = tab === "submit" ? "submit" : "board";
   const tabChanged = feedbackCurrentTab !== nextTab;
   feedbackCurrentTab = nextTab;
+  const isSubmitTab = feedbackCurrentTab === "submit";
 
+  const boardBtn = document.getElementById("tab-fb-board");
+  const submitBtn = document.getElementById("tab-fb-submit");
+  boardBtn?.classList.toggle("active", !isSubmitTab);
+  boardBtn?.setAttribute("aria-selected", !isSubmitTab ? "true" : "false");
+  submitBtn?.classList.toggle("active", isSubmitTab);
+  submitBtn?.setAttribute("aria-selected", isSubmitTab ? "true" : "false");
   document
-    .getElementById("tab-fb-board")
-    ?.classList.toggle("active", feedbackCurrentTab === "board");
-  document
-    .getElementById("tab-fb-submit")
-    ?.classList.toggle("active", feedbackCurrentTab === "submit");
+    .getElementById("fb-segmented-tabs")
+    ?.classList.toggle("is-signup", isSubmitTab);
 
   document
     .getElementById("feedback-board-hero-controls")

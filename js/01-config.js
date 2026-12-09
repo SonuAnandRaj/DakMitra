@@ -3,12 +3,47 @@
 // =========================================================
 
 // --- CENTRAL APP VERSION CONTROL ---
-const APP_VERSION = "1.1.0"; // <-- Change ONLY this when releasing a new version
-const APP_BUILD_CODE = "104"; // <-- Increment for each build (e.g., 101, 102)
+const APP_VERSION = "1.2.0"; // <-- Change ONLY this when releasing a new version
+const APP_BUILD_CODE = "105"; // <-- Increment for each build (e.g., 101, 102)
 const CHANGELOG_SEEN_KEY = "dakmitra_last_seen_changelog";
 
 // Add newest release at the top whenever APP_VERSION is bumped
 const APP_CHANGELOG = [
+  {
+    version: "1.2.0",
+    date: "10 Dec 2026",
+    title: "Android Mobile UX Overhaul, Reference Viewer & Memory Tricks",
+    items: [
+      {
+        type: "new",
+        text: "Redesigned mobile layout with thumb-friendly bottom-sheet modals, flush Gboard keyboard docking, swipe-left sidebar close, and Android edge-back gesture protection.",
+      },
+      {
+        type: "new",
+        text: "Moved Learn & Quiz to the bottom navigation bar, placed Settings in the top-right bar, and added dynamic page titles with a contextual Back button on sidebar views.",
+      },
+      {
+        type: "new",
+        text: "Added In-App Offline Reference File Viewer (PDF, Excel, CSV & Images) with pinch-to-zoom, in-file Find & Highlight, multi-file switcher, and sky-blue paperclip shortcuts on Search.",
+      },
+      {
+        type: "new",
+        text: "Added Real Letter Mode (4 realistic envelope skins with wrong PIN/BO traps), Hindi/Hinglish Memory Tricks & Mini-Stories with Recall Test mode, and PIN Sniper 3-digit Auto-Submit.",
+      },
+      {
+        type: "new",
+        text: "Added Office Assignment with scoped Office Admin rights, 6-digit OTP Forgot Password, Change Password, show/hide password eye toggles, and non-blocking background uploads with Retry & Restore.",
+      },
+      {
+        type: "improved",
+        text: "Added collapsible village chips (Show more / Show less) on large Directory offices, unified sliding tab switchers in Approvals & Feedback, monochrome SVG chrome icons, larger touch targets, floating popover scroll fade, and visible Admin actions cues.",
+      },
+      {
+        type: "fixed",
+        text: "Fixed Android 100vh system-bar clipping, sticky touch hover states, and heavy overlay blur lag on mid-range phones.",
+      },
+    ],
+  },
   {
     version: "1.1.0",
     date: "30 Nov 2026",
@@ -380,7 +415,7 @@ let officeMnemonicByOfficeIdMap = new Map();
 let viewMode = "list";
 
 // Navigation order for swipe gestures
-const viewOrder = ["settings", "directory", "search", "approvals", "upload"];
+const viewOrder = ["learn", "directory", "search", "approvals", "upload"];
 
 // Directory state
 let directoryGroupedData = [];

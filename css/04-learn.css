@@ -611,7 +611,8 @@ body.keyboard-open #view-learn.active {
 }
 
 .quiz-mode-tile {
-  padding: 12px 8px;
+  min-height: 92px;
+  padding: 13px 8px;
   border-radius: 16px;
   border: 1.5px solid var(--border);
   background: var(--bg);
@@ -620,8 +621,9 @@ body.keyboard-open #view-learn.active {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
-  gap: 4px;
+  gap: 5px;
   transition: all 0.2s var(--dm-ease-spring);
 }
 
@@ -630,7 +632,7 @@ body.keyboard-open #view-learn.active {
 }
 
 .quiz-mode-emoji {
-  font-size: 20px;
+  font-size: 21px;
   line-height: 1.1;
 }
 
@@ -641,10 +643,19 @@ body.keyboard-open #view-learn.active {
 }
 
 .quiz-mode-tile span:last-child {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-light);
-  line-height: 1.25;
+  line-height: 1.28;
+}
+
+@media (max-width: 390px) {
+  .quiz-mode-grid {
+    gap: 6px;
+  }
+  .quiz-mode-tile {
+    padding: 12px 6px;
+  }
 }
 
 .quiz-mode-tile.active {
@@ -833,9 +844,11 @@ body.keyboard-open #view-learn.active {
     background 0.2s ease;
 }
 
-.quiz-option-btn:hover:not(:disabled) {
-  border-color: var(--primary);
-  transform: translateY(-1px);
+@media (hover: hover) and (pointer: fine) {
+  .quiz-option-btn:hover:not(:disabled) {
+    border-color: var(--primary);
+    transform: translateY(-1px);
+  }
 }
 
 .quiz-option-btn:active:not(:disabled) {

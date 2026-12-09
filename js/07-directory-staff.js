@@ -4,9 +4,43 @@
 
 // --- DIRECTORY RENDERING, FULL SEARCH & UNIVERSAL FILTERING ---
 const DIRECTORY_FILTER_TYPES = ["office", "priority", "regular", "unverified"];
+const DIRECTORY_CHIP_COLLAPSE_LIMIT = 24;
+const DIRECTORY_CHIP_COLLAPSE_MIN_TOTAL = 29; // Avoid hiding just 1-4 chips
 let directoryActiveFilters = new Set();
 let directoryRefOnly = false;
 let directoryActiveCleanQuery = "";
+const directoryExpandedOffices = new Set();
+
+function canCollapseDirectoryOfficeChips(addressCount) {
+  return (
+    addressCount >= DIRECTORY_CHIP_COLLAPSE_MIN_TOTAL &&
+    !hasActiveDirectorySearch() &&
+    !hasActiveDirectoryUniversalFilter()
+  );
+}
+
+function isDirectoryOfficeChipsExpanded(officeKey, addressCount) {
+  if (!canCollapseDirectoryOfficeChips(addressCount)) return true;
+  return directoryExpandedOffices.has(String(officeKey || "").toLowerCase());
+}
+
+function toggleDirectoryCardExpand(officeKey) {
+  const key = String(officeKey || "").toLowerCase();
+  if (!key) return;
+  closeAllDirectoryActionTrays();
+
+  if (directoryExpandedOffices.has(key)) {
+    directoryExpandedOffices.delete(key);
+  } else {
+    directoryExpandedOffices.add(key);
+  }
+
+  if (navigator.vibrate) navigator.vibrate(14);
+  applyDirectoryFilters({
+    preserveScroll: true,
+    minPages: Math.max(1, directoryCurrentPage),
+  });
+}
 
 function hasActiveDirectoryUniversalFilter() {
   return directoryActiveFilters.size > 0 || directoryRefOnly;
@@ -243,7 +277,7 @@ function updateDirectoryActiveFilterIndicators() {
   if (count === 0) {
     if (toggleBtn) {
       toggleBtn.classList.remove("has-active-filters");
-      toggleBtn.innerHTML = "⚙️ Search Options";
+      toggleBtn.innerHTML = `${DM_ICONS.sliders}<span>Search Options</span>`;
     }
     if (bar) {
       bar.classList.add("hidden");
@@ -257,7 +291,8 @@ function updateDirectoryActiveFilterIndicators() {
     toggleBtn.classList.add("has-active-filters");
     toggleBtn.innerHTML = `
       <span class="filter-pulse-dot"></span>
-      <span>⚙️ Filtered</span>
+      ${DM_ICONS.sliders}
+      <span>Filtered</span>
       <span class="filter-count-badge">${count}</span>
     `;
   }
@@ -354,6 +389,7 @@ function resetAllDirectorySearchAndFilters() {
   closeAllDirectoryActionTrays();
   clearTimeout(directorySearchDebounceTimer);
   directoryActiveFilters.clear();
+  directoryExpandedOffices.clear();
   directoryRefOnly = false;
   directoryActiveCleanQuery = "";
   directoryActiveSmartOfficeFilter = null;
@@ -678,9 +714,19 @@ function getDirectoryCardSignature(data, activeQuery, smartSuffix, mode) {
     }
   }
 
+  const canCollapse = canCollapseDirectoryOfficeChips(addressList.length)
+    ? 1
+    : 0;
+  const isExpanded = isDirectoryOfficeChipsExpanded(
+    data.office.toLowerCase(),
+    addressList.length
+  )
+    ? 1
+    : 0;
+
   return `C|${data.office}|${
     data.pin || ""
-  }|${totalCount}|${parentStaffCount}|${unverifiedCount}|${offMatch}|${pinMatch}|${activeQuery}|${smartSuffix}|${addrSig}`;
+  }|${totalCount}|${parentStaffCount}|${unverifiedCount}|${offMatch}|${pinMatch}|${canCollapse}|${isExpanded}|${activeQuery}|${smartSuffix}|${addrSig}`;
 }
 
 function buildDirectoryTableRowHTML(data, activeQuery, smartSuffix) {
@@ -718,8 +764,8 @@ function buildDirectoryTableRowHTML(data, activeQuery, smartSuffix) {
         title="Tap for actions • Double-tap to view addresses"
         data-office="${escapeHTML(data.office)}"
         data-pin="${escapeHTML(data.pin || "")}">
-      <td>🏢 ${officeTitleHtml}</td>
-      <td>📍 ${pinDisplayHtml}</td>
+        <td>${DM_ICONS.office}${officeTitleHtml}</td>
+        <td>${DM_ICONS.pin}${pinDisplayHtml}</td>
       <td><span class="dir-office-count-pill">${countLabel}</span></td>
     </tr>`;
 }
@@ -778,14 +824,16 @@ function buildDirectoryCardHTML(data, activeQuery, smartSuffix) {
   )}">
         <div class="directory-card-header">
           <div class="directory-header-top">
-            <div class="directory-office-title">
-              <span>🏢</span>
-              <span class="directory-office-name">${officeTitleHtml}</span>
-              <span class="dir-office-count-pill" title="${shownCount} ${
+          <div class="directory-office-title">
+          <span style="color: var(--primary);">${DM_ICONS.office}</span>
+          <span class="directory-office-name">${officeTitleHtml}</span>
+          <span class="dir-office-count-pill" title="${shownCount} ${
     shownCount === 1 ? "Address" : "Addresses"
   }">${countBadgeText}</span>
-            </div>
-            <span class="directory-office-pin">📍 ${pinDisplayHtml}</span>
+        </div>
+        <span class="directory-office-pin">${
+          DM_ICONS.pin
+        }${pinDisplayHtml}</span>
           </div>
 
           <div class="directory-header-actions">
@@ -890,7 +938,17 @@ function buildDirectoryCardHTML(data, activeQuery, smartSuffix) {
         <div class="directory-address-list">
     `;
 
-  addressList.forEach((item) => {
+  const canCollapseChips = canCollapseDirectoryOfficeChips(addressList.length);
+  const isChipsExpanded = isDirectoryOfficeChipsExpanded(
+    officeKey,
+    addressList.length
+  );
+  const visibleAddresses = isChipsExpanded
+    ? addressList
+    : addressList.slice(0, DIRECTORY_CHIP_COLLAPSE_LIMIT);
+  const hiddenChipCount = addressList.length - visibleAddresses.length;
+
+  visibleAddresses.forEach((item) => {
     const addressText = typeof item === "object" ? item.Address : item;
     const recordId = typeof item === "object" ? item.id : "";
     const officeName = typeof item === "object" ? item.Office : data.office;
@@ -942,6 +1000,15 @@ function buildDirectoryCardHTML(data, activeQuery, smartSuffix) {
       )}" title="Verified Address • Tap for options">${addressDisplayHtml}</span>`;
     }
   });
+
+  if (canCollapseChips) {
+    const safeKeyJs = escapeForOnclick(officeKey);
+    if (!isChipsExpanded && hiddenChipCount > 0) {
+      html += `<button type="button" class="dir-chip-expand-btn" onclick="event.stopPropagation(); toggleDirectoryCardExpand('${safeKeyJs}')">Show ${hiddenChipCount} more ▾</button>`;
+    } else if (isChipsExpanded) {
+      html += `<button type="button" class="dir-chip-expand-btn is-expanded" onclick="event.stopPropagation(); toggleDirectoryCardExpand('${safeKeyJs}')">Show less ▴</button>`;
+    }
+  }
 
   html += `
         </div>
@@ -1556,7 +1623,7 @@ function clearDirectoryFilter() {
 function closeAllDirectoryActionTrays() {
   const bar = document.getElementById("directory-floating-bar");
   if (bar) {
-    bar.classList.remove("open");
+    bar.classList.remove("open", "has-scroll-left", "has-scroll-right");
     bar.removeAttribute("data-open-office");
   }
   document
@@ -1736,6 +1803,23 @@ function positionAndOpenFloatingBar(anchorEl, bar, shouldPushHistory = true) {
 
   anchorEl.classList.add("selected-chip");
   bar.classList.add("open");
+
+  const actionsEl = bar.querySelector(".card-actions");
+  if (actionsEl) {
+    const syncFade = () => {
+      const canScrollRight =
+        actionsEl.scrollLeft + actionsEl.clientWidth <
+        actionsEl.scrollWidth - 4;
+      const canScrollLeft = actionsEl.scrollLeft > 4;
+      bar.classList.toggle("has-scroll-right", canScrollRight);
+      bar.classList.toggle("has-scroll-left", canScrollLeft);
+    };
+    actionsEl.scrollLeft = 0;
+    actionsEl.addEventListener("scroll", syncFade, { passive: true });
+    syncFade();
+    requestAnimationFrame(syncFade);
+  }
+
   if (shouldPushHistory && typeof window.pushPwaNavStep === "function") {
     window.pushPwaNavStep("popover");
   }

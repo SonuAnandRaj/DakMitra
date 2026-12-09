@@ -155,26 +155,26 @@
 }
 
 #view-search .search-bar-modern .clear-btn {
-  width: 30px;
-  height: 36px;
+  width: 36px;
+  height: 38px;
   margin-right: 0;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 #view-search .search-bar-modern .ai-search-bar-btn {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   margin-left: 2px;
 }
 
 #view-search .search-bar-modern .ai-search-bar-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 19px;
+  height: 19px;
 }
 
 #view-search .search-bar-modern .mic-btn {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   margin-left: 2px;
 }
 
@@ -829,11 +829,13 @@ li.list-item:nth-child(even) {
   background-color: var(--stripe-bg);
 }
 
-li.list-item:hover {
-  background-color: var(--btn-secondary);
-  border-color: var(--primary);
-  box-shadow: 0 8px 16px -6px rgba(79, 70, 229, 0.15);
-  transform: translateY(-2px);
+@media (hover: hover) and (pointer: fine) {
+  li.list-item:hover {
+    background-color: var(--btn-secondary);
+    border-color: var(--primary);
+    box-shadow: 0 8px 16px -6px rgba(79, 70, 229, 0.15);
+    transform: translateY(-2px);
+  }
 }
 
 li.list-item.selected-chip {
@@ -944,14 +946,16 @@ table.data-table tbody tr.list-item:nth-child(even) td {
   background-color: var(--stripe-bg);
 }
 
-table.data-table tr.list-item:hover td {
-  background-color: rgba(79, 70, 229, 0.04);
-  color: var(--primary);
-  cursor: pointer;
-}
+@media (hover: hover) and (pointer: fine) {
+  table.data-table tr.list-item:hover td {
+    background-color: rgba(79, 70, 229, 0.04);
+    color: var(--primary);
+    cursor: pointer;
+  }
 
-[data-theme="dark"] table.data-table tr.list-item:hover td {
-  background-color: rgba(129, 140, 248, 0.08);
+  [data-theme="dark"] table.data-table tr.list-item:hover td {
+    background-color: rgba(129, 140, 248, 0.08);
+  }
 }
 
 table.data-table tr.list-item.selected-chip td {
@@ -1068,11 +1072,17 @@ table.data-table tr.list-item.selected-chip td {
   transition: opacity 0.2s ease, width 0.2s ease;
 }
 
-#view-search li.list-item:hover::before,
-#view-search li.list-item.selected-chip::before,
-#view-favorites li.list-item:hover::before {
+#view-search li.list-item.selected-chip::before {
   opacity: 1;
   width: 5px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #view-search li.list-item:hover::before,
+  #view-favorites li.list-item:hover::before {
+    opacity: 1;
+    width: 5px;
+  }
 }
 
 #view-search li.list-item:active {
@@ -1217,7 +1227,7 @@ table.data-table tr.list-item.selected-chip td {
 
 .profile-input-wrapper:focus-within input,
 .profile-input-wrapper:focus-within select {
-  background: var(--card-bg) !important;
+  background-color: var(--card-bg) !important;
   border-color: var(--primary) !important;
   transform: translateY(-1px);
   box-shadow: 0 6px 16px -4px rgba(79, 70, 229, 0.15) !important;
@@ -1250,31 +1260,28 @@ table.data-table tr.list-item.selected-chip td {
 .auth-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(72px);
-  opacity: 0.22;
-  will-change: transform;
+  opacity: 0.24;
+  pointer-events: none;
 }
 
 [data-theme="dark"] .auth-orb {
-  opacity: 0.16;
+  opacity: 0.18;
 }
 
 .auth-orb-1 {
-  width: 260px;
-  height: 260px;
-  top: -60px;
-  left: -60px;
-  background: var(--primary);
-  animation: authOrbFloat 9s ease-in-out infinite alternate;
+  width: 340px;
+  height: 340px;
+  top: -90px;
+  left: -90px;
+  background: radial-gradient(circle, var(--primary) 0%, transparent 70%);
 }
 
 .auth-orb-2 {
-  width: 240px;
-  height: 240px;
-  bottom: -50px;
-  right: -50px;
-  background: var(--accent);
-  animation: authOrbFloat 11s ease-in-out infinite alternate-reverse;
+  width: 320px;
+  height: 320px;
+  bottom: -80px;
+  right: -80px;
+  background: radial-gradient(circle, var(--accent) 0%, transparent 70%);
 }
 
 @keyframes authOrbFloat {
@@ -1518,8 +1525,8 @@ table.data-table tr.list-item.selected-chip td {
 }
 
 .card-priority-btn {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border-radius: 11px;
   background: var(--input-bg);
@@ -1553,8 +1560,8 @@ table.data-table tr.list-item.selected-chip td {
 }
 
 .card-verify-btn {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border-radius: 11px;
   background: rgba(16, 185, 129, 0.1);
@@ -1575,8 +1582,8 @@ table.data-table tr.list-item.selected-chip td {
 
 .card-ref-btn {
   position: relative;
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border-radius: 11px;
   background: rgba(14, 165, 233, 0.12);
@@ -1591,13 +1598,6 @@ table.data-table tr.list-item.selected-chip td {
     color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.card-ref-btn:hover {
-  background: #0284c7;
-  color: #ffffff;
-  border-color: #0284c7;
-  box-shadow: 0 4px 10px -3px rgba(14, 165, 233, 0.42);
-}
-
 .card-ref-btn:active {
   transform: scale(0.86);
 }
@@ -1608,25 +1608,34 @@ table.data-table tr.list-item.selected-chip td {
   border-color: rgba(56, 189, 248, 0.36);
 }
 
-[data-theme="dark"] .card-ref-btn:hover {
-  background: #0ea5e9;
-  color: #ffffff;
-  border-color: #0ea5e9;
+@media (hover: hover) and (pointer: fine) {
+  .card-ref-btn:hover {
+    background: #0284c7;
+    color: #ffffff;
+    border-color: #0284c7;
+    box-shadow: 0 4px 10px -3px rgba(14, 165, 233, 0.42);
+  }
+
+  [data-theme="dark"] .card-ref-btn:hover {
+    background: #0ea5e9;
+    color: #ffffff;
+    border-color: #0ea5e9;
+  }
 }
 
 .ref-count-dot {
   position: absolute;
   top: -4px;
   right: -4px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3.5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
   border-radius: 999px;
   background: #0284c7;
   color: #ffffff;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
-  line-height: 15px;
+  line-height: 17px;
   text-align: center;
   border: 1.5px solid var(--card-bg);
   pointer-events: none;
@@ -1652,8 +1661,8 @@ table.data-table tr.list-item.selected-chip td {
 }
 
 .table-priority-btn {
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border-radius: 8px;
   background: transparent;
@@ -1679,8 +1688,8 @@ table.data-table tr.list-item.selected-chip td {
 }
 
 .table-verify-btn {
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border-radius: 8px;
   background: rgba(16, 185, 129, 0.1);
@@ -1701,8 +1710,8 @@ table.data-table tr.list-item.selected-chip td {
 
 .table-ref-btn {
   position: relative;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border-radius: 8px;
   background: rgba(14, 165, 233, 0.12);
@@ -1717,12 +1726,6 @@ table.data-table tr.list-item.selected-chip td {
     border-color 0.2s ease;
 }
 
-.table-ref-btn:hover {
-  background: #0284c7;
-  color: #ffffff;
-  border-color: #0284c7;
-}
-
 .table-ref-btn:active {
   transform: scale(0.86);
 }
@@ -1733,20 +1736,28 @@ table.data-table tr.list-item.selected-chip td {
   border-color: rgba(56, 189, 248, 0.36);
 }
 
-[data-theme="dark"] .table-ref-btn:hover {
-  background: #0ea5e9;
-  color: #ffffff;
-  border-color: #0ea5e9;
+@media (hover: hover) and (pointer: fine) {
+  .table-ref-btn:hover {
+    background: #0284c7;
+    color: #ffffff;
+    border-color: #0284c7;
+  }
+
+  [data-theme="dark"] .table-ref-btn:hover {
+    background: #0ea5e9;
+    color: #ffffff;
+    border-color: #0ea5e9;
+  }
 }
 
 .table-ref-btn .ref-count-dot {
   top: -4px;
   right: -4px;
-  min-width: 13px;
-  height: 13px;
-  padding: 0 3px;
-  font-size: 8.5px;
-  line-height: 13px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3.5px;
+  font-size: 10.5px;
+  line-height: 16px;
 }
 
 #view-search ul.list-container.no-card-anim li.list-item {
@@ -1763,73 +1774,13 @@ table.data-table tr.list-item.selected-chip td {
   opacity: 0.45;
 }
 
-/* Subtle sky-blue hint for Search results with linked reference file(s) */
-#view-search li.list-item.has-ref,
-#view-search li.list-item.has-ref:nth-child(even) {
-  background-color: rgba(14, 165, 233, 0.055);
-  border-color: rgba(14, 165, 233, 0.34);
-}
-
-#view-search li.list-item.has-ref::before {
-  background: linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%);
-  opacity: 0.92;
-}
-
-#view-search li.list-item.has-ref:hover {
-  background-color: rgba(14, 165, 233, 0.1);
-  border-color: #0284c7;
-}
-
-[data-theme="dark"] #view-search li.list-item.has-ref,
-[data-theme="dark"] #view-search li.list-item.has-ref:nth-child(even) {
-  background-color: rgba(56, 189, 248, 0.08);
-  border-color: rgba(56, 189, 248, 0.34);
-}
-
-[data-theme="dark"] #view-search li.list-item.has-ref::before {
-  background: linear-gradient(180deg, #38bdf8 0%, #0ea5e9 100%);
-}
-
-[data-theme="dark"] #view-search li.list-item.has-ref:hover {
-  background-color: rgba(56, 189, 248, 0.13);
-  border-color: #38bdf8;
-}
-
-#view-search table.data-table tbody tr.list-item.has-ref td,
-#view-search table.data-table tbody tr.list-item.has-ref:nth-child(even) td {
-  background-color: rgba(14, 165, 233, 0.06);
-}
-
-#view-search table.data-table tbody tr.list-item.has-ref td:first-child {
-  box-shadow: inset 3px 0 0 #0ea5e9;
-}
-
-[data-theme="dark"] #view-search table.data-table tbody tr.list-item.has-ref td,
-[data-theme="dark"]
-  #view-search
-  table.data-table
-  tbody
-  tr.list-item.has-ref:nth-child(even)
-  td {
-  background-color: rgba(56, 189, 248, 0.09);
-}
-
-[data-theme="dark"]
-  #view-search
-  table.data-table
-  tbody
-  tr.list-item.has-ref
-  td:first-child {
-  box-shadow: inset 3px 0 0 #38bdf8;
-}
-
 .unverified-pill {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   color: #64748b;
   background: rgba(100, 116, 139, 0.12);
@@ -2169,10 +2120,10 @@ table.data-table tr.list-item.selected-chip td {
 }
 
 #search-universal-filters .dir-chip-count {
-  min-width: 19px;
-  height: 18px;
+  min-width: 20px;
+  height: 19px;
   padding: 0 5px;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 #search-universal-filters .appr-chip-divider {

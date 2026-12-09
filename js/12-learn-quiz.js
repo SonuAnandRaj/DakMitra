@@ -67,6 +67,7 @@ const learnState = {
     count: 15,
     timerEnabled: false,
     hidePin: false,
+    pinAutoSubmit: true,
     autoNext: true,
     questions: [],
     index: 0,
@@ -3481,6 +3482,9 @@ function renderQuizSetupView() {
   document
     .getElementById("quiz-opt-hide-pin-row")
     ?.classList.toggle("hidden", q.mode !== "standard");
+  document
+    .getElementById("quiz-opt-pin-autosubmit-row")
+    ?.classList.toggle("hidden", q.mode !== "pin");
   syncSmartMixTogglesUI();
   syncRealLetterTogglesUI();
 }
@@ -3893,6 +3897,8 @@ function startLearnQuiz(customOptions = null) {
 
   q.timerEnabled = Boolean(document.getElementById("quiz-opt-timer")?.checked);
   q.hidePin = Boolean(document.getElementById("quiz-opt-hide-pin")?.checked);
+  q.pinAutoSubmit =
+    document.getElementById("quiz-opt-pin-autosubmit")?.checked !== false;
   q.autoNext = document.getElementById("quiz-opt-auto-next")?.checked !== false;
 
   const basePool = q.customPool || getFilteredLearnRecords();
@@ -4158,6 +4164,22 @@ function speakCurrentQuizPrompt() {
 function handlePinSniperInput(inputEl) {
   if (!inputEl) return;
   inputEl.value = inputEl.value.replace(/\D/g, "").slice(0, 3);
+  if (
+    inputEl.value.length === 3 &&
+    learnState.quiz.active &&
+    !learnState.quiz.answered &&
+    learnState.quiz.pinAutoSubmit
+  ) {
+    setTimeout(() => {
+      if (
+        learnState.quiz.active &&
+        !learnState.quiz.answered &&
+        inputEl.value.length === 3
+      ) {
+        submitPinSniperAnswer();
+      }
+    }, 60);
+  }
 }
 
 function handleStandardAnswer(selectedIdx) {

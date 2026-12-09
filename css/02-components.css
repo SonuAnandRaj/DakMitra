@@ -87,14 +87,55 @@
   transition: transform 0.25s ease, background 0.2s ease, color 0.2s ease;
 }
 
-.dm-close-btn:hover {
-  background: var(--border);
-  color: var(--text);
-  transform: rotate(90deg);
+@media (hover: hover) and (pointer: fine) {
+  .dm-close-btn:hover {
+    background: var(--border);
+    color: var(--text);
+    transform: rotate(90deg);
+  }
 }
 
 .dm-close-btn:active {
   transform: scale(0.9) rotate(90deg);
+}
+
+/* --- MONOCHROME INLINE CHROME SVGS --- */
+.dm-inline-ico {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  vertical-align: -2.5px;
+  pointer-events: none;
+}
+
+.badge .dm-inline-ico,
+td .dm-inline-ico,
+.directory-office-pin .dm-inline-ico {
+  width: 13.5px;
+  height: 13.5px;
+  margin-right: 5px;
+}
+
+.filter-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-light);
+}
+
+.search-lead-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 8px;
+  color: var(--text-light);
+  flex-shrink: 0;
+}
+
+.search-lead-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* --- UNIFIED ANIMATED BUTTONS --- */
@@ -471,13 +512,28 @@
 .input-group select {
   width: 100%;
   padding: 14px 16px;
-  background: var(--input-bg);
+  background-color: var(--input-bg);
   color: var(--text);
   border: 1px solid var(--input-border);
   border-radius: 12px;
   font-size: 15px;
   outline: none;
   transition: 0.2s;
+}
+
+.input-group select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 40px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px 16px;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .input-group select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
 }
 
 .input-group input:focus,
@@ -519,16 +575,16 @@
 /* Reserve right padding only while an overlay clear button is visible */
 .profile-input-wrapper > input.dm-has-clear-visible,
 .dm-clear-wrap > input.dm-has-clear-visible {
-  padding-right: 38px !important;
+  padding-right: 42px !important;
 }
 
 /* Inline clear button (reuses .clear-btn inside .search-input-wrapper) */
 .clear-btn.dm-auto-clear-btn {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1;
   flex-shrink: 0;
 }
@@ -565,6 +621,67 @@
 
 .profile-input-wrapper:focus-within > .clear-btn.dm-auto-clear-abs:active {
   transform: translateY(calc(-50% - 1px)) scale(0.92);
+}
+
+/* --- PASSWORD VISIBILITY EYE TOGGLE --- */
+.profile-input-wrapper > input.dm-has-pw-toggle,
+.dm-clear-wrap > input.dm-has-pw-toggle {
+  padding-right: 46px !important;
+}
+
+.dm-pw-toggle-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-light);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 3;
+  transition: color 0.18s ease, background 0.18s ease,
+    transform 0.18s var(--dm-ease-spring);
+}
+
+.dm-pw-toggle-btn svg {
+  width: 19px;
+  height: 19px;
+  pointer-events: none;
+}
+
+.dm-pw-toggle-btn.is-revealed {
+  color: var(--primary);
+}
+
+.dm-pw-toggle-btn:active {
+  transform: translateY(-50%) scale(0.9);
+}
+
+.profile-input-wrapper:focus-within > .dm-pw-toggle-btn {
+  transform: translateY(calc(-50% - 1px));
+}
+
+.profile-input-wrapper:focus-within > .dm-pw-toggle-btn:active {
+  transform: translateY(calc(-50% - 1px)) scale(0.9);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dm-pw-toggle-btn:hover {
+    background: rgba(79, 70, 229, 0.09);
+    color: var(--primary);
+  }
+
+  [data-theme="dark"] .dm-pw-toggle-btn:hover {
+    background: rgba(129, 140, 248, 0.15);
+  }
 }
 
 .alert {
@@ -770,9 +887,11 @@ input.dm-office-locked {
   transition: all 0.2s ease;
 }
 
-.badge:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 8px -2px rgba(0, 0, 0, 0.05);
+@media (hover: hover) and (pointer: fine) {
+  .badge:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 8px -2px rgba(0, 0, 0, 0.05);
+  }
 }
 
 .badge-primary {
@@ -822,11 +941,13 @@ input.dm-office-locked {
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.toolbar-btn:hover {
-  background: var(--input-bg);
-  color: var(--text);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+@media (hover: hover) and (pointer: fine) {
+  .toolbar-btn:hover {
+    background: var(--input-bg);
+    color: var(--text);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+  }
 }
 
 .toolbar-btn:active {
@@ -875,8 +996,8 @@ input.dm-office-locked {
   border-radius: 30px;
   font-size: 14px;
   font-weight: 600;
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
   box-shadow: var(--dm-shadow-modal);
   z-index: 5000;
   opacity: 0;
@@ -957,8 +1078,8 @@ body.keyboard-open .toast {
   color: var(--text);
   border: 1px solid var(--dm-border-tint);
   box-shadow: var(--dm-shadow-modal);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1095,8 +1216,8 @@ body.keyboard-open .bg-job-pill {
   color: var(--text);
   border: 1px solid var(--dm-border-tint);
   box-shadow: var(--dm-shadow-modal);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1177,10 +1298,10 @@ body.keyboard-open .pwa-update-banner {
 /* --- CUSTOM MODALS (UNIFIED DAKMITRA STYLE) --- */
 .modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
+  inset: 0;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
   background: rgba(0, 0, 0, 0.6);
   z-index: 3000;
   display: flex;
@@ -1348,10 +1469,12 @@ body.keyboard-open .pwa-update-banner {
   transition: transform 0.25s ease, background 0.2s ease, color 0.2s ease;
 }
 
-.edit-modal-close-btn:hover {
-  background: var(--border);
-  color: var(--text);
-  transform: rotate(90deg);
+@media (hover: hover) and (pointer: fine) {
+  .edit-modal-close-btn:hover {
+    background: var(--border);
+    color: var(--text);
+    transform: rotate(90deg);
+  }
 }
 
 .edit-modal-close-btn:active {
@@ -2060,4 +2183,105 @@ body.keyboard-open .pwa-update-banner {
 
 .confirm-diff-row + .confirm-diff-row {
   border-top: 1px dashed var(--border);
+}
+
+/* --- MOBILE BOTTOM-SHEET ACTION MODALS (<= 600px) --- */
+@media (max-width: 600px) {
+  .modal-overlay:not(#crop-modal-overlay):not(#avatar-lightbox-overlay):not(
+      #ref-viewer-modal-overlay
+    ):not(#alert-modal-overlay):not(#maintenance-overlay) {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal-overlay:not(#crop-modal-overlay):not(#avatar-lightbox-overlay):not(
+      #ref-viewer-modal-overlay
+    ):not(#alert-modal-overlay):not(#maintenance-overlay)
+    > .modal-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 90dvh;
+    border-radius: 24px 24px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    transform: translateY(32px);
+    transition: transform 0.32s var(--dm-ease-smooth);
+  }
+
+  .modal-overlay:not(#crop-modal-overlay):not(#avatar-lightbox-overlay):not(
+      #ref-viewer-modal-overlay
+    ):not(#alert-modal-overlay):not(#maintenance-overlay)
+    > .modal-card:not(.user-profile-modal-card) {
+    padding-top: 26px;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .modal-overlay:not(#crop-modal-overlay):not(#avatar-lightbox-overlay):not(
+      #ref-viewer-modal-overlay
+    ):not(#alert-modal-overlay):not(#maintenance-overlay)
+    > .modal-card:not(.user-profile-modal-card)::after {
+    content: "";
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--input-border);
+    opacity: 0.72;
+    pointer-events: none;
+  }
+
+  .modal-overlay.show:not(#crop-modal-overlay):not(
+      #avatar-lightbox-overlay
+    ):not(#ref-viewer-modal-overlay):not(#alert-modal-overlay):not(
+      #maintenance-overlay
+    )
+    > .modal-card {
+    transform: translateY(0);
+  }
+
+  #user-modal-actions {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* Open Edit modal office dropdown upward so bottom-sheet edge & Gboard never clip it */
+  #edit-record-modal-overlay .autocomplete-dropdown {
+    top: auto;
+    bottom: calc(100% + 8px);
+    max-height: 210px;
+    transform-origin: bottom center;
+  }
+
+  /* Flush docking above Gboard with zero bottom gap */
+  body.keyboard-open
+    .modal-overlay.show:not(#crop-modal-overlay):not(
+      #avatar-lightbox-overlay
+    ):not(#ref-viewer-modal-overlay):not(#alert-modal-overlay):not(
+      #maintenance-overlay
+    ) {
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 0 0;
+  }
+
+  body.keyboard-open
+    .modal-overlay.show:not(#crop-modal-overlay):not(
+      #avatar-lightbox-overlay
+    ):not(#ref-viewer-modal-overlay):not(#alert-modal-overlay):not(
+      #maintenance-overlay
+    )
+    > .modal-card {
+    max-height: calc(var(--vvh, 100dvh) - 10px - env(safe-area-inset-top, 0px));
+  }
+
+  body.keyboard-open
+    .modal-overlay.show:not(#crop-modal-overlay):not(
+      #avatar-lightbox-overlay
+    ):not(#ref-viewer-modal-overlay):not(#alert-modal-overlay):not(
+      #maintenance-overlay
+    )
+    > .modal-card:not(.user-profile-modal-card) {
+    padding-bottom: 14px !important;
+  }
 }

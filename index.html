@@ -5,7 +5,7 @@
     <!-- Edge-to-edge viewport so content blends seamlessly behind the notch -->
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <title>DakMitra</title>
     <meta
@@ -580,18 +580,40 @@
     <div id="dashboard-view" class="hidden">
       <!-- Top App Bar -->
       <header class="app-bar">
-        <button
-          type="button"
-          class="profile-menu-btn"
-          id="top-profile-btn"
-          onclick="toggleSidebar()"
-          title="Open Menu"
-        >
-          U
-        </button>
+        <div style="display: flex; align-items: center">
+          <button
+            type="button"
+            class="theme-toggle-btn top-back-btn hidden"
+            id="top-back-btn"
+            onclick="handleTopBarBack()"
+            title="Go Back"
+            aria-label="Go Back"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="19" y1="12" x2="5" y2="12"></line>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="profile-menu-btn"
+            id="top-profile-btn"
+            onclick="toggleSidebar()"
+            title="Open Menu"
+          >
+            U
+          </button>
+        </div>
 
         <!-- LOCKED CENTER TITLE -->
-        <h1>DakMitra</h1>
+        <h1 id="app-bar-title">DakMitra</h1>
 
         <!-- RIGHT SIDE ICONS -->
         <div style="display: flex; gap: 4px; align-items: center">
@@ -638,36 +660,25 @@
             <span id="top-alerts-badge" class="sa-bell-badge hidden">0</span>
           </button>
 
-          <!-- Animated Theme Toggle -->
           <button
-            class="theme-toggle-btn"
-            onclick="toggleTheme()"
-            title="Toggle Theme"
+            type="button"
+            id="top-settings-btn"
+            class="theme-toggle-btn top-settings-btn"
+            onclick="switchDashboardView('settings')"
+            title="Settings"
+            aria-label="Open Settings"
           >
             <svg
-              class="icon-moon"
+              viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              viewBox="0 0 24 24"
               stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
             >
+              <circle cx="12" cy="12" r="3"></circle>
               <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"
-              ></path>
-            </svg>
-            <svg
-              class="icon-sun"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              stroke-width="2"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
               ></path>
             </svg>
           </button>
@@ -1587,7 +1598,19 @@
                   "
                 >
                   <div class="search-input-wrapper">
-                    <span style="margin-left: 12px; font-size: 16px">🔍</span>
+                    <span class="search-lead-icon"
+                      ><svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg
+                    ></span>
                     <input
                       type="search"
                       id="members-filter-input"
@@ -1655,18 +1678,19 @@
 
                   <!-- Pending / Resolved Tabs -->
                   <div
-                    class="tabs"
-                    style="
-                      margin-top: 14px;
-                      margin-bottom: 14px;
-                      border-bottom: 1px solid var(--border);
-                      background: transparent;
-                    "
+                    class="auth-segmented-tabs"
+                    id="appr-segmented-tabs"
+                    role="tablist"
+                    aria-label="Approvals status"
+                    style="margin-top: 14px; margin-bottom: 14px"
                   >
+                    <div class="auth-tab-slider" aria-hidden="true"></div>
                     <button
                       type="button"
                       class="tab-btn active"
                       id="tab-appr-pending"
+                      role="tab"
+                      aria-selected="true"
                       onclick="switchApprovalTab('pending')"
                     >
                       Pending
@@ -1675,6 +1699,8 @@
                       type="button"
                       class="tab-btn"
                       id="tab-appr-resolved"
+                      role="tab"
+                      aria-selected="false"
                       onclick="switchApprovalTab('resolved')"
                     >
                       Resolved
@@ -1687,7 +1713,24 @@
                       class="search-input-wrapper"
                       id="approvals-search-wrapper"
                     >
-                      <span style="margin-left: 8px; font-size: 15px">🔍</span>
+                      <span class="search-lead-icon"
+                        ><svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="11" cy="11" r="8"></circle>
+                          <line
+                            x1="21"
+                            y1="21"
+                            x2="16.65"
+                            y2="16.65"
+                          ></line></svg
+                      ></span>
                       <input
                         type="search"
                         id="approvals-search-input"
@@ -1703,7 +1746,27 @@
                       class="advanced-filter-toggle approvals-filter-toggle-btn"
                       onclick="toggleApprovalsFiltersPanel()"
                     >
-                      ⚙️ Filters
+                      <svg
+                        class="dm-inline-ico"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <line x1="4" y1="21" x2="4" y2="14"></line>
+                        <line x1="4" y1="10" x2="4" y2="3"></line>
+                        <line x1="12" y1="21" x2="12" y2="12"></line>
+                        <line x1="12" y1="8" x2="12" y2="3"></line>
+                        <line x1="20" y1="21" x2="20" y2="16"></line>
+                        <line x1="20" y1="12" x2="20" y2="3"></line>
+                        <line x1="1" y1="14" x2="7" y2="14"></line>
+                        <line x1="9" y1="8" x2="15" y2="8"></line>
+                        <line x1="17" y1="16" x2="23" y2="16"></line>
+                      </svg>
+                      <span>Filters</span>
                     </button>
                   </div>
 
@@ -1900,7 +1963,31 @@
                           style="flex: 1; min-width: 0"
                         >
                           <div class="search-input-wrapper filter-wrapper">
-                            <span class="filter-icon">🏢</span>
+                            <span class="filter-icon"
+                              ><svg
+                                class="dm-inline-ico"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2.1"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                              >
+                                <rect
+                                  x="4"
+                                  y="2"
+                                  width="16"
+                                  height="20"
+                                  rx="2"
+                                  ry="2"
+                                ></rect>
+                                <path d="M9 22v-4h6v4"></path>
+                                <path d="M8 6h.01"></path>
+                                <path d="M16 6h.01"></path>
+                                <path d="M12 6h.01"></path>
+                                <path d="M12 10h.01"></path></svg
+                            ></span>
                             <input
                               type="search"
                               id="appr-filter-office"
@@ -1929,7 +2016,22 @@
                         </div>
 
                         <div class="search-input-wrapper filter-wrapper">
-                          <span class="filter-icon">📍</span>
+                          <span class="filter-icon"
+                            ><svg
+                              class="dm-inline-ico"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2.1"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"
+                              ></path>
+                              <circle cx="12" cy="10" r="3"></circle></svg
+                          ></span>
                           <input
                             type="search"
                             id="appr-filter-pin"
@@ -2340,7 +2442,20 @@
                     "
                     onclick="toggleSearchHistory()"
                   >
-                    🕒 Recent Searches
+                    <svg
+                      class="dm-inline-ico"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.1"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <polyline points="12 6 12 12 16 14"></polyline>
+                    </svg>
+                    <span>Recent Searches</span>
                   </button>
 
                   <button
@@ -2357,7 +2472,27 @@
                     "
                     onclick="toggleAdvancedFilters()"
                   >
-                    ⚙️ Search Options
+                    <svg
+                      class="dm-inline-ico"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.1"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <line x1="4" y1="21" x2="4" y2="14"></line>
+                      <line x1="4" y1="10" x2="4" y2="3"></line>
+                      <line x1="12" y1="21" x2="12" y2="12"></line>
+                      <line x1="12" y1="8" x2="12" y2="3"></line>
+                      <line x1="20" y1="21" x2="20" y2="16"></line>
+                      <line x1="20" y1="12" x2="20" y2="3"></line>
+                      <line x1="1" y1="14" x2="7" y2="14"></line>
+                      <line x1="9" y1="8" x2="15" y2="8"></line>
+                      <line x1="17" y1="16" x2="23" y2="16"></line>
+                    </svg>
+                    <span>Search Options</span>
                   </button>
                 </div>
 
@@ -2443,7 +2578,31 @@
                       style="flex: 1; min-width: 0"
                     >
                       <div class="search-input-wrapper filter-wrapper">
-                        <span class="filter-icon">🏢</span>
+                        <span class="filter-icon"
+                          ><svg
+                            class="dm-inline-ico"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2.1"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect
+                              x="4"
+                              y="2"
+                              width="16"
+                              height="20"
+                              rx="2"
+                              ry="2"
+                            ></rect>
+                            <path d="M9 22v-4h6v4"></path>
+                            <path d="M8 6h.01"></path>
+                            <path d="M16 6h.01"></path>
+                            <path d="M12 6h.01"></path>
+                            <path d="M12 10h.01"></path></svg
+                        ></span>
                         <input
                           type="search"
                           id="filter-office"
@@ -2477,7 +2636,22 @@
                     </div>
 
                     <div class="search-input-wrapper filter-wrapper">
-                      <span class="filter-icon">📍</span>
+                      <span class="filter-icon"
+                        ><svg
+                          class="dm-inline-ico"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.1"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"
+                          ></path>
+                          <circle cx="12" cy="10" r="3"></circle></svg
+                      ></span>
                       <input
                         type="search"
                         id="filter-pin"
@@ -2520,7 +2694,29 @@
                         class="toolbar-btn"
                         onclick="copyResults()"
                       >
-                        📋 Copy
+                        <svg
+                          class="dm-inline-ico"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.1"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect
+                            x="9"
+                            y="9"
+                            width="13"
+                            height="13"
+                            rx="2"
+                            ry="2"
+                          ></rect>
+                          <path
+                            d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                          ></path>
+                        </svg>
+                        <span>Copy</span>
                       </button>
                       <button
                         type="button"
@@ -2528,7 +2724,23 @@
                         style="color: var(--success-text)"
                         onclick="exportCSV()"
                       >
-                        📥 CSV
+                        <svg
+                          class="dm-inline-ico"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.1"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"
+                          ></path>
+                          <polyline points="7 10 12 15 17 10"></polyline>
+                          <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <span>CSV</span>
                       </button>
                     </div>
                   </div>
@@ -2700,7 +2912,19 @@
                     class="search-input-wrapper"
                     id="directory-search-wrapper"
                   >
-                    <span style="margin-left: 8px; font-size: 16px">🔍</span>
+                    <span class="search-lead-icon"
+                      ><svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg
+                    ></span>
                     <input
                       type="search"
                       id="directory-filter-input"
@@ -2764,7 +2988,20 @@
                     "
                     onclick="toggleDirectorySearchHistory()"
                   >
-                    🕒 Recent Searches
+                    <svg
+                      class="dm-inline-ico"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.1"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10"></circle>
+                      <polyline points="12 6 12 12 16 14"></polyline>
+                    </svg>
+                    <span>Recent Searches</span>
                   </button>
 
                   <button
@@ -2781,7 +3018,27 @@
                     "
                     onclick="toggleDirectoryAdvancedFilters()"
                   >
-                    ⚙️ Search Options
+                    <svg
+                      class="dm-inline-ico"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.1"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <line x1="4" y1="21" x2="4" y2="14"></line>
+                      <line x1="4" y1="10" x2="4" y2="3"></line>
+                      <line x1="12" y1="21" x2="12" y2="12"></line>
+                      <line x1="12" y1="8" x2="12" y2="3"></line>
+                      <line x1="20" y1="21" x2="20" y2="16"></line>
+                      <line x1="20" y1="12" x2="20" y2="3"></line>
+                      <line x1="1" y1="14" x2="7" y2="14"></line>
+                      <line x1="9" y1="8" x2="15" y2="8"></line>
+                      <line x1="17" y1="16" x2="23" y2="16"></line>
+                    </svg>
+                    <span>Search Options</span>
                   </button>
                 </div>
 
@@ -2870,7 +3127,31 @@
                       style="flex: 1; min-width: 0"
                     >
                       <div class="search-input-wrapper filter-wrapper">
-                        <span class="filter-icon">🏢</span>
+                        <span class="filter-icon"
+                          ><svg
+                            class="dm-inline-ico"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2.1"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect
+                              x="4"
+                              y="2"
+                              width="16"
+                              height="20"
+                              rx="2"
+                              ry="2"
+                            ></rect>
+                            <path d="M9 22v-4h6v4"></path>
+                            <path d="M8 6h.01"></path>
+                            <path d="M16 6h.01"></path>
+                            <path d="M12 6h.01"></path>
+                            <path d="M12 10h.01"></path></svg
+                        ></span>
                         <input
                           type="search"
                           id="dir-filter-office"
@@ -2904,7 +3185,22 @@
                     </div>
 
                     <div class="search-input-wrapper filter-wrapper">
-                      <span class="filter-icon">📍</span>
+                      <span class="filter-icon"
+                        ><svg
+                          class="dm-inline-ico"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.1"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"
+                          ></path>
+                          <circle cx="12" cy="10" r="3"></circle></svg
+                      ></span>
                       <input
                         type="search"
                         id="dir-filter-pin"
@@ -3035,7 +3331,22 @@
                   onclick="openCrossOfficeDuplicatesModal()"
                   title="Audit addresses appearing in multiple offices"
                 >
-                  <span>👯 Duplicates</span>
+                  <svg
+                    class="dm-inline-ico"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.1"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="8" y="8" width="13" height="13" rx="2"></rect>
+                    <path
+                      d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"
+                    ></path>
+                  </svg>
+                  <span>Duplicates</span>
                   <span class="dir-chip-count" id="dir-duplicates-count-pill"
                     >0</span
                   >
@@ -4485,7 +4796,24 @@
 
                   <div class="help-search-wrap">
                     <div class="search-input-wrapper">
-                      <span style="margin-left: 8px; font-size: 15px">🔍</span>
+                      <span class="search-lead-icon"
+                        ><svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="11" cy="11" r="8"></circle>
+                          <line
+                            x1="21"
+                            y1="21"
+                            x2="16.65"
+                            y2="16.65"
+                          ></line></svg
+                      ></span>
                       <input
                         type="search"
                         id="help-search-input"
@@ -4593,7 +4921,7 @@
               <div
                 class="dm-surface settings-card help-card"
                 data-help-cat="search"
-                data-help-keywords="search fuzzy phonetic hindi spelling pin 501 suffix voice mic speak tts ai sparkle online estimate list table copy csv export floating bar delivery office card"
+                data-help-keywords="search phonetic spelling pin 3 digit voice mic tts ai estimation gemini filter options table list copy csv reference file paperclip floating bar"
               >
                 <div class="dm-header" style="margin-bottom: 14px">
                   <div class="dm-header-left">
@@ -4617,8 +4945,8 @@
                         Search, Voice &amp; AI Lookup
                       </h3>
                       <span class="settings-card-sub"
-                        >Instant offline search with phonetic &amp; PIN
-                        shortcuts</span
+                        >Fast phonetic search, 3-digit PIN shortcuts &amp; AI
+                        routing</span
                       >
                     </div>
                   </div>
@@ -4633,39 +4961,16 @@
 
                 <div class="help-feature-list">
                   <div class="help-feature-item">
-                    <span class="help-item-badge">🔤</span>
+                    <span class="help-item-badge">🔎</span>
                     <div class="help-item-body">
-                      <strong>Phonetic &amp; Fuzzy Search</strong>
+                      <strong>Phonetic &amp; 3-Digit PIN Search</strong>
                       <p>
-                        Finds villages even with Hindi/English spelling
-                        variations (like <em>Kala / Kalan</em> or
-                        <em>Gaon / Gawn</em>) or minor typos.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div class="help-feature-item">
-                    <span class="help-item-badge">📍</span>
-                    <div class="help-item-body">
-                      <strong>3-Digit PIN Suffix Shortcuts</strong>
-                      <p>
-                        Type <span class="help-kbd">501</span> alone, or combine
-                        with a village like
-                        <span class="help-kbd">Nauha 501</span> or
-                        <span class="help-kbd">Nauha @501</span> to filter
-                        instantly to that Delivery Office.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div class="help-feature-item">
-                    <span class="help-item-badge">🏢</span>
-                    <div class="help-item-body">
-                      <strong>Pinned Delivery Office Cards</strong>
-                      <p>
-                        Searching a Sub Office or Head Office pins its summary
-                        card at the top with quick <strong>👥 Staff</strong> and
-                        <strong>📂 Directory</strong> buttons.
+                        Handles Hindi/English spelling variations (e.g.
+                        <em>Kala / Kalan</em>, <em>Gaon / Gawn</em>) and typos.
+                        Type a 3-digit PIN suffix alone (e.g.
+                        <span class="help-kbd">501</span>) or with a village
+                        (<span class="help-kbd">Nauha 501</span>) to filter by
+                        that office instantly.
                       </p>
                     </div>
                   </div>
@@ -4673,25 +4978,31 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">🎙️</span>
                     <div class="help-item-body">
-                      <strong>Voice Search &amp; Spoken Results</strong>
+                      <strong>Voice Search &amp; ✨ Online AI Lookup</strong>
                       <p>
-                        Tap the microphone icon to speak an address or PIN code.
-                        The top match is read aloud in an Indian accent — tap
-                        the mic again anytime to stop.
+                        Tap the <strong>mic</strong> for Indian-accent voice
+                        search with spoken routing results. If a village isn't
+                        in the local database, tap the
+                        <strong>✨ sparkle</strong> button (or
+                        <em>Ask AI</em> at the bottom) for an online AI routing
+                        estimate.
                       </p>
                     </div>
                   </div>
 
                   <div class="help-feature-item">
-                    <span class="help-item-badge">✨</span>
+                    <span class="help-item-badge">📎</span>
                     <div class="help-item-body">
-                      <strong>Manual Online AI Estimation</strong>
+                      <strong>Reference Files &amp; Filter Chips</strong>
                       <p>
-                        If a village isn't in local records, tap the
-                        <strong>✨ sparkle</strong> button (or
-                        <strong>Ask AI</strong> at the bottom) for an online
-                        routing estimate, then pre-fill Upload to propose it.
-                        Always verify AI estimates before sorting.
+                        Tap the sky-blue <strong>📎 paperclip</strong> on any
+                        result to open its attached proof file (PDF, Excel, CSV,
+                        or Image) offline with pinch-to-zoom and in-file Find
+                        &amp; Highlight. Filter results anytime with the pinned
+                        <span class="help-kbd">✓ Verified</span>,
+                        <span class="help-kbd">📎 Ref</span>,
+                        <span class="help-kbd">⭐ Saved</span>, and category
+                        chips.
                       </p>
                     </div>
                   </div>
@@ -4702,11 +5013,11 @@
                       <strong>Floating Bar, Views &amp; Export</strong>
                       <p>
                         Tap any result to open the Floating Action Bar (Staff,
-                        Verify, Priority, History, Save, Edit, Delete).
+                        Trick, Verify, Priority, History, Save, Edit, Delete).
                         Double-tap any Office or PIN badge to jump to Directory.
-                        Switch
-                        <strong>List / Table</strong> or use
-                        <strong>Copy / CSV</strong> from the toolbar.
+                        Switch <strong>List / Table</strong> or use
+                        <strong>Copy / CSV</strong> inside
+                        <strong>Search Options</strong>.
                       </p>
                     </div>
                   </div>
@@ -4717,7 +5028,7 @@
               <div
                 class="dm-surface settings-card help-card"
                 data-help-cat="directory"
-                data-help-keywords="directory office cards table bo so ho bpm abpm spm pm pa mts staff contact call phone quick add delete practice"
+                data-help-keywords="directory office cards table bo so ho bpm abpm spm pm pa sa mts staff contact call phone quick add delete practice duplicates homonym show more collapse"
               >
                 <div class="dm-header" style="margin-bottom: 14px">
                   <div class="dm-header-left">
@@ -4760,11 +5071,13 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">🗂️</span>
                     <div class="help-item-body">
-                      <strong>Cards &amp; Summary Table</strong>
+                      <strong>Cards, Collapsible Chips &amp; Table</strong>
                       <p>
-                        Browse every Delivery Office with all its villages as
-                        tappable chips, or switch to <strong>Table</strong> view
-                        for a compact office-by-office count.
+                        Browse every Delivery Office with tappable village chips
+                        (large offices show top BOs &amp; Priority first with a
+                        <strong>Show more</strong> pill and auto-expand when
+                        searching), or switch to <strong>Table</strong> view for
+                        a compact count.
                       </p>
                     </div>
                   </div>
@@ -4772,14 +5085,16 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">🔎</span>
                     <div class="help-item-body">
-                      <strong>Directory Search &amp; Category Chips</strong>
+                      <strong>Filters &amp; Cross-Office Duplicates</strong>
                       <p>
-                        Search by address, office, PIN, or Voice, and filter
-                        instantly using the pinned
+                        Search by address, office, PIN, or Voice, filter with
+                        pinned chips (<span class="help-kbd">✓ Verified</span>,
+                        <span class="help-kbd">📎 Ref</span>,
                         <span class="help-kbd">📮 Offices</span>,
                         <span class="help-kbd">⚡ Priority</span>,
-                        <span class="help-kbd">Regular</span>, and
-                        <span class="help-kbd">⚠️ Unverified</span> chips.
+                        <span class="help-kbd">⚠️ Unverified</span>), or open
+                        <strong>Duplicates</strong> to audit same-name villages
+                        across offices.
                       </p>
                     </div>
                   </div>
@@ -4787,12 +5102,12 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">👥</span>
                     <div class="help-item-body">
-                      <strong>BO, SO &amp; HO Staff Contacts</strong>
+                      <strong>BO, SO, HO &amp; Hub Staff Contacts</strong>
                       <p>
-                        Tap the <strong>Staff</strong> button on any Delivery
-                        Office card (or tap a <strong>📮 BO</strong> chip →
-                        <em>Staff</em>) to view, add, or update BPM, ABPM, SPM,
-                        PM, PA, and MTS contacts with 1-tap
+                        Tap <strong>Staff</strong> on any Delivery Office (or
+                        tap a <strong>📮 BO</strong> chip → <em>Staff</em>) to
+                        view registered DakMitra colleagues alongside manual
+                        BPM, ABPM, SPM, PM, PA, SA, and MTS contacts with 1-tap
                         <strong>📞 Call</strong>.
                       </p>
                     </div>
@@ -4877,9 +5192,9 @@
                       <strong>Favorites (Personal to Your Phone)</strong>
                       <p>
                         Tap an address → <strong>Save</strong> to bookmark it in
-                        your <em>Favorites</em> list (also reachable via the
-                        <strong>⭐</strong> button on Search). Favorites stay
-                        only on your device.
+                        your <em>Favorites</em> list (also filterable anytime
+                        via the <span class="help-kbd">⭐ Saved</span> chip on
+                        Search). Favorites stay only on your device.
                       </p>
                     </div>
                   </div>
@@ -4893,8 +5208,9 @@
                         <strong>Unverified</strong> (dashed border) and are
                         excluded from Learn &amp; Quiz until confirmed. Tap
                         <strong>✓</strong> on a card or use
-                        <strong>Bulk Verify</strong> in Directory to verify them
-                        immediately.
+                        <strong>Bulk Verify</strong> in Directory (with
+                        <strong>Show All</strong> to undo mistaken
+                        verifications).
                       </p>
                     </div>
                   </div>
@@ -4911,7 +5227,7 @@
               <div
                 class="dm-surface settings-card help-card"
                 data-help-cat="approvals"
-                data-help-keywords="upload manual rows bulk same office excel edit delete approval vote pending resolved history audit batch id withdraw"
+                data-help-keywords="upload manual rows bulk same office excel edit delete approval vote pending resolved history audit batch id withdraw reference file pdf viewer background retry restore undo office admin"
               >
                 <div class="dm-header" style="margin-bottom: 14px">
                   <div class="dm-header-left">
@@ -4939,7 +5255,7 @@
                         Upload, Edits &amp; Approvals
                       </h3>
                       <span class="settings-card-sub"
-                        >Add records, propose corrections &amp; track audit
+                        >Add records, attach proof files &amp; track audit
                         history</span
                       >
                     </div>
@@ -4957,13 +5273,15 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">📤</span>
                     <div class="help-item-body">
-                      <strong>Rows, Bulk Paste &amp; Excel Upload</strong>
+                      <strong>Rows, Bulk Paste, Excel &amp; Proof Files</strong>
                       <p>
-                        Use <strong>Rows</strong> for mixed offices, or
-                        <strong>Bulk</strong> to paste many villages for one
-                        office (separated by new lines, commas, or two spaces)
-                        with live duplicate warnings and optional batch notes.
-                        Admins also have an <strong>Excel</strong> bulk tab.
+                        Use <strong>Rows</strong> for mixed offices,
+                        <strong>Bulk</strong> for one office, or Admin
+                        <strong>Excel</strong> upload—with rich confirmation
+                        previews, optional <strong>📎 Reference Files</strong>
+                        (PDF, Excel, CSV, or Image, reusable across batches),
+                        and non-blocking background saves with
+                        <strong>Retry / Restore</strong>.
                       </p>
                     </div>
                   </div>
@@ -4983,15 +5301,16 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">🗳️</span>
                     <div class="help-item-body">
-                      <strong>Community Approvals &amp; Filters</strong>
+                      <strong>Community Approvals &amp; Office Admins</strong>
                       <p>
-                        Staff Add/Edit/Delete requests merge automatically once
-                        they reach
+                        Staff requests merge after
                         <strong data-help-vote-threshold>5</strong> colleague
-                        votes or an Admin approval. Filter Pending/Resolved
-                        requests by text, change type, colleague, date, office,
-                        PIN, or Batch ID — and withdraw your own pending request
-                        anytime.
+                        votes, a verified <strong>Office Admin</strong> (PM/SPM
+                        for their own office), or a Global Admin. Filter
+                        Pending/Resolved requests by text, type, colleague,
+                        date, office, PIN, or Batch ID, and tap
+                        <strong>Admin actions ▾</strong> on resolved cards for
+                        Admin Undo, Restore, or Re-open.
                       </p>
                     </div>
                   </div>
@@ -4999,12 +5318,13 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">🕒</span>
                     <div class="help-item-body">
-                      <strong>Record History &amp; Audit Trail</strong>
+                      <strong>Record History &amp; Offline Ref Viewer</strong>
                       <p>
-                        Tap <strong>History</strong> on any record to view every
-                        past edit, approver, and upload Batch ID. Tap any
-                        colleague's name or office link to jump straight to
-                        their profile or Directory card.
+                        Tap <strong>History</strong> on any record to inspect
+                        past edits, upload Batch IDs, and clickable
+                        <strong>📎 Reference Files</strong> (cached offline
+                        after first open with pinch-to-zoom and phonetic Find
+                        &amp; Highlight).
                       </p>
                     </div>
                   </div>
@@ -5034,7 +5354,7 @@
               <div
                 class="dm-surface settings-card help-card"
                 data-help-cat="learn"
-                data-help-keywords="learn quiz flashcard spaced repetition leitner smart mix trap pin sniper intruder mastery weak spots streak xp leaderboard"
+                data-help-keywords="learn quiz flashcard spaced repetition leitner smart mix trap real letter envelope memory tricks stories hindi hinglish recall test pin sniper auto submit intruder mastery weak spots streak xp leaderboard"
               >
                 <div class="dm-header" style="margin-bottom: 14px">
                   <div class="dm-header-left">
@@ -5056,8 +5376,8 @@
                     <div>
                       <h3 class="settings-card-title">Learn &amp; Quiz</h3>
                       <span class="settings-card-sub"
-                        >Spaced-repetition flashcards, sorting drills &amp;
-                        mastery</span
+                        >Flashcards, Real Letters, Memory Tricks &amp; sorting
+                        drills</span
                       >
                     </div>
                   </div>
@@ -5074,25 +5394,27 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">🃏</span>
                     <div class="help-item-body">
-                      <strong>3D Spaced-Repetition Flashcards</strong>
+                      <strong>Flashcards &amp; ✉️ Real Letter Mode</strong>
                       <p>
-                        Tap a card to flip, swipe left/right to browse, and rate
-                        <strong>Again / Good / Easy</strong>. Cards you miss
-                        return sooner while mastered cards space out up to 21
-                        days.
+                        Tap to flip, swipe left/right to browse, tap
+                        <strong>💡</strong> for a no-spoiler clue, and rate
+                        <strong>Again / Good / Easy</strong>. Turn on
+                        <strong>Real Letter</strong> to practice realistic
+                        envelopes with wrong PIN and wrong BO traps.
                       </p>
                     </div>
                   </div>
 
                   <div class="help-feature-item">
-                    <span class="help-item-badge">🔀</span>
+                    <span class="help-item-badge">📖</span>
                     <div class="help-item-body">
-                      <strong>Office Scope &amp; Smart Mix Traps</strong>
+                      <strong>Memory Tricks &amp; Mini-Stories</strong>
                       <p>
-                        Focus on one Delivery Office (or tap the graduation cap
-                        icon on any Directory card). Leave
-                        <strong>Smart Mix</strong> ON to blend neighboring
-                        office addresses so you never sort on autopilot.
+                        Switch to <strong>📖 Tricks</strong> for Hindi /
+                        Hinglish SO mascots, chunked mini-stories, 1-line hooks,
+                        and <strong>Recall Test Mode</strong> (hides names to
+                        test recall). Also reachable via <strong>Trick</strong>
+                        in the Search &amp; Directory floating bar.
                       </p>
                     </div>
                   </div>
@@ -5100,13 +5422,14 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">🎯</span>
                     <div class="help-item-body">
-                      <strong>3 Postal Quiz Modes</strong>
+                      <strong>3 Postal Quiz Modes &amp; Smart Mix</strong>
                       <p>
-                        <strong>Standard Sort</strong> (nearby-office MCQs),
-                        <strong>PIN Sniper</strong> (type the last 3 PIN
-                        digits), and <strong>Spot Intruder</strong> (catch the
-                        odd address out), with optional 10s Rapid-Fire timer and
-                        Hard Mode.
+                        Practice <strong>Standard Sort</strong>,
+                        <strong>PIN Sniper</strong> (with 3-digit
+                        <strong>Auto-Submit</strong>), and
+                        <strong>Spot Intruder</strong>, plus
+                        <strong>Smart Mix</strong> neighbor traps, Real Letter
+                        envelopes, 10s Rapid-Fire timer, and Hard Mode.
                       </p>
                     </div>
                   </div>
@@ -5129,7 +5452,7 @@
               <div
                 class="dm-surface settings-card help-card"
                 data-help-cat="account"
-                data-help-keywords="offline cache sync realtime employees colleagues profile photo cropper mobile privacy passkey device lock theme dark light swipe back gesture install pwa settings"
+                data-help-keywords="offline cache sync realtime employees colleagues profile photo cropper office assignment mobile privacy passkey device lock forgot password otp change password eye toggle theme dark light swipe back gesture bottom nav learn settings reset install pwa"
               >
                 <div class="dm-header" style="margin-bottom: 14px">
                   <div class="dm-header-left">
@@ -5155,8 +5478,8 @@
                         Offline Mode, Account &amp; Gestures
                       </h3>
                       <span class="settings-card-sub"
-                        >Sync, colleagues directory, passkeys &amp; mobile
-                        tips</span
+                        >Sync, office assignment, passwords, passkeys &amp;
+                        mobile tips</span
                       >
                     </div>
                   </div>
@@ -5175,11 +5498,11 @@
                     <div class="help-item-body">
                       <strong>Offline-First &amp; Live Sync</strong>
                       <p>
-                        DakMitra opens instantly from your phone's local cache
-                        so Search, Directory, Favorites, and Learn &amp; Quiz
-                        work without internet. Changes sync automatically when
-                        online, or tap <strong>Sync</strong> in Settings
-                        anytime.
+                        DakMitra boots in 0ms from local cache so Search,
+                        Directory, Favorites, cached Reference Files, and Learn
+                        &amp; Quiz work offline. Tap the top-right
+                        <strong>Settings</strong> gear anytime to sync or manage
+                        offline storage.
                       </p>
                     </div>
                   </div>
@@ -5187,12 +5510,13 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">🪪</span>
                     <div class="help-item-body">
-                      <strong>Employees Directory &amp; Profile Privacy</strong>
+                      <strong>Employees, Office &amp; Profile Privacy</strong>
                       <p>
                         Browse colleagues in <strong>Employees</strong> to view
-                        designations and approved edit counts. In
-                        <strong>Profile</strong>, crop your photo and toggle
-                        <strong>Show Mobile to Colleagues</strong> anytime.
+                        offices, designations, and contribution stats. In
+                        <strong>Profile</strong>, set your Designation &amp;
+                        Office, crop your photo, and toggle
+                        <strong>Show Mobile to Colleagues</strong>.
                       </p>
                     </div>
                   </div>
@@ -5200,12 +5524,12 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">🔐</span>
                     <div class="help-item-body">
-                      <strong>Single-Device Lock &amp; Passkey</strong>
+                      <strong>Passwords, Device Lock &amp; Passkey</strong>
                       <p>
-                        Accounts stay locked to your registered device for
-                        security. Register a
-                        <strong>Hardware Passkey</strong> in Settings for
-                        instant fingerprint or Face ID sign-in.
+                        Reset forgotten passwords via 6-digit email OTP, update
+                        your password in Settings (with show/hide eye toggles),
+                        and register a <strong>Hardware Passkey</strong> for
+                        fingerprint or Face ID sign-in.
                       </p>
                     </div>
                   </div>
@@ -5213,12 +5537,15 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">📱</span>
                     <div class="help-item-body">
-                      <strong>Themes &amp; Mobile Gestures</strong>
+                      <strong>Navigation, Themes &amp; Android Gestures</strong>
                       <p>
-                        Switch Light, OLED Dark, or Auto theme; drag right from
-                        your top-left avatar to open the sidebar; swipe firmly
-                        left/right to switch bottom tabs; press Android Back to
-                        close popovers and modals cleanly.
+                        Switch Light, OLED Dark, or Auto theme in top-right
+                        <strong>Settings</strong>; jump straight to
+                        <strong>Learn</strong> from the bottom bar; drag right
+                        from your avatar to open the sidebar and swipe left to
+                        close it; tap <strong>↺</strong> in the top bar to reset
+                        filters; swipe firmly left/right to switch bottom tabs;
+                        press Android Back to close bottom sheets cleanly.
                       </p>
                     </div>
                   </div>
@@ -5337,18 +5664,19 @@
 
                   <!-- Board / New Submission Tabs -->
                   <div
-                    class="tabs"
-                    style="
-                      margin-top: 14px;
-                      margin-bottom: 12px;
-                      border-bottom: 1px solid var(--border);
-                      background: transparent;
-                    "
+                    class="auth-segmented-tabs"
+                    id="fb-segmented-tabs"
+                    role="tablist"
+                    aria-label="Feedback sections"
+                    style="margin-top: 14px; margin-bottom: 12px"
                   >
+                    <div class="auth-tab-slider" aria-hidden="true"></div>
                     <button
                       type="button"
                       class="tab-btn active"
                       id="tab-fb-board"
+                      role="tab"
+                      aria-selected="true"
                       onclick="switchFeedbackTab('board')"
                     >
                       Community Board
@@ -5357,6 +5685,8 @@
                       type="button"
                       class="tab-btn"
                       id="tab-fb-submit"
+                      role="tab"
+                      aria-selected="false"
                       onclick="switchFeedbackTab('submit')"
                     >
                       ➕ New Submission
@@ -5370,9 +5700,24 @@
                         class="search-input-wrapper"
                         id="feedback-search-wrapper"
                       >
-                        <span style="margin-left: 8px; font-size: 15px"
-                          >🔍</span
-                        >
+                        <span class="search-lead-icon"
+                          ><svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2.2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                          >
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line
+                              x1="21"
+                              y1="21"
+                              x2="16.65"
+                              y2="16.65"
+                            ></line></svg
+                        ></span>
                         <input
                           type="search"
                           id="feedback-search-input"
@@ -6458,6 +6803,29 @@
                       </label>
                     </div>
 
+                    <div
+                      class="dm-toggle-row hidden"
+                      id="quiz-opt-pin-autosubmit-row"
+                      style="margin-bottom: 10px"
+                    >
+                      <div>
+                        <strong class="learn-toggle-title"
+                          >Auto-Submit 3-Digit PIN</strong
+                        >
+                        <span class="learn-toggle-sub"
+                          >Check automatically when 3rd digit is typed</span
+                        >
+                      </div>
+                      <label class="dm-toggle-switch">
+                        <input
+                          type="checkbox"
+                          id="quiz-opt-pin-autosubmit"
+                          checked
+                        />
+                        <span class="dm-toggle-slider"></span>
+                      </label>
+                    </div>
+
                     <div class="dm-toggle-row" style="margin-bottom: 0">
                       <div>
                         <strong class="learn-toggle-title"
@@ -7471,8 +7839,8 @@
         <nav class="bottom-nav">
           <button
             class="bottom-nav-item"
-            id="bottom-nav-settings"
-            onclick="switchDashboardView('settings')"
+            id="bottom-nav-learn"
+            onclick="switchDashboardView('learn')"
           >
             <svg
               viewBox="0 0 24 24"
@@ -7482,12 +7850,10 @@
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-              <circle cx="12" cy="12" r="3"></circle>
-              <path
-                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
-              ></path>
+              <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+              <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"></path>
             </svg>
-            <span>Settings</span>
+            <span>Learn</span>
           </button>
 
           <button

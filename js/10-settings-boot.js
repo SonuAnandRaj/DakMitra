@@ -238,7 +238,11 @@ function applyAppConfigUI() {
   const authTitle = document.querySelector("#auth-view h1");
   const splashTitle = document.querySelector(".splash-title");
   const taglineEl = document.querySelector(".auth-tagline-pill");
-  if (appBarTitle) appBarTitle.textContent = title;
+  if (typeof updateAppBarHeader === "function") {
+    updateAppBarHeader();
+  } else if (appBarTitle) {
+    appBarTitle.textContent = title;
+  }
   if (authTitle) authTitle.textContent = title;
   if (splashTitle) splashTitle.textContent = title;
   if (taglineEl) taglineEl.textContent = tagline;
