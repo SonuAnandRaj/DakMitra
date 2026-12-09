@@ -385,9 +385,15 @@ function clearAllDirectorySearchFilters(shouldRefresh = true) {
   }
 }
 
-function resetAllDirectorySearchAndFilters() {
+function resetAllDirectorySearchAndFilters(focusSearch = false) {
   closeAllDirectoryActionTrays();
   clearTimeout(directorySearchDebounceTimer);
+  if (
+    typeof stopActiveVoiceSearch === "function" &&
+    document.getElementById("dir-mic-btn")?.classList.contains("listening")
+  ) {
+    stopActiveVoiceSearch();
+  }
   directoryActiveFilters.clear();
   directoryExpandedOffices.clear();
   directoryRefOnly = false;
@@ -407,6 +413,19 @@ function resetAllDirectorySearchAndFilters() {
 
   if (navigator.vibrate) navigator.vibrate(18);
   applyDirectoryFilters({ preserveScroll: false, minPages: 1 });
+
+  if (focusSearch) {
+    if (typeof directoryHeroController !== "undefined") {
+      directoryHeroController.setCollapsed(false, true);
+    }
+    if (input) {
+      try {
+        input.focus({ preventScroll: true });
+      } catch (_) {
+        input.focus();
+      }
+    }
+  }
 }
 
 // Groups ranked results from runPostalSearchEngine() into Directory office cards
@@ -566,10 +585,12 @@ function updateDirectoryFilterUI(searchMatchedOffices, filteredOffices) {
     } else {
       if (!isAll) {
         resetBtn.textContent = "Reset";
+        resetBtn.title = "Reset Directory filter chips";
         resetBtn.onclick = resetDirectoryUniversalFilters;
       } else {
         resetBtn.textContent = "Clear";
-        resetBtn.onclick = resetAllDirectorySearchAndFilters;
+        resetBtn.title = "Clear search and filters";
+        resetBtn.onclick = () => resetAllDirectorySearchAndFilters(true);
       }
       resetBtn.classList.remove("hidden");
     }

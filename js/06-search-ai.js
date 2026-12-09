@@ -195,6 +195,17 @@ function resetAllSearchAndFilters() {
   if (navigator.vibrate) navigator.vibrate(18);
   window.searchDisplayLimit = 10;
   triggerSearch(true, { isTyping: true });
+
+  if (typeof setSearchHeroCollapsed === "function") {
+    setSearchHeroCollapsed(false, true);
+  }
+  if (searchInput) {
+    try {
+      searchInput.focus({ preventScroll: true });
+    } catch (_) {
+      searchInput.focus();
+    }
+  }
 }
 
 // --- VIEW MODE & FILTER CONTROLS ---
