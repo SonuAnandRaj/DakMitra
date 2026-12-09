@@ -3952,6 +3952,7 @@ const myProfileContribState = {
   ts: 0,
   data: null,
   selectedBadgeKey: null,
+  isExpanded: false,
 };
 
 function getContributorLevelInfo(rawPoints) {
@@ -4105,6 +4106,7 @@ function resetContributionsState() {
   myProfileContribState.ts = 0;
   myProfileContribState.data = null;
   myProfileContribState.selectedBadgeKey = null;
+  myProfileContribState.isExpanded = false;
 
   try {
     localStorage.removeItem(CONTRIB_LB_CACHE_KEY);
@@ -4159,6 +4161,27 @@ function resetContributionsState() {
 // --- PROFILE PAGE: MY CONTRIBUTIONS & BADGES CARD ---
 function getMyContribStorageKey() {
   return `${CONTRIB_MY_CACHE_PREFIX}${currentUserId || "guest"}`;
+}
+
+function toggleProfileContributionsCard() {
+  const detailsEl = document.getElementById("profile-contrib-details");
+  const toggleBtn = document.getElementById("profile-contrib-toggle-btn");
+  if (!detailsEl || !toggleBtn) return;
+
+  myProfileContribState.isExpanded = !myProfileContribState.isExpanded;
+  const isOpen = myProfileContribState.isExpanded;
+
+  detailsEl.classList.toggle("is-open", isOpen);
+  detailsEl.setAttribute("aria-hidden", isOpen ? "false" : "true");
+  toggleBtn.classList.toggle("is-open", isOpen);
+  toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+
+  const labelEl = toggleBtn.querySelector(".contrib-expand-label");
+  if (labelEl) {
+    labelEl.textContent = isOpen ? "Hide details" : "Show breakdown & badges";
+  }
+
+  if (navigator.vibrate) navigator.vibrate(14);
 }
 
 function selectProfileContribBadge(badgeKey) {
@@ -4302,41 +4325,71 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
     ? `${lv.remainingPts.toLocaleString("en-IN")} pts to go`
     : "🏆 Legend";
 
+  const isOpen = Boolean(myProfileContribState.isExpanded);
+
   bodyEl.innerHTML = `
-    <div class="contrib-level-hero">
-      <div class="contrib-level-hero-top">
-        <div class="contrib-level-identity">
-          <div class="contrib-level-crest">L${lv.level}</div>
-          <div class="contrib-level-title-wrap">
-            <strong>${escapeHTML(lv.title)}</strong>
-            <span>Level ${lv.level} of 10</span>
+      <div
+        class="contrib-level-hero is-clickable"
+        onclick="toggleProfileContributionsCard()"
+        title="Tap to show or hide contribution details"
+      >
+        <div class="contrib-level-hero-top">
+          <div class="contrib-level-identity">
+            <div class="contrib-level-crest">L${lv.level}</div>
+            <div class="contrib-level-title-wrap">
+              <strong>${escapeHTML(lv.title)}</strong>
+              <span>Level ${lv.level} of 10</span>
+            </div>
+          </div>
+          <div class="contrib-pts-total">
+            <strong>${lv.points.toLocaleString("en-IN")}</strong>
+            <span>Points</span>
           </div>
         </div>
-        <div class="contrib-pts-total">
-          <strong>${lv.points.toLocaleString("en-IN")}</strong>
-          <span>Points</span>
+        <div class="contrib-progress-track">
+          <div class="contrib-progress-fill" style="width: ${lv.pct}%"></div>
+        </div>
+        <div class="contrib-progress-meta">
+          <span>${escapeHTML(nextLineLeft)}</span>
+          <span>${escapeHTML(nextLineRight)}</span>
         </div>
       </div>
-      <div class="contrib-progress-track">
-        <div class="contrib-progress-fill" style="width: ${lv.pct}%"></div>
-      </div>
-      <div class="contrib-progress-meta">
-        <span>${escapeHTML(nextLineLeft)}</span>
-        <span>${escapeHTML(nextLineRight)}</span>
-      </div>
-    </div>
-
-    ${breakdownHtml}
-
-    <div class="contrib-badges-head">
-      <span class="appr-filter-label">Badges (Tap for details)</span>
-      <span style="font-size: 11.5px; font-weight: 700; color: var(--text-light);">${unlockedCount} / ${
+  
+      <button
+        type="button"
+        id="profile-contrib-toggle-btn"
+        class="contrib-expand-toggle ${isOpen ? "is-open" : ""}"
+        aria-expanded="${isOpen ? "true" : "false"}"
+        aria-controls="profile-contrib-details"
+        onclick="toggleProfileContributionsCard()"
+      >
+        <span class="contrib-expand-label">${
+          isOpen ? "Hide details" : "Show breakdown & badges"
+        }</span>
+        <span class="contrib-expand-chevron" aria-hidden="true">▾</span>
+      </button>
+  
+      <div
+        id="profile-contrib-details"
+        class="contrib-details-collapse ${isOpen ? "is-open" : ""}"
+        aria-hidden="${isOpen ? "false" : "true"}"
+      >
+        <div class="contrib-details-inner">
+          <div class="contrib-details-content">
+            ${breakdownHtml}
+  
+            <div class="contrib-badges-head">
+              <span class="appr-filter-label">Badges (Tap for details)</span>
+              <span style="font-size: 11.5px; font-weight: 700; color: var(--text-light);">${unlockedCount} / ${
     badges.length
   }</span>
-    </div>
-    <div class="contrib-badges-grid">${badgeGridHtml}</div>
-    ${detailHtml}
-  `;
+            </div>
+            <div class="contrib-badges-grid">${badgeGridHtml}</div>
+            ${detailHtml}
+          </div>
+        </div>
+      </div>
+    `;
 }
 
 async function loadMyProfileContributions(force = false, cacheOnly = false) {

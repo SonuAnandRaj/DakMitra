@@ -1233,7 +1233,12 @@
             id="profile-contributions-card"
             class="dm-surface contrib-profile-card"
           >
-            <div class="dm-header" style="margin-bottom: 14px">
+            <div
+              class="dm-header contrib-header-toggle"
+              style="margin-bottom: 14px"
+              onclick="toggleProfileContributionsCard()"
+              title="Tap to show or hide contribution details"
+            >
               <div class="dm-header-left">
                 <div class="dm-icon-badge contrib-icon-badge">
                   <svg
@@ -1262,7 +1267,7 @@
               <button
                 type="button"
                 class="help-jump-btn"
-                onclick="openContributorsLeaderboard()"
+                onclick="event.stopPropagation(); openContributorsLeaderboard()"
                 title="View Top Contributors Leaderboard"
               >
                 🏆 Board →

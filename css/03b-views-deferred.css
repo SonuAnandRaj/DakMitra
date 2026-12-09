@@ -7674,6 +7674,111 @@ mark.refv-mark.is-active {
   color: var(--text-light);
 }
 
+/* Collapsible Summary Card Header, Toggle Bar & Smooth Grid Drawer */
+.contrib-profile-card .contrib-header-toggle {
+  cursor: pointer;
+}
+
+.contrib-level-hero.is-clickable {
+  cursor: pointer;
+  margin-bottom: 8px;
+  transition: border-color 0.2s ease, transform 0.16s var(--dm-ease-spring);
+}
+
+.contrib-level-hero.is-clickable:active {
+  transform: scale(0.99);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .contrib-level-hero.is-clickable:hover {
+    border-color: var(--dm-border-tint);
+  }
+}
+
+.contrib-expand-toggle {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease,
+    transform 0.15s ease;
+}
+
+.contrib-expand-toggle:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .contrib-expand-toggle:hover {
+    border-color: var(--primary);
+    background: rgba(79, 70, 229, 0.06);
+  }
+
+  [data-theme="dark"] .contrib-expand-toggle:hover {
+    background: rgba(129, 140, 248, 0.12);
+  }
+}
+
+.contrib-expand-chevron {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(79, 70, 229, 0.1);
+  color: var(--primary);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.28s var(--dm-ease-smooth), background 0.18s ease;
+}
+
+[data-theme="dark"] .contrib-expand-chevron {
+  background: rgba(129, 140, 248, 0.16);
+}
+
+.contrib-expand-toggle.is-open .contrib-expand-chevron {
+  transform: rotate(180deg);
+}
+
+.contrib-details-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: grid-template-rows 0.32s var(--dm-ease-smooth), opacity 0.22s ease,
+    visibility 0s linear 0.32s;
+}
+
+.contrib-details-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: grid-template-rows 0.32s var(--dm-ease-smooth),
+    opacity 0.24s ease 0.04s, visibility 0s linear 0s;
+}
+
+.contrib-details-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.contrib-details-content {
+  padding-top: 12px;
+}
+
 /* Compact Breakdown Strip */
 .contrib-breakdown-strip {
   display: flex;
