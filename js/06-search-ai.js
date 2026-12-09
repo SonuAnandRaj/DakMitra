@@ -24,6 +24,22 @@ function hasActiveSearchUniversalFilter() {
   return searchActiveFilters.size > 0 || searchRefOnly || searchFavOnly;
 }
 
+function hasActiveSearchQueryOrOptions() {
+  const rawInput = document.getElementById("search-input")?.value.trim() || "";
+  const filterVal =
+    document.querySelector('input[name="searchFilter"]:checked')?.value ||
+    "address";
+  const filterOffice = getLockedOfficeInputValue("filter-office");
+  const filterPin = document.getElementById("filter-pin")?.value.trim() || "";
+  return Boolean(
+    rawInput ||
+      filterVal !== "address" ||
+      filterOffice ||
+      filterPin ||
+      window.activeSmartOfficeFilter
+  );
+}
+
 function updateSearchUniversalFilterUI(sourceResults = null) {
   const rawSource = Array.isArray(sourceResults)
     ? sourceResults
@@ -92,9 +108,25 @@ function updateSearchUniversalFilterUI(sourceResults = null) {
     .getElementById("search-chip-unverified")
     ?.classList.toggle("active", searchActiveFilters.has("unverified"));
 
-  document
-    .getElementById("search-filter-reset-btn")
-    ?.classList.toggle("hidden", isAll);
+  const resetBtn = document.getElementById("search-filter-reset-btn");
+  const hasSearch = hasActiveSearchQueryOrOptions();
+
+  if (resetBtn) {
+    if (isAll && !hasSearch) {
+      resetBtn.classList.add("hidden");
+    } else {
+      if (!isAll) {
+        resetBtn.textContent = "Reset";
+        resetBtn.title = "Reset Search filter chips";
+        resetBtn.onclick = () => resetSearchUniversalFilters(true);
+      } else {
+        resetBtn.textContent = "Clear";
+        resetBtn.title = "Clear search and filters";
+        resetBtn.onclick = resetAllSearchAndFilters;
+      }
+      resetBtn.classList.remove("hidden");
+    }
+  }
 }
 
 function toggleSearchFilterChip(type) {
@@ -126,6 +158,43 @@ function resetSearchUniversalFilters(shouldRefresh = true) {
     if (navigator.vibrate) navigator.vibrate(18);
     triggerSearch(false, { isTyping: true });
   }
+}
+
+function resetAllSearchAndFilters() {
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  stopActiveVoiceSearch();
+  clearTimeout(aiSearchDebounceTimer);
+  aiLatestRequestId++;
+  if (aiActiveAbortController) {
+    aiActiveAbortController.abort();
+    aiActiveAbortController = null;
+  }
+  document.getElementById("force-ai-search-btn")?.classList.remove("loading");
+
+  clearTimeout(searchHistorySaveTimer);
+  searchHistorySaveTimer = null;
+  lastCommittedSearchTerm = "";
+
+  searchActiveFilters.clear();
+  searchRefOnly = false;
+  searchFavOnly = false;
+  window.activeCleanSearchQuery = "";
+
+  clearAllSearchFilters(false);
+
+  const searchInput = document.getElementById("search-input");
+  if (searchInput) searchInput.value = "";
+  document.getElementById("clear-search-btn")?.classList.add("hidden");
+
+  document.getElementById("advanced-filters-panel")?.classList.add("hidden");
+  document.getElementById("search-history-panel")?.classList.add("hidden");
+  closeAllDropdowns();
+
+  if (navigator.vibrate) navigator.vibrate(18);
+  window.searchDisplayLimit = 10;
+  triggerSearch(true, { isTyping: true });
 }
 
 // --- VIEW MODE & FILTER CONTROLS ---
@@ -297,7 +366,7 @@ function removeSingleFilter(type) {
   triggerSearch();
 }
 
-function clearAllSearchFilters() {
+function clearAllSearchFilters(shouldRefresh = true) {
   const defaultRadio = document.querySelector(
     'input[name="searchFilter"][value="address"]'
   );
@@ -317,16 +386,20 @@ function clearAllSearchFilters() {
   }
 
   if (window.activeSmartOfficeFilter) {
-    const searchEl = document.getElementById("search-input");
-    if (searchEl) {
-      searchEl.value = window.activeCleanSearchQuery || "";
-      toggleClearBtn("search-input", "clear-search-btn");
+    if (shouldRefresh) {
+      const searchEl = document.getElementById("search-input");
+      if (searchEl) {
+        searchEl.value = window.activeCleanSearchQuery || "";
+        toggleClearBtn("search-input", "clear-search-btn");
+      }
     }
     window.activeSmartOfficeFilter = null;
   }
 
-  triggerSearch();
-  showToast("🧹 All search filters cleared");
+  if (shouldRefresh) {
+    triggerSearch();
+    showToast("🧹 All search filters cleared");
+  }
 }
 
 // --- RECENT SEARCH HISTORY ---
