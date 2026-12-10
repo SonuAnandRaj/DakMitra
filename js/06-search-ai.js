@@ -263,8 +263,13 @@ function updateActiveFilterIndicators() {
     "address";
   const filterOffice = getLockedOfficeInputValue("filter-office");
   const filterPin = document.getElementById("filter-pin")?.value.trim() || "";
+  const cleanAddrQuery = (window.activeCleanSearchQuery || "").trim();
+  const showAddressPill = Boolean(
+    cleanAddrQuery && filterVal !== "pin" && filterVal !== "office"
+  );
 
   const activeFilters = [];
+  let filterCount = 0;
 
   if (filterVal !== "address") {
     const labels = {
@@ -276,18 +281,36 @@ function updateActiveFilterIndicators() {
       type: "mode",
       label: `🔍 ${labels[filterVal] || filterVal}`,
     });
+    filterCount++;
   }
   if (filterOffice) {
     activeFilters.push({ type: "office", label: `🏢 ${filterOffice}` });
+    filterCount++;
+    if (showAddressPill) {
+      activeFilters.push({
+        type: "address",
+        label: `📮 ${cleanAddrQuery}`,
+        isAddress: true,
+      });
+    }
   }
   if (filterPin) {
     activeFilters.push({ type: "pin", label: `📍 ${filterPin}` });
+    filterCount++;
   }
   if (window.activeSmartOfficeFilter) {
     activeFilters.push({
       type: "smart-office",
       label: `🏢 ${window.activeSmartOfficeFilter.office} (${window.activeSmartOfficeFilter.suffix})`,
     });
+    filterCount++;
+    if (showAddressPill) {
+      activeFilters.push({
+        type: "address",
+        label: `📮 ${cleanAddrQuery}`,
+        isAddress: true,
+      });
+    }
   }
 
   const toggleBtn = document.getElementById("advanced-filter-toggle-btn");
@@ -296,9 +319,7 @@ function updateActiveFilterIndicators() {
     "#view-search .search-bar-modern .search-input-wrapper"
   );
 
-  const count = activeFilters.length;
-
-  if (count === 0) {
+  if (filterCount === 0) {
     if (toggleBtn) {
       toggleBtn.classList.remove("has-active-filters");
       toggleBtn.innerHTML = `${DM_ICONS.sliders}<span>Search Options</span>`;
@@ -317,7 +338,7 @@ function updateActiveFilterIndicators() {
         <span class="filter-pulse-dot"></span>
         ${DM_ICONS.sliders}
         <span>Filtered</span>
-        <span class="filter-count-badge">${count}</span>
+        <span class="filter-count-badge">${filterCount}</span>
       `;
   }
 
@@ -327,17 +348,27 @@ function updateActiveFilterIndicators() {
     let html = activeFilters
       .map(
         (f) => `
-            <span class="active-filter-pill">
+            <span
+              class="active-filter-pill is-tappable${
+                f.isAddress ? " is-address" : ""
+              }"
+              onclick="removeSingleFilter('${f.type}')"
+              title="${
+                f.isAddress
+                  ? "Tap to clear address & keep office filter"
+                  : "Tap to remove filter"
+              }"
+            >
               <span>${escapeHTML(f.label)}</span>
-              <button type="button" onclick="removeSingleFilter('${
-                f.type
-              }')" title="Remove filter">✕</button>
+              <button type="button" aria-label="${
+                f.isAddress ? "Clear address" : "Remove filter"
+              }">✕</button>
             </span>
           `
       )
       .join("");
 
-    if (count > 1) {
+    if (filterCount > 1) {
       html += `<button type="button" class="clear-all-filters-pill" onclick="clearAllSearchFilters()">Clear all</button>`;
     }
 
@@ -347,6 +378,41 @@ function updateActiveFilterIndicators() {
 }
 
 function removeSingleFilter(type) {
+  if (type === "address") {
+    stopActiveVoiceSearch();
+    clearTimeout(aiSearchDebounceTimer);
+    if (aiActiveAbortController) {
+      aiActiveAbortController.abort();
+      aiActiveAbortController = null;
+    }
+
+    const searchEl = document.getElementById("search-input");
+    if (searchEl) {
+      searchEl.value = window.activeSmartOfficeFilter?.suffix
+        ? `${window.activeSmartOfficeFilter.suffix} `
+        : "";
+      toggleClearBtn("search-input", "clear-search-btn");
+    }
+    window.activeCleanSearchQuery = "";
+    if (navigator.vibrate) navigator.vibrate(15);
+    triggerSearch(false, { isTyping: true });
+
+    if (searchEl) {
+      try {
+        searchEl.focus({ preventScroll: true });
+      } catch (_) {
+        searchEl.focus();
+      }
+      const endPos = searchEl.value.length;
+      if (typeof searchEl.setSelectionRange === "function") {
+        try {
+          searchEl.setSelectionRange(endPos, endPos);
+        } catch (_) {}
+      }
+    }
+    return;
+  }
+
   if (type === "mode") {
     const defaultRadio = document.querySelector(
       'input[name="searchFilter"][value="address"]'

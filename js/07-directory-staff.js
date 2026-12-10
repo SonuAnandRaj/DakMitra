@@ -382,7 +382,13 @@ function startDirectoryVoiceSearch() {
 
 function updateDirectoryActiveFilterIndicators() {
   const { filterVal, filterOffice, filterPin } = getDirectorySearchState();
+  const cleanAddrQuery = (directoryActiveCleanQuery || "").trim();
+  const showAddressPill = Boolean(
+    cleanAddrQuery && filterVal !== "pin" && filterVal !== "office"
+  );
+
   const activeFilters = [];
+  let filterCount = 0;
 
   if (filterVal !== "all") {
     const labels = {
@@ -394,27 +400,43 @@ function updateDirectoryActiveFilterIndicators() {
       type: "mode",
       label: `🔍 ${labels[filterVal] || filterVal}`,
     });
+    filterCount++;
   }
   if (filterOffice) {
     activeFilters.push({ type: "office", label: `🏢 ${filterOffice}` });
+    filterCount++;
+    if (showAddressPill) {
+      activeFilters.push({
+        type: "address",
+        label: `📮 ${cleanAddrQuery}`,
+        isAddress: true,
+      });
+    }
   }
   if (filterPin) {
     activeFilters.push({ type: "pin", label: `📍 ${filterPin}` });
+    filterCount++;
   }
   if (directoryActiveSmartOfficeFilter) {
     activeFilters.push({
       type: "smart-office",
       label: `🏢 ${directoryActiveSmartOfficeFilter.office} (${directoryActiveSmartOfficeFilter.suffix})`,
     });
+    filterCount++;
+    if (showAddressPill) {
+      activeFilters.push({
+        type: "address",
+        label: `📮 ${cleanAddrQuery}`,
+        isAddress: true,
+      });
+    }
   }
 
   const toggleBtn = document.getElementById("dir-advanced-filter-toggle-btn");
   const bar = document.getElementById("dir-active-filters-bar");
   const searchWrapper = document.getElementById("directory-search-wrapper");
 
-  const count = activeFilters.length;
-
-  if (count === 0) {
+  if (filterCount === 0) {
     if (toggleBtn) {
       toggleBtn.classList.remove("has-active-filters");
       toggleBtn.innerHTML = `${DM_ICONS.sliders}<span>Search Options</span>`;
@@ -433,7 +455,7 @@ function updateDirectoryActiveFilterIndicators() {
       <span class="filter-pulse-dot"></span>
       ${DM_ICONS.sliders}
       <span>Filtered</span>
-      <span class="filter-count-badge">${count}</span>
+      <span class="filter-count-badge">${filterCount}</span>
     `;
   }
 
@@ -443,16 +465,26 @@ function updateDirectoryActiveFilterIndicators() {
     let html = activeFilters
       .map(
         (f) => `
-          <span class="active-filter-pill">
+          <span
+            class="active-filter-pill is-tappable${
+              f.isAddress ? " is-address" : ""
+            }"
+            onclick="removeDirectorySingleFilter('${f.type}')"
+            title="${
+              f.isAddress
+                ? "Tap to clear address & keep office filter"
+                : "Tap to remove filter"
+            }"
+          >
             <span>${escapeHTML(f.label)}</span>
-            <button type="button" onclick="removeDirectorySingleFilter('${
-              f.type
-            }')" title="Remove filter">✕</button>
+            <button type="button" aria-label="${
+              f.isAddress ? "Clear address" : "Remove filter"
+            }">✕</button>
           </span>`
       )
       .join("");
 
-    if (count > 1) {
+    if (filterCount > 1) {
       html += `<button type="button" class="clear-all-filters-pill" onclick="clearAllDirectorySearchFilters()">Clear all</button>`;
     }
 
@@ -462,6 +494,42 @@ function updateDirectoryActiveFilterIndicators() {
 }
 
 function removeDirectorySingleFilter(type) {
+  if (type === "address") {
+    clearTimeout(directorySearchDebounceTimer);
+    if (
+      typeof stopActiveVoiceSearch === "function" &&
+      document.getElementById("dir-mic-btn")?.classList.contains("listening")
+    ) {
+      stopActiveVoiceSearch();
+    }
+
+    const searchEl = document.getElementById("directory-filter-input");
+    if (searchEl) {
+      searchEl.value = directoryActiveSmartOfficeFilter?.suffix
+        ? `${directoryActiveSmartOfficeFilter.suffix} `
+        : "";
+      toggleDirClearBtn();
+    }
+    directoryActiveCleanQuery = "";
+    if (navigator.vibrate) navigator.vibrate(15);
+    filterDirectory(false, { saveHistory: false });
+
+    if (searchEl) {
+      try {
+        searchEl.focus({ preventScroll: true });
+      } catch (_) {
+        searchEl.focus();
+      }
+      const endPos = searchEl.value.length;
+      if (typeof searchEl.setSelectionRange === "function") {
+        try {
+          searchEl.setSelectionRange(endPos, endPos);
+        } catch (_) {}
+      }
+    }
+    return;
+  }
+
   if (type === "mode") {
     const defaultRadio = document.querySelector(
       'input[name="dirSearchFilter"][value="all"]'
