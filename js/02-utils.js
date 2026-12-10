@@ -754,6 +754,18 @@ const VERIFIED_BADGE_VARIANTS = {
     normal: buildVerifiedSealMarkup("", "Verified address", false),
     compact: buildVerifiedSealMarkup("", "Verified address", true),
   },
+  ref: {
+    normal: buildVerifiedSealMarkup(
+      "is-ref",
+      "Verified address with reference file",
+      false
+    ),
+    compact: buildVerifiedSealMarkup(
+      "is-ref",
+      "Verified address with reference file",
+      true
+    ),
+  },
   office: {
     normal: buildVerifiedSealMarkup("is-office", "Verified office", false),
     compact: buildVerifiedSealMarkup("is-office", "Verified office", true),
@@ -791,6 +803,15 @@ function resolveVerifiedBadgeVariant(rowOrVariant) {
       Number(rowOrVariant.priority) >= 1
     ) {
       return "priority";
+    }
+    if (
+      rowOrVariant.id !== undefined &&
+      rowOrVariant.id !== null &&
+      rowOrVariant.id !== "" &&
+      typeof hasPostOfficeRef === "function" &&
+      hasPostOfficeRef(rowOrVariant.id)
+    ) {
+      return "ref";
     }
   }
   return "regular";
