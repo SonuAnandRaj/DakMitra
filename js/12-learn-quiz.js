@@ -535,7 +535,7 @@ async function syncLearningProgressInBackground() {
         learnState.activeTab === "mastery" &&
         typeof renderMasteryTab === "function"
       ) {
-        renderMasteryTab();
+        renderMasteryTab(false);
       }
     }
   } catch (err) {
@@ -2005,25 +2005,163 @@ function setLearnRealLetterMix(mix) {
   );
 }
 
+// --- PROGRESS ANIMATION & SMART COLOR CONTROLLER ---
+const LEARN_PROGRESS_TIERS = ["is-tier-low", "is-tier-mid", "is-tier-high"];
+const learnAnimState = {
+  lastRingPct: 0,
+  ringRafId: null,
+  dailyRafId: null,
+  masteryRafIds: [],
+  masteryTimers: [],
+};
+
+function prefersReducedLearnMotion() {
+  return Boolean(
+    window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function getLearnProgressTierClass(pct) {
+  const p = Number(pct) || 0;
+  if (p <= 0) return "";
+  if (p < 40) return "is-tier-low";
+  if (p < 80) return "is-tier-mid";
+  return "is-tier-high";
+}
+
+function applyLearnTierClass(el, pct) {
+  if (!el) return;
+  el.classList.remove(...LEARN_PROGRESS_TIERS);
+  const cls = getLearnProgressTierClass(pct);
+  if (cls) el.classList.add(cls);
+}
+
+function cancelLearnProgressAnimations(scope = "all") {
+  if (scope === "all" || scope === "overview") {
+    if (learnAnimState.ringRafId) {
+      cancelAnimationFrame(learnAnimState.ringRafId);
+      learnAnimState.ringRafId = null;
+    }
+    if (learnAnimState.dailyRafId) {
+      cancelAnimationFrame(learnAnimState.dailyRafId);
+      learnAnimState.dailyRafId = null;
+    }
+  }
+  if (scope === "all" || scope === "mastery") {
+    learnAnimState.masteryRafIds.forEach((id) => cancelAnimationFrame(id));
+    learnAnimState.masteryRafIds = [];
+    learnAnimState.masteryTimers.forEach((id) => clearTimeout(id));
+    learnAnimState.masteryTimers = [];
+  }
+}
+
+function paintGappedMasteryRing(pct) {
+  const ringEl = document.getElementById("learn-ring-progress");
+  const trackEl = document.querySelector(
+    "#learn-overview-card .learn-ring-track"
+  );
+  if (!ringEl) return;
+
+  const C = LEARN_RING_CIRCUMFERENCE;
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+
+  if (clamped <= 0.05) {
+    ringEl.style.opacity = "0";
+    ringEl.style.strokeDasharray = `0 ${C}`;
+    ringEl.style.strokeDashoffset = "0";
+    if (trackEl) {
+      trackEl.style.opacity = "1";
+      trackEl.style.strokeDasharray = `${C} 0`;
+      trackEl.style.strokeDashoffset = "0";
+    }
+    return;
+  }
+
+  if (clamped >= 99.9) {
+    ringEl.style.opacity = "1";
+    ringEl.style.strokeDasharray = `${C} 0`;
+    ringEl.style.strokeDashoffset = "0";
+    if (trackEl) {
+      trackEl.style.opacity = "0";
+      trackEl.style.strokeDasharray = `0 ${C}`;
+      trackEl.style.strokeDashoffset = "0";
+    }
+    return;
+  }
+
+  const activeLen = (clamped / 100) * C;
+  ringEl.style.opacity = "1";
+  ringEl.style.strokeDasharray = `${activeLen.toFixed(2)} ${C}`;
+  ringEl.style.strokeDashoffset = "0";
+
+  if (trackEl) {
+    const gap = 15 * Math.min(1, clamped / 4);
+    const trackLen = C - activeLen - 2 * gap;
+    if (trackLen <= 0.5) {
+      trackEl.style.opacity = "0";
+      trackEl.style.strokeDasharray = `0 ${C}`;
+    } else {
+      const startPos = activeLen + gap;
+      trackEl.style.opacity = String(Math.min(1, trackLen / 8));
+      trackEl.style.strokeDasharray = `${trackLen.toFixed(2)} ${(
+        C - trackLen
+      ).toFixed(2)}`;
+      trackEl.style.strokeDashoffset = (C - startPos).toFixed(2);
+    }
+  }
+}
+
+function animateLearnNumber(
+  fromVal,
+  toVal,
+  durationMs,
+  onStep,
+  bucket = "mastery"
+) {
+  const start = Number(fromVal) || 0;
+  const end = Number(toVal) || 0;
+
+  if (
+    prefersReducedLearnMotion() ||
+    durationMs <= 0 ||
+    Math.abs(end - start) < 0.05
+  ) {
+    onStep(end);
+    return;
+  }
+
+  const t0 = performance.now();
+  const tick = (now) => {
+    const t = Math.min(1, (now - t0) / durationMs);
+    const eased = 1 - Math.pow(1 - t, 3);
+    onStep(start + (end - start) * eased);
+    if (t < 1) {
+      const rafId = requestAnimationFrame(tick);
+      if (bucket === "ring") learnAnimState.ringRafId = rafId;
+      else learnAnimState.masteryRafIds.push(rafId);
+    } else {
+      onStep(end);
+      if (bucket === "ring") learnAnimState.ringRafId = null;
+    }
+  };
+
+  const firstId = requestAnimationFrame(tick);
+  if (bucket === "ring") learnAnimState.ringRafId = firstId;
+  else learnAnimState.masteryRafIds.push(firstId);
+}
+
 // --- OVERVIEW RING & STREAK RENDERER (DYNAMIC PER SELECTED OFFICE) ---
-function renderLearnOverview() {
+function renderLearnOverview(animateFromZero = false) {
   const scopedRows = getLearnOfficeRecords();
   const m = computeLearnSummaryMetrics(null, scopedRows);
-
-  const ringEl = document.getElementById("learn-ring-progress");
-  if (ringEl) {
-    const offset =
-      LEARN_RING_CIRCUMFERENCE -
-      (LEARN_RING_CIRCUMFERENCE * Math.min(100, m.masteryPct)) / 100;
-    ringEl.style.strokeDashoffset = offset.toFixed(2);
-  }
+  const targetPct = Math.max(0, Math.min(100, m.masteryPct));
 
   const setTxt = (id, val) => {
     const el = document.getElementById(id);
     if (el) el.textContent = val;
   };
 
-  setTxt("learn-ring-pct", `${m.masteryPct}%`);
   setTxt("learn-streak-num", `${m.streakDays}-Day`);
   setTxt("learn-daily-label", `${m.dailyCount} / ${m.dailyGoal}`);
   setTxt(
@@ -2031,10 +2169,60 @@ function renderLearnOverview() {
     `${m.studiedCount} / ${m.totalAddresses} studied • ${m.dueCount} due`
   );
 
+  // 1. Gapped Mastery Ring + Percentage Count-Up
+  cancelLearnProgressAnimations("overview");
+  const ringWrap = document.querySelector(
+    "#learn-overview-card .learn-ring-wrap"
+  );
+  const pctEl = document.getElementById("learn-ring-pct");
+  applyLearnTierClass(ringWrap, targetPct);
+
+  const startPct = animateFromZero ? 0 : learnAnimState.lastRingPct;
+  const ringDuration = animateFromZero ? 720 : 520;
+  paintGappedMasteryRing(startPct);
+  if (pctEl) pctEl.textContent = `${Math.round(startPct)}%`;
+
+  animateLearnNumber(
+    startPct,
+    targetPct,
+    ringDuration,
+    (val) => {
+      learnAnimState.lastRingPct = val;
+      paintGappedMasteryRing(val);
+      if (pctEl) pctEl.textContent = `${Math.round(val)}%`;
+    },
+    "ring"
+  );
+
+  // 2. Daily Goal Material 3 Linear Bar
   const dailyFill = document.getElementById("learn-daily-fill");
+  const dailyLabel = document.getElementById("learn-daily-label");
+  const dailyTrack = dailyFill?.parentElement;
+  const dailyPct = Math.min(
+    100,
+    Math.round((m.dailyCount / m.dailyGoal) * 100)
+  );
+
+  applyLearnTierClass(dailyFill, dailyPct);
+  applyLearnTierClass(dailyLabel, dailyPct);
+  if (dailyTrack) dailyTrack.classList.toggle("is-full", dailyPct >= 96);
+
   if (dailyFill) {
-    const pct = Math.min(100, Math.round((m.dailyCount / m.dailyGoal) * 100));
-    dailyFill.style.width = `${pct}%`;
+    dailyFill.classList.toggle("has-tip-dot", dailyPct >= 12);
+    if (animateFromZero && dailyPct > 0 && !prefersReducedLearnMotion()) {
+      dailyFill.style.transition = "none";
+      dailyFill.style.width = "0%";
+      learnAnimState.dailyRafId = requestAnimationFrame(() => {
+        learnAnimState.dailyRafId = requestAnimationFrame(() => {
+          learnAnimState.dailyRafId = null;
+          dailyFill.style.transition = "";
+          dailyFill.style.width = `${dailyPct}%`;
+        });
+      });
+    } else {
+      dailyFill.style.transition = "";
+      dailyFill.style.width = `${dailyPct}%`;
+    }
   }
 }
 
@@ -3039,7 +3227,7 @@ function switchLearnTab(tab) {
   }
 
   if (learnState.activeTab === "learn") {
-    renderLearnOverview();
+    renderLearnOverview(tabChanged || learnAnimState.lastRingPct === 0);
     renderLearnFilterChips();
     syncLearnSubModeUI();
     if (learnState.learnSubMode === "tricks") {
@@ -3096,7 +3284,21 @@ function startQuizQuestionTimer() {
 
 function resumeLearnView() {
   const q = learnState.quiz;
-  if (!q.active || !q.paused) return;
+  if (!q.active) {
+    if (
+      learnState.activeTab === "learn" &&
+      learnState.learnSubMode === "flashcards"
+    ) {
+      renderLearnOverview(true);
+    } else if (
+      learnState.activeTab === "mastery" &&
+      typeof renderMasteryTab === "function"
+    ) {
+      renderMasteryTab(true);
+    }
+    return;
+  }
+  if (!q.paused) return;
 
   q.paused = false;
   if (!q.answered) {
@@ -3115,13 +3317,19 @@ function resumeLearnView() {
 
 function renderLearnView() {
   pruneDeletedLearnCards();
-  renderLearnOverview();
   renderLearnFilterChips();
 
   if (learnState.quiz.active) {
+    renderLearnOverview(false);
     resumeLearnView();
   } else {
     switchLearnTab(learnState.activeTab);
+    if (
+      learnState.activeTab === "learn" &&
+      learnState.learnSubMode === "flashcards"
+    ) {
+      renderLearnOverview(true);
+    }
   }
 
   if (
@@ -3138,6 +3346,7 @@ function pauseOrLeaveLearnView(forceAbort = false) {
     window.speechSynthesis.cancel();
   }
   clearLearnFeedbackFx();
+  cancelLearnProgressAnimations("all");
   const q = learnState.quiz;
 
   if (q.timerInterval) {
@@ -3283,6 +3492,8 @@ function resetLearnMemoryState() {
   learnState.tricksFocusStoryIdx = -1;
   learnState.fcHintStage = 0;
   learnState.leaderboardSort = "mastered";
+  cancelLearnProgressAnimations("all");
+  learnAnimState.lastRingPct = 0;
   resetLearnFlashcardDeck();
   learnLeaderboardMemCache = { ts: 0, rows: null };
   const badge = document.getElementById("sidebar-learn-badge");
@@ -4677,18 +4888,31 @@ function confirmExitQuiz(afterExitCallback = null) {
 let learnLeaderboardMemCache = { ts: 0, rows: null };
 const LEARN_LEADERBOARD_TTL_MS = 45 * 1000;
 
-function renderMasteryTab() {
+function renderMasteryTab(animate = true) {
   const prog = getLearnProgress();
   const m = computeLearnSummaryMetrics(prog);
+  cancelLearnProgressAnimations("mastery");
 
-  const setTxt = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = val;
-  };
+  const masteredEl = document.getElementById("mastery-kpi-mastered");
+  const reviewingEl = document.getElementById("mastery-kpi-reviewing");
+  const accEl = document.getElementById("mastery-kpi-accuracy");
+  applyLearnTierClass(accEl, m.accuracyPct);
 
-  setTxt("mastery-kpi-mastered", String(m.masteredCount));
-  setTxt("mastery-kpi-reviewing", String(m.reviewingCount));
-  setTxt("mastery-kpi-accuracy", `${m.accuracyPct}%`);
+  if (animate && !prefersReducedLearnMotion()) {
+    animateLearnNumber(0, m.masteredCount, 560, (v) => {
+      if (masteredEl) masteredEl.textContent = String(Math.round(v));
+    });
+    animateLearnNumber(0, m.reviewingCount, 560, (v) => {
+      if (reviewingEl) reviewingEl.textContent = String(Math.round(v));
+    });
+    animateLearnNumber(0, m.accuracyPct, 640, (v) => {
+      if (accEl) accEl.textContent = `${Math.round(v)}%`;
+    });
+  } else {
+    if (masteredEl) masteredEl.textContent = String(m.masteredCount);
+    if (reviewingEl) reviewingEl.textContent = String(m.reviewingCount);
+    if (accEl) accEl.textContent = `${m.accuracyPct}%`;
+  }
 
   const optInToggle = document.getElementById("learn-leaderboard-optin");
   if (optInToggle) {
@@ -4705,13 +4929,13 @@ function renderMasteryTab() {
     }
   }
 
-  renderMasteryOfficeList(prog);
+  renderMasteryOfficeList(prog, animate);
   renderMasteryWeakList(prog);
   loadLearningLeaderboard(false);
 }
 
 // --- OFFICE-WISE MASTERY BARS ---
-function renderMasteryOfficeList(progOverride = null) {
+function renderMasteryOfficeList(progOverride = null, animate = true) {
   const listEl = document.getElementById("mastery-office-list");
   const expandBtn = document.getElementById("mastery-office-expand-btn");
   const sortBtn = document.getElementById("mastery-sort-btn");
@@ -4778,27 +5002,66 @@ function renderMasteryOfficeList(progOverride = null) {
     ? offices
     : offices.slice(0, 6);
 
+  const shouldAnim = Boolean(animate && !prefersReducedLearnMotion());
+
   listEl.innerHTML = visible
-    .map(
-      (o) => `
-      <button
-        type="button"
-        class="mastery-office-row"
-        onclick="practiceOfficeFromLearn('${escapeForOnclick(o.office)}')"
-        title="Tap to practice ${escapeHTML(o.office)}"
-      >
-        <div class="mastery-office-meta">
-          <span>🏢 ${escapeHTML(o.office)}</span>
-          <span class="mastery-office-pct">${o.pct}% (${o.mastered}/${
-        o.total
-      })</span>
-        </div>
-        <div class="mastery-bar-track">
-          <div class="mastery-bar-fill" style="width: ${o.pct}%"></div>
-        </div>
-      </button>`
-    )
+    .map((o) => {
+      const tierCls = getLearnProgressTierClass(o.pct);
+      const trackCls = o.pct >= 96 ? "is-full" : "";
+      const tipCls = o.pct >= 8 ? "has-tip-dot" : "";
+      const ratioStr = `(${o.mastered}/${o.total})`;
+      const initPct = shouldAnim && o.pct > 0 ? 0 : o.pct;
+
+      return `
+        <button
+          type="button"
+          class="mastery-office-row"
+          onclick="practiceOfficeFromLearn('${escapeForOnclick(o.office)}')"
+          title="Tap to practice ${escapeHTML(o.office)}"
+        >
+          <div class="mastery-office-meta">
+            <span>🏢 ${escapeHTML(o.office)}</span>
+            <span
+              class="mastery-office-pct ${tierCls}"
+              data-target-pct="${o.pct}"
+              data-ratio="${escapeHTML(ratioStr)}"
+            >${initPct}% ${ratioStr}</span>
+          </div>
+          <div class="mastery-bar-track ${trackCls}">
+            <div
+              class="mastery-bar-fill ${tierCls} ${tipCls}"
+              data-target-width="${o.pct}"
+              style="width: ${initPct}%"
+            ></div>
+          </div>
+        </button>`;
+    })
     .join("");
+
+  if (shouldAnim) {
+    const rows = Array.from(listEl.querySelectorAll(".mastery-office-row"));
+    rows.forEach((rowEl, idx) => {
+      const fillEl = rowEl.querySelector(".mastery-bar-fill");
+      const pctEl = rowEl.querySelector(".mastery-office-pct");
+      const target = Number(fillEl?.getAttribute("data-target-width") || 0);
+      if (target <= 0) return;
+
+      const delayMs = Math.min(idx, 10) * 35;
+      const timerId = setTimeout(() => {
+        const rafId = requestAnimationFrame(() => {
+          if (fillEl) fillEl.style.width = `${target}%`;
+          if (pctEl) {
+            const ratio = pctEl.getAttribute("data-ratio") || "";
+            animateLearnNumber(0, target, 620, (v) => {
+              pctEl.textContent = `${Math.round(v)}% ${ratio}`;
+            });
+          }
+        });
+        learnAnimState.masteryRafIds.push(rafId);
+      }, delayMs);
+      learnAnimState.masteryTimers.push(timerId);
+    });
+  }
 
   if (expandBtn) {
     if (offices.length > 6) {
@@ -7168,7 +7431,7 @@ function switchLearnSubMode(mode, silent = false) {
   if (next === "tricks") {
     renderLearnTricksPanel();
   } else {
-    renderLearnOverview();
+    renderLearnOverview(true);
     renderLearnFilterChips();
     if (!learnState.fcCurrentRecord) loadNextFlashcard("none");
   }

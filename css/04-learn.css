@@ -126,6 +126,72 @@ body.keyboard-open #view-learn #learn-display-area {
   width: 96px;
   height: 96px;
   flex-shrink: 0;
+  --ring-tint: rgba(100, 116, 139, 0.08);
+  --ring-text: var(--text);
+}
+
+[data-theme="dark"] .learn-ring-wrap {
+  --ring-tint: rgba(148, 163, 184, 0.1);
+}
+
+.learn-ring-wrap.is-tier-low {
+  --ring-tint: rgba(245, 158, 11, 0.11);
+  --ring-text: #c2410c;
+}
+
+.learn-ring-wrap.is-tier-low .learn-ring-svg {
+  --primary: #ea580c;
+  --accent: #f59e0b;
+}
+
+[data-theme="dark"] .learn-ring-wrap.is-tier-low {
+  --ring-tint: rgba(251, 191, 36, 0.13);
+  --ring-text: #fdba74;
+}
+
+[data-theme="dark"] .learn-ring-wrap.is-tier-low .learn-ring-svg {
+  --primary: #fb923c;
+  --accent: #fbbf24;
+}
+
+.learn-ring-wrap.is-tier-mid {
+  --ring-tint: rgba(79, 70, 229, 0.09);
+  --ring-text: #4338ca;
+}
+
+.learn-ring-wrap.is-tier-mid .learn-ring-svg {
+  --primary: #4f46e5;
+  --accent: #06b6d4;
+}
+
+[data-theme="dark"] .learn-ring-wrap.is-tier-mid {
+  --ring-tint: rgba(129, 140, 248, 0.14);
+  --ring-text: #a5b4fc;
+}
+
+[data-theme="dark"] .learn-ring-wrap.is-tier-mid .learn-ring-svg {
+  --primary: #818cf8;
+  --accent: #38bdf8;
+}
+
+.learn-ring-wrap.is-tier-high {
+  --ring-tint: rgba(16, 185, 129, 0.12);
+  --ring-text: #047857;
+}
+
+.learn-ring-wrap.is-tier-high .learn-ring-svg {
+  --primary: #059669;
+  --accent: #10b981;
+}
+
+[data-theme="dark"] .learn-ring-wrap.is-tier-high {
+  --ring-tint: rgba(52, 211, 153, 0.14);
+  --ring-text: #6ee7b7;
+}
+
+[data-theme="dark"] .learn-ring-wrap.is-tier-high .learn-ring-svg {
+  --primary: #10b981;
+  --accent: #34d399;
 }
 
 .learn-ring-svg {
@@ -136,39 +202,50 @@ body.keyboard-open #view-learn #learn-display-area {
 
 .learn-ring-track {
   fill: none;
-  stroke: var(--input-bg);
-  stroke-width: 9;
+  stroke: rgba(15, 23, 42, 0.09);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: opacity 0.24s ease;
+}
+
+[data-theme="dark"] .learn-ring-track {
+  stroke: rgba(148, 163, 184, 0.2);
 }
 
 .learn-ring-fill {
   fill: none;
-  stroke-width: 9;
+  stroke-width: 8;
   stroke-linecap: round;
-  transition: stroke-dashoffset 0.7s var(--dm-ease-smooth);
+  transition: opacity 0.24s ease;
 }
 
 .learn-ring-center {
   position: absolute;
-  inset: 0;
+  inset: 14px;
+  border-radius: 50%;
+  background: var(--ring-tint);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
+  transition: background-color 0.35s ease;
 }
 
 .learn-ring-center strong {
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 800;
-  color: var(--text);
+  color: var(--ring-text);
   line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.35s ease;
 }
 
 .learn-ring-center span {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.35px;
   color: var(--text-light);
   margin-top: 2px;
 }
@@ -236,21 +313,64 @@ body.keyboard-open #view-learn #learn-display-area {
 .learn-daily-head strong {
   color: var(--primary);
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.3s ease;
 }
 
 .learn-mini-bar {
+  position: relative;
   width: 100%;
-  height: 7px;
+  height: 8px;
   border-radius: 999px;
-  background: var(--input-bg);
+  background: rgba(15, 23, 42, 0.08);
   overflow: hidden;
 }
 
+[data-theme="dark"] .learn-mini-bar {
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.learn-mini-bar::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.32);
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+[data-theme="dark"] .learn-mini-bar::after {
+  background: rgba(248, 250, 252, 0.36);
+}
+
+.learn-mini-bar.is-full::after {
+  opacity: 0;
+}
+
 .learn-mini-bar-fill {
+  position: relative;
   height: 100%;
   border-radius: 999px;
   background: var(--dm-gradient-brand);
-  transition: width 0.5s var(--dm-ease-smooth);
+  transition: width 0.68s var(--dm-ease-smooth), background 0.3s ease;
+}
+
+.learn-mini-bar-fill.has-tip-dot::after {
+  content: "";
+  position: absolute;
+  right: 2.5px;
+  top: 50%;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 .learn-studied-meta {
@@ -1133,6 +1253,8 @@ body.keyboard-open #view-learn #learn-display-area {
   font-weight: 800;
   color: var(--text);
   line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.3s ease;
 }
 
 .mastery-kpi-tile span {
@@ -1193,22 +1315,134 @@ body.keyboard-open #view-learn #learn-display-area {
 .mastery-office-pct {
   font-size: 12.5px;
   font-weight: 800;
-  color: var(--primary);
+  color: var(--text-light);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 0.3s ease;
 }
 
 .mastery-bar-track {
+  position: relative;
   width: 100%;
-  height: 8px;
+  height: 9px;
   border-radius: 999px;
-  background: var(--input-bg);
+  background: rgba(15, 23, 42, 0.08);
   overflow: hidden;
 }
 
+[data-theme="dark"] .mastery-bar-track {
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.mastery-bar-track::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.32);
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+[data-theme="dark"] .mastery-bar-track::after {
+  background: rgba(248, 250, 252, 0.36);
+}
+
+.mastery-bar-track.is-full::after {
+  opacity: 0;
+}
+
 .mastery-bar-fill {
+  position: relative;
   height: 100%;
   border-radius: 999px;
   background: var(--dm-gradient-brand);
-  transition: width 0.55s var(--dm-ease-smooth);
+  transition: width 0.72s var(--dm-ease-smooth), background 0.3s ease;
+}
+
+.mastery-bar-fill.has-tip-dot::after {
+  content: "";
+  position: absolute;
+  right: 2.5px;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* Shared Smart Progress Color Tiers (Low <40%, Mid 40-79%, High 80%+) */
+.learn-mini-bar-fill.is-tier-low,
+.mastery-bar-fill.is-tier-low {
+  background: linear-gradient(90deg, #ea580c 0%, #f59e0b 100%);
+}
+
+[data-theme="dark"] .learn-mini-bar-fill.is-tier-low,
+[data-theme="dark"] .mastery-bar-fill.is-tier-low {
+  background: linear-gradient(90deg, #fb923c 0%, #fbbf24 100%);
+}
+
+.learn-mini-bar-fill.is-tier-mid,
+.mastery-bar-fill.is-tier-mid {
+  background: linear-gradient(90deg, #4f46e5 0%, #06b6d4 100%);
+}
+
+[data-theme="dark"] .learn-mini-bar-fill.is-tier-mid,
+[data-theme="dark"] .mastery-bar-fill.is-tier-mid {
+  background: linear-gradient(90deg, #818cf8 0%, #38bdf8 100%);
+}
+
+.learn-mini-bar-fill.is-tier-high,
+.mastery-bar-fill.is-tier-high {
+  background: linear-gradient(90deg, #059669 0%, #10b981 100%);
+}
+
+[data-theme="dark"] .learn-mini-bar-fill.is-tier-high,
+[data-theme="dark"] .mastery-bar-fill.is-tier-high {
+  background: linear-gradient(90deg, #10b981 0%, #34d399 100%);
+}
+
+.learn-daily-head strong.is-tier-low,
+.mastery-office-pct.is-tier-low,
+.mastery-kpi-tile strong.is-tier-low {
+  color: #c2410c;
+}
+
+[data-theme="dark"] .learn-daily-head strong.is-tier-low,
+[data-theme="dark"] .mastery-office-pct.is-tier-low,
+[data-theme="dark"] .mastery-kpi-tile strong.is-tier-low {
+  color: #fdba74;
+}
+
+.learn-daily-head strong.is-tier-mid,
+.mastery-office-pct.is-tier-mid,
+.mastery-kpi-tile strong.is-tier-mid {
+  color: #4338ca;
+}
+
+[data-theme="dark"] .learn-daily-head strong.is-tier-mid,
+[data-theme="dark"] .mastery-office-pct.is-tier-mid,
+[data-theme="dark"] .mastery-kpi-tile strong.is-tier-mid {
+  color: #a5b4fc;
+}
+
+.learn-daily-head strong.is-tier-high,
+.mastery-office-pct.is-tier-high,
+.mastery-kpi-tile strong.is-tier-high {
+  color: #047857;
+}
+
+[data-theme="dark"] .learn-daily-head strong.is-tier-high,
+[data-theme="dark"] .mastery-office-pct.is-tier-high,
+[data-theme="dark"] .mastery-kpi-tile strong.is-tier-high {
+  color: #6ee7b7;
 }
 
 .mastery-weak-list {
