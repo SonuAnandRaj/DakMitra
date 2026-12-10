@@ -11,6 +11,8 @@ const LOCAL_ASSETS = [
   "./",
   "./manifest.json",
   "./icon-192.png",
+  "./icon-512.png",
+  "./splash-round.png",
   // Modular Stylesheets
   "./css/01-base-layout.css",
   "./css/02-components.css",
