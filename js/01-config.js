@@ -35,6 +35,10 @@ const APP_CHANGELOG = [
         text: "Added Office Assignment with scoped Office Admin rights, 6-digit OTP Forgot Password, Change Password, show/hide password eye toggles, and non-blocking background uploads with Retry & Restore.",
       },
       {
+        type: "new",
+        text: "Added Address Info modal (beat descriptions, custom Google Maps links & double-tap PIN maps) plus Contributions, Levels, Badges & Top Contributors leaderboard.",
+      },
+      {
         type: "improved",
         text: "Added collapsible village chips (Show more / Show less) on large Directory offices, unified sliding tab switchers in Approvals & Feedback, monochrome SVG chrome icons, larger touch targets, floating popover scroll fade, and visible Admin actions cues.",
       },

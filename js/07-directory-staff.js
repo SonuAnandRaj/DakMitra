@@ -5304,7 +5304,67 @@ const dupModalState = {
   visibleLimit: DUP_MODAL_PAGE_SIZE,
   selectedByKey: new Map(), // matchKey -> Set<idStr>
   searchTimer: null,
+  lastDataSig: "",
+  unresolvedCount: 0,
+  hasBuiltOnce: false,
 };
+
+function computeCrossOfficeDuplicateSignature() {
+  const rows = Array.isArray(cachedPostOffices) ? cachedPostOffices : [];
+  const resolutions =
+    typeof cachedDuplicateResolutions !== "undefined" &&
+    Array.isArray(cachedDuplicateResolutions)
+      ? cachedDuplicateResolutions
+      : [];
+  const hasCoords =
+    typeof findOfficeCoord === "function" &&
+    typeof learnHaversineKm === "function"
+      ? 1
+      : 0;
+
+  let h = 2166136261;
+  const mixInt = (n) => {
+    h = Math.imul(h ^ (n | 0), 16777619);
+  };
+  const mixStr = (s) => {
+    if (!s) {
+      mixInt(0);
+      return;
+    }
+    const str = String(s);
+    mixInt(str.length);
+    for (let j = 0; j < str.length; j++) {
+      h = Math.imul(h ^ str.charCodeAt(j), 16777619);
+    }
+  };
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r) continue;
+    mixInt(Number(r.id) || 0);
+    mixInt(Number(r.office_id) || 0);
+    mixInt(Number(r.priority) || 0);
+    mixStr(r.Address);
+    if (!r.office_id) mixStr(r.Office);
+  }
+
+  for (let i = 0; i < resolutions.length; i++) {
+    const res = resolutions[i];
+    if (!res) continue;
+    mixStr(res.match_key);
+    mixStr(res.status);
+    mixStr(res.reviewed_at);
+    mixStr(res.note);
+    if (Array.isArray(res.resolved_office_ids)) {
+      mixInt(res.resolved_office_ids.length);
+      for (let j = 0; j < res.resolved_office_ids.length; j++) {
+        mixInt(Number(res.resolved_office_ids[j]) || 0);
+      }
+    }
+  }
+
+  return `${rows.length}:${resolutions.length}:${hasCoords}:${h >>> 0}`;
+}
 
 function computeGroupDistanceMetrics(rows) {
   if (
@@ -5514,6 +5574,9 @@ function buildCrossOfficeDuplicateGroups() {
 
   dupModalState.allGroups = groups;
   dupModalState.groupByKeyMap = byKey;
+  dupModalState.unresolvedCount = groups.filter((g) => !g.isReviewed).length;
+  dupModalState.lastDataSig = computeCrossOfficeDuplicateSignature();
+  dupModalState.hasBuiltOnce = true;
 
   // Prune stale row selections after deletions/edits
   dupModalState.selectedByKey.forEach((idSet, k) => {
@@ -5539,19 +5602,28 @@ function refreshDuplicatesModalIfOpen() {
 }
 
 function onDuplicateResolutionsUpdated() {
-  updateDirectoryDuplicatesBadge();
+  updateDirectoryDuplicatesBadge(true);
 }
 
-function updateDirectoryDuplicatesBadge() {
+function updateDirectoryDuplicatesBadge(force = false) {
   const pill = document.getElementById("dir-duplicates-count-pill");
   const btn = document.getElementById("dir-duplicates-btn");
   if (!pill || !btn) return;
 
-  const groups = buildCrossOfficeDuplicateGroups();
-  const unresolvedCount = groups.filter((g) => !g.isReviewed).length;
+  const sig = computeCrossOfficeDuplicateSignature();
+  const needsRebuild =
+    force || !dupModalState.hasBuiltOnce || sig !== dupModalState.lastDataSig;
+
+  if (needsRebuild) {
+    buildCrossOfficeDuplicateGroups();
+  }
+
+  const unresolvedCount = dupModalState.unresolvedCount;
   pill.textContent = String(unresolvedCount);
   btn.classList.toggle("has-duplicates", unresolvedCount > 0);
-  refreshDuplicatesModalIfOpen();
+  if (needsRebuild) {
+    refreshDuplicatesModalIfOpen();
+  }
 }
 
 let dupOfficePanelOpen = false;
@@ -5751,7 +5823,12 @@ function openCrossOfficeDuplicatesModal(preselectOffice = "") {
   document.getElementById("dup-guide-box")?.classList.add("hidden");
   document.getElementById("dup-guide-toggle-btn")?.classList.remove("active");
 
-  buildCrossOfficeDuplicateGroups();
+  if (
+    !dupModalState.hasBuiltOnce ||
+    computeCrossOfficeDuplicateSignature() !== dupModalState.lastDataSig
+  ) {
+    buildCrossOfficeDuplicateGroups();
+  }
   renderCrossOfficeDuplicatesModal(true, true);
 
   if (

@@ -2389,9 +2389,18 @@ function saResolveAllAuthAlerts() {
 }
 
 function saAlertResetDevice(alertId, userId, name) {
+  const alertObj = saState.alerts.find((a) => String(a.id) === String(alertId));
+  const shouldResolveAlert = Boolean(
+    alertId &&
+      !["OFFICE_ADMIN_REVIEW", "ACCOUNT_BLOCKED"].includes(alertObj?.event_type)
+  );
+  const confirmMsg = shouldResolveAlert
+    ? `Allow ${name} to sign in on a new phone/browser and resolve this alert?`
+    : `Allow ${name} to sign in on a new phone/browser? (This alert will remain open until resolved.)`;
+
   showCustomConfirm(
     "Reset Device Lock?",
-    `Allow ${name} to sign in on a new phone/browser and mark their alerts resolved?`,
+    confirmMsg,
     "Reset Device",
     async () => {
       if (!(await ensureOnline("Connect to internet to reset device."))) return;
@@ -2402,10 +2411,19 @@ function saAlertResetDevice(alertId, userId, name) {
           { p_target_user_id: userId }
         );
         if (error) throw error;
-        await supabaseClient.rpc("superadmin_resolve_auth_alert", {
-          p_user_id: userId,
-        });
-        showToast("📱 Device lock cleared & alert resolved!", "success");
+        if (shouldResolveAlert) {
+          const { error: resolveErr } = await supabaseClient.rpc(
+            "superadmin_resolve_auth_alert",
+            { p_alert_id: alertId }
+          );
+          if (resolveErr) throw resolveErr;
+        }
+        showToast(
+          shouldResolveAlert
+            ? "📱 Device lock cleared & alert resolved!"
+            : "📱 Device lock cleared! (Alert kept open.)",
+          "success"
+        );
         await loadSuperadminAlerts(true);
       } catch (err) {
         showToast("❌ " + err.message, "error");
@@ -2415,6 +2433,12 @@ function saAlertResetDevice(alertId, userId, name) {
 }
 
 async function saAlertApproveUser(alertId, userId) {
+  const alertObj = saState.alerts.find((a) => String(a.id) === String(alertId));
+  const shouldResolveAlert = Boolean(
+    alertId &&
+      !["DEVICE_LOCKED", "SESSION_LOCKED"].includes(alertObj?.event_type)
+  );
+
   try {
     if (navigator.onLine) showToast("⏳ Approving user...", "info");
     const res = await invokeSuperadminAuthOp({
@@ -2423,10 +2447,19 @@ async function saAlertApproveUser(alertId, userId) {
       makeAdmin: false,
     });
     if (!res) return;
-    await supabaseClient.rpc("superadmin_resolve_auth_alert", {
-      p_user_id: userId,
-    });
-    showToast("✅ User approved & alert resolved!", "success");
+    if (shouldResolveAlert) {
+      const { error: resolveErr } = await supabaseClient.rpc(
+        "superadmin_resolve_auth_alert",
+        { p_alert_id: alertId }
+      );
+      if (resolveErr) throw resolveErr;
+    }
+    showToast(
+      shouldResolveAlert
+        ? "✅ User approved & alert resolved!"
+        : "✅ User approved! (Device lockout alert kept open.)",
+      "success"
+    );
     await loadSuperadminAlerts(true);
     refreshSuperadminPendingBadge();
   } catch (err) {

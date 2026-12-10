@@ -4,7 +4,7 @@ Offline-first, mobile-first Postal Directory PWA (Vanilla HTML/CSS/JS + Supabase
 
 ## Root Files
 
-- `index.html` — App shell, active views, `<template>`-deferred views & modals (including Duplicates Audit, Past Batches, Batch Summary, Shared Reference Library, Reference Viewer, Memory Trick Recall & Editor, Forgot/Change Password, Changelog & Direct Support), and modular CSS/JS imports.
+- `index.html` — App shell, active views, `<template>`-deferred views & modals (including Address Info, Duplicates Audit, Past Batches, Batch Summary, Shared Reference Library, Reference Viewer, Memory Trick Recall & Editor, Changelog & Direct Support), eagerly mounted auth/admin modals (Forgot/Change Password, Feedback Admin, Superadmin DB/User), and modular CSS/JS imports.
 - `manifest.json` — PWA metadata (`v1.2.0`), icons, and standalone display config.
 - `sw.js` — Service Worker (`CACHE_NAME` auto-stamped on deploy by `.github/workflows/static.yml`; cache-first production shell, network-first localhost, persistent `dakmitra-batch-refs-v1` & `dakmitra-vendor-cdn-v3` caches, and cached public Storage avatars).
 - `architecture.md` — Full architecture, module contracts, backend tables/RPCs, and conventions.
@@ -43,7 +43,7 @@ Offline-first, mobile-first Postal Directory PWA (Vanilla HTML/CSS/JS + Supabase
 
 ## Supabase Backend, Storage & Edge Functions
 
-- **Tables (19):** `post_offices`, `post_offices_history`, `delivery_offices`, `branch_office_staff`, `duplicate_resolutions`, `office_mnemonics`, `sync_meta`, `upload_batches`, `edit_requests`, `request_approvals`, `profiles`, `admins`, `superadmins`, `app_settings`, `auth_alerts`, `feedback_items`, `feedback_votes`, `user_learning_progress`, `superadmin_audit_logs`
+- **Tables (20):** `post_offices`, `post_office_details`, `post_offices_history`, `delivery_offices`, `branch_office_staff`, `duplicate_resolutions`, `office_mnemonics`, `sync_meta`, `upload_batches`, `edit_requests`, `request_approvals`, `profiles`, `admins`, `superadmins`, `app_settings`, `auth_alerts`, `feedback_items`, `feedback_votes`, `user_learning_progress`, `superadmin_audit_logs`
 - **Storage Buckets (3):** `avatars` (public, 2 MB), `batch-references` (private, 5 MB), `feedback-attachments` (private, 2 MB)
 - **Edge Functions:**
   - `Edge Functions/ai-postal-search.txt` — Authenticated Gemini AI-estimated SO/HO routing for Mirzapur & Sonbhadra.

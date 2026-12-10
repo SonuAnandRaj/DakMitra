@@ -4695,7 +4695,7 @@ function renderContributorsLeaderboardRows(rows, isOffline = false) {
   const howBoxHtml = `
     <div class="contrib-how-box">
       <strong>How Contribution Points Work</strong>
-      ➕ Add (+10) • ✏️ Edit (+8) • 🗑️ Delete / 👯 Duplicate Audit (+5) • ✅ Verify (+3) • 🗳️ Vote (+2) • 📎 Proof File (+15) • 🐛 Resolved Report (+20). Reverted changes don't count.
+      ➕ Add (+10) • ✏️ Edit (+8) • 🗑️ Delete / 👯 Duplicate Audit (+5) • ✅ Verify (+3) • 🗳️ Vote (+2) • 📎 Proof File (+15) • 📊 Excel Batch (+25) • 🐛 Resolved Report (+20). Reverted changes don't count.
     </div>`;
 
   if (list.length === 0) {
