@@ -3649,6 +3649,7 @@ body.keyboard-open
 }
 #view-directory #directory-display-area {
   overflow-x: hidden;
+  overflow-anchor: none;
 }
 
 table.data-table.dir-table {

@@ -24,18 +24,158 @@ function isDirectoryOfficeChipsExpanded(officeKey, addressCount) {
   return directoryExpandedOffices.has(String(officeKey || "").toLowerCase());
 }
 
-function toggleDirectoryCardExpand(officeKey) {
+function buildDirectoryChipHTML(
+  item,
+  fallbackOffice,
+  fallbackPin,
+  activeQuery
+) {
+  const addressText = typeof item === "object" ? item.Address : item;
+  const recordId = typeof item === "object" ? item.id : "";
+  const officeName = typeof item === "object" ? item.Office : fallbackOffice;
+  const pinVal = typeof item === "object" ? item.Pin : fallbackPin;
+  const isPriority = typeof item === "object" && Number(item.priority) >= 1;
+  const officeType =
+    typeof item === "object" && item.officeType !== undefined
+      ? item.officeType
+      : detectOfficeType(addressText);
+
+  const addressDisplayHtml =
+    activeQuery && item?.matches?.length
+      ? highlightText(addressText, item.matches, "Address", activeQuery)
+      : escapeHTML(addressText);
+
+  if (officeType) {
+    return `<span class="directory-address-chip clickable-office-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
+      recordId
+    )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
+      officeName
+    )}" data-pin="${escapeHTML(
+      pinVal || ""
+    )}" title="Tap for options">📮 ${addressDisplayHtml}${
+      isPriority ? " ⚡" : ""
+    }</span>`;
+  }
+  if (isPriority) {
+    return `<span class="directory-address-chip priority-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
+      recordId
+    )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
+      officeName
+    )}" data-pin="${escapeHTML(
+      pinVal || ""
+    )}" title="Priority Address (Shared) • Tap for options">⚡ ${addressDisplayHtml}</span>`;
+  }
+  if (typeof item === "object" && Number(item.priority) === -1) {
+    return `<span class="directory-address-chip unverified-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
+      recordId
+    )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
+      officeName
+    )}" data-pin="${escapeHTML(
+      pinVal || ""
+    )}" title="Unverified bulk entry • Tap to verify or edit">${addressDisplayHtml}</span>`;
+  }
+  return `<span class="directory-address-chip verified-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
+    recordId
+  )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
+    officeName
+  )}" data-pin="${escapeHTML(
+    pinVal || ""
+  )}" title="Verified Address • Tap for options">${addressDisplayHtml}</span>`;
+}
+
+function toggleDirectoryCardExpand(officeKey, btnEl = null) {
   const key = String(officeKey || "").toLowerCase();
   if (!key) return;
   closeAllDirectoryActionTrays();
+  if (btnEl && typeof btnEl.blur === "function") btnEl.blur();
 
-  if (directoryExpandedOffices.has(key)) {
-    directoryExpandedOffices.delete(key);
-  } else {
+  const willExpand = !directoryExpandedOffices.has(key);
+  if (willExpand) {
     directoryExpandedOffices.add(key);
+  } else {
+    directoryExpandedOffices.delete(key);
   }
 
   if (navigator.vibrate) navigator.vibrate(14);
+
+  const displayArea = document.getElementById("directory-display-area");
+  const cardEl =
+    btnEl?.closest(".directory-card") ||
+    displayArea?.querySelector(
+      `.directory-card[data-office-key="${CSS.escape(key)}"]`
+    );
+  const listEl = cardEl?.querySelector(".directory-address-list");
+  const expandBtn = btnEl || listEl?.querySelector(".dir-chip-expand-btn");
+  const data = directoryFilteredData.find(
+    (g) => String(g.office || "").toLowerCase() === key
+  );
+
+  if (
+    displayArea &&
+    cardEl &&
+    listEl &&
+    expandBtn &&
+    data &&
+    directoryViewMode === "cards"
+  ) {
+    const addressList = Array.isArray(data.addresses) ? data.addresses : [];
+    const activeQuery = directoryActiveCleanQuery;
+    const smartSuffix = directoryActiveSmartOfficeFilter?.suffix || "";
+    const prevScrollTop = displayArea.scrollTop;
+    const areaTop = displayArea.getBoundingClientRect().top;
+    const cardTopBefore = cardEl.getBoundingClientRect().top;
+
+    const existingChips = listEl.querySelectorAll(".directory-address-chip");
+    if (willExpand) {
+      if (existingChips.length < addressList.length) {
+        const extraHtml = addressList
+          .slice(existingChips.length)
+          .map((item) =>
+            buildDirectoryChipHTML(item, data.office, data.pin, activeQuery)
+          )
+          .join("");
+        expandBtn.insertAdjacentHTML("beforebegin", extraHtml);
+      }
+      expandBtn.classList.add("is-expanded");
+      expandBtn.textContent = "Show less ▴";
+    } else {
+      for (
+        let i = existingChips.length - 1;
+        i >= DIRECTORY_CHIP_COLLAPSE_LIMIT;
+        i--
+      ) {
+        existingChips[i].remove();
+      }
+      const hiddenCount = Math.max(
+        0,
+        addressList.length - DIRECTORY_CHIP_COLLAPSE_LIMIT
+      );
+      expandBtn.classList.remove("is-expanded");
+      expandBtn.textContent = `Show ${hiddenCount} more ▾`;
+    }
+
+    directoryDomPatchState.cardSigs.set(
+      key,
+      getDirectoryCardSignature(data, activeQuery, smartSuffix, "cards")
+    );
+
+    const lockScroll = () => {
+      if (willExpand || cardTopBefore >= areaTop) {
+        displayArea.scrollTop = prevScrollTop;
+      } else {
+        const delta = cardEl.getBoundingClientRect().top - areaTop - 4;
+        displayArea.scrollTop = Math.max(0, displayArea.scrollTop + delta);
+      }
+      if (typeof directoryHeroController !== "undefined") {
+        directoryHeroController.syncScrollPosition?.();
+      }
+    };
+
+    lockScroll();
+    requestAnimationFrame(lockScroll);
+    return;
+  }
+
   applyDirectoryFilters({
     preserveScroll: true,
     minPages: Math.max(1, directoryCurrentPage),
@@ -976,64 +1116,15 @@ function buildDirectoryCardHTML(data, activeQuery, smartSuffix) {
   const hiddenChipCount = addressList.length - visibleAddresses.length;
 
   visibleAddresses.forEach((item) => {
-    const addressText = typeof item === "object" ? item.Address : item;
-    const recordId = typeof item === "object" ? item.id : "";
-    const officeName = typeof item === "object" ? item.Office : data.office;
-    const pinVal = typeof item === "object" ? item.Pin : data.pin;
-    const isPriority = typeof item === "object" && Number(item.priority) >= 1;
-    const officeType =
-      typeof item === "object" && item.officeType !== undefined
-        ? item.officeType
-        : detectOfficeType(addressText);
-
-    const addressDisplayHtml =
-      activeQuery && item?.matches?.length
-        ? highlightText(addressText, item.matches, "Address", activeQuery)
-        : escapeHTML(addressText);
-
-    if (officeType) {
-      html += `<span class="directory-address-chip clickable-office-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
-        recordId
-      )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
-        officeName
-      )}" data-pin="${escapeHTML(
-        pinVal || ""
-      )}" title="Tap for options">📮 ${addressDisplayHtml}${
-        isPriority ? " ⚡" : ""
-      }</span>`;
-    } else if (isPriority) {
-      html += `<span class="directory-address-chip priority-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
-        recordId
-      )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
-        officeName
-      )}" data-pin="${escapeHTML(
-        pinVal || ""
-      )}" title="Priority Address (Shared) • Tap for options">⚡ ${addressDisplayHtml}</span>`;
-    } else if (typeof item === "object" && Number(item.priority) === -1) {
-      html += `<span class="directory-address-chip unverified-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
-        recordId
-      )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
-        officeName
-      )}" data-pin="${escapeHTML(
-        pinVal || ""
-      )}" title="Unverified bulk entry • Tap to verify or edit">${addressDisplayHtml}</span>`;
-    } else {
-      html += `<span class="directory-address-chip verified-address-chip" onclick="openDirectoryChipActions(this)" data-record-id="${escapeHTML(
-        recordId
-      )}" data-address="${escapeHTML(addressText)}" data-office="${escapeHTML(
-        officeName
-      )}" data-pin="${escapeHTML(
-        pinVal || ""
-      )}" title="Verified Address • Tap for options">${addressDisplayHtml}</span>`;
-    }
+    html += buildDirectoryChipHTML(item, data.office, data.pin, activeQuery);
   });
 
   if (canCollapseChips) {
     const safeKeyJs = escapeForOnclick(officeKey);
     if (!isChipsExpanded && hiddenChipCount > 0) {
-      html += `<button type="button" class="dir-chip-expand-btn" onclick="event.stopPropagation(); toggleDirectoryCardExpand('${safeKeyJs}')">Show ${hiddenChipCount} more ▾</button>`;
+      html += `<button type="button" class="dir-chip-expand-btn" onclick="event.stopPropagation(); toggleDirectoryCardExpand('${safeKeyJs}', this)">Show ${hiddenChipCount} more ▾</button>`;
     } else if (isChipsExpanded) {
-      html += `<button type="button" class="dir-chip-expand-btn is-expanded" onclick="event.stopPropagation(); toggleDirectoryCardExpand('${safeKeyJs}')">Show less ▴</button>`;
+      html += `<button type="button" class="dir-chip-expand-btn is-expanded" onclick="event.stopPropagation(); toggleDirectoryCardExpand('${safeKeyJs}', this)">Show less ▴</button>`;
     }
   }
 
