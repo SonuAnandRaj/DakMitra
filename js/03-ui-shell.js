@@ -1489,6 +1489,8 @@ function renderDirectoryLink(
     }
   }
 
+  window.closeDakMitraModal = closeModalElement;
+
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     const topModal = getTopDismissibleModal();
@@ -1498,7 +1500,6 @@ function renderDirectoryLink(
   });
 
   const modalObserver = new MutationObserver((mutations) => {
-    if (isHandlingPopstate) return;
     for (const m of mutations) {
       if (
         m.type === "attributes" &&
@@ -1507,7 +1508,21 @@ function renderDirectoryLink(
         m.target.classList?.contains("modal-overlay") &&
         m.target.classList.contains("show")
       ) {
-        pushNavStep("modal:" + (m.target.id || "dialog"));
+        const cardEl = m.target.querySelector(":scope > .modal-card");
+        if (cardEl) {
+          if (cardEl._sheetResetTimer) {
+            clearTimeout(cardEl._sheetResetTimer);
+            cardEl._sheetResetTimer = null;
+          }
+          cardEl.classList.remove("is-sheet-dragging");
+          cardEl.style.transform = "";
+        }
+        m.target.classList.remove("is-sheet-dragging");
+        m.target.style.backgroundColor = "";
+
+        if (!isHandlingPopstate) {
+          pushNavStep("modal:" + (m.target.id || "dialog"));
+        }
         break;
       }
     }
@@ -1613,6 +1628,235 @@ function renderDirectoryLink(
         }, 60);
       }
     }
+  });
+})();
+
+// --- MOBILE FLOATING SHEET DRAG-DOWN-TO-CLOSE ---
+(function initMobileSheetDragToClose() {
+  const EXCLUDED_SHEET_IDS = new Set([
+    "crop-modal-overlay",
+    "avatar-lightbox-overlay",
+    "ref-viewer-modal-overlay",
+    "alert-modal-overlay",
+    "maintenance-overlay",
+  ]);
+
+  let dragState = null;
+
+  function isTopmostSheetOverlay(overlayEl) {
+    const openModals = Array.from(
+      document.querySelectorAll(".modal-overlay.show")
+    );
+    if (openModals.length === 0) return false;
+
+    let top = openModals[0];
+    let topZ = parseInt(getComputedStyle(top).zIndex, 10) || 0;
+    for (let i = 1; i < openModals.length; i++) {
+      const z = parseInt(getComputedStyle(openModals[i]).zIndex, 10) || 0;
+      if (z >= topZ) {
+        top = openModals[i];
+        topZ = z;
+      }
+    }
+    return top === overlayEl;
+  }
+
+  function findScrollableAncestorInCard(target, cardEl) {
+    let el = target instanceof Element ? target : target?.parentElement;
+    while (el) {
+      const style = getComputedStyle(el);
+      if (
+        (style.overflowY === "auto" || style.overflowY === "scroll") &&
+        el.scrollHeight > el.clientHeight + 2
+      ) {
+        return el;
+      }
+      if (el === cardEl) break;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  document.addEventListener(
+    "touchstart",
+    (e) => {
+      dragState = null;
+      if (window.innerWidth > 600 || e.touches.length !== 1) return;
+      if (!(e.target instanceof Element)) return;
+
+      const cardEl = e.target.closest(".modal-overlay.show > .modal-card");
+      if (!cardEl) return;
+      const overlayEl = cardEl.parentElement;
+      if (
+        !overlayEl ||
+        !overlayEl.classList.contains("modal-overlay") ||
+        EXCLUDED_SHEET_IDS.has(overlayEl.id) ||
+        !isTopmostSheetOverlay(overlayEl)
+      ) {
+        return;
+      }
+
+      if (
+        e.target.closest(
+          'input[type="range"], textarea, select, .autocomplete-dropdown.show'
+        )
+      ) {
+        return;
+      }
+
+      const startX = e.touches[0].clientX;
+      const startY = e.touches[0].clientY;
+      const cardRect = cardEl.getBoundingClientRect();
+
+      const inGrabZone =
+        startY - cardRect.top <= 48 ||
+        Boolean(
+          e.target.closest(".dm-header, .edit-modal-header, .user-modal-banner")
+        );
+
+      if (!inGrabZone && e.target.closest("input")) return;
+
+      const scrollable = inGrabZone
+        ? null
+        : findScrollableAncestorInCard(e.target, cardEl);
+      if (scrollable && scrollable.scrollTop > 1) return;
+
+      if (cardEl._sheetResetTimer) {
+        clearTimeout(cardEl._sheetResetTimer);
+        cardEl._sheetResetTimer = null;
+        cardEl.style.transform = "";
+        overlayEl.style.backgroundColor = "";
+      }
+
+      dragState = {
+        overlayEl,
+        cardEl,
+        startX,
+        startY,
+        startTs: performance.now(),
+        dy: 0,
+        dragging: false,
+        cancelled: false,
+        scrollable,
+      };
+    },
+    { passive: true }
+  );
+
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!dragState || dragState.cancelled) return;
+      if (e.touches.length !== 1) {
+        finishSheetDrag(true);
+        return;
+      }
+
+      const dx = e.touches[0].clientX - dragState.startX;
+      const dy = e.touches[0].clientY - dragState.startY;
+
+      if (!dragState.dragging) {
+        if (Math.hypot(dx, dy) < 8) return;
+
+        if (
+          dy <= 0 ||
+          Math.abs(dx) > Math.abs(dy) * 1.15 ||
+          (dragState.scrollable && dragState.scrollable.scrollTop > 1)
+        ) {
+          dragState.cancelled = true;
+          return;
+        }
+
+        dragState.dragging = true;
+        dragState.overlayEl.classList.add("is-sheet-dragging");
+        dragState.cardEl.classList.add("is-sheet-dragging");
+      }
+
+      e.preventDefault();
+      const clampedDy = Math.max(0, dy);
+      dragState.dy = clampedDy;
+      dragState.cardEl.style.transform = `translateY(${clampedDy}px)`;
+
+      const progress = Math.min(1, clampedDy / 260);
+      dragState.overlayEl.style.backgroundColor = `rgba(0, 0, 0, ${(
+        0.6 -
+        progress * 0.45
+      ).toFixed(3)})`;
+    },
+    { passive: false }
+  );
+
+  function finishSheetDrag(isCancelled = false) {
+    if (!dragState) return;
+    const st = dragState;
+    dragState = null;
+
+    if (!st.dragging) return;
+
+    const suppressClick = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    };
+    st.cardEl.addEventListener("click", suppressClick, {
+      once: true,
+      capture: true,
+    });
+    setTimeout(() => {
+      st.cardEl.removeEventListener("click", suppressClick, { capture: true });
+    }, 280);
+
+    const elapsed = Math.max(1, performance.now() - st.startTs);
+    const velocity = st.dy / elapsed;
+    const cardH = st.cardEl.offsetHeight || 320;
+    const shouldDismiss =
+      !isCancelled &&
+      (st.dy >= Math.min(115, cardH * 0.28) ||
+        (st.dy >= 44 && velocity >= 0.42));
+
+    st.overlayEl.classList.remove("is-sheet-dragging");
+    st.cardEl.classList.remove("is-sheet-dragging");
+
+    if (shouldDismiss) {
+      if (
+        document.activeElement &&
+        st.cardEl.contains(document.activeElement) &&
+        typeof document.activeElement.blur === "function"
+      ) {
+        document.activeElement.blur();
+      }
+      if (navigator.vibrate) navigator.vibrate(14);
+
+      if (typeof window.closeDakMitraModal === "function") {
+        window.closeDakMitraModal(st.overlayEl);
+      } else {
+        st.overlayEl.classList.remove("show");
+      }
+
+      if (!st.overlayEl.classList.contains("show")) {
+        const exitY = Math.max(st.dy + 70, Math.round(cardH * 0.6));
+        st.cardEl.style.transform = `translateY(${exitY}px)`;
+        st.overlayEl.style.backgroundColor = "";
+        st.cardEl._sheetResetTimer = setTimeout(() => {
+          st.cardEl._sheetResetTimer = null;
+          if (!st.overlayEl.classList.contains("show")) {
+            st.cardEl.style.transform = "";
+          }
+        }, 340);
+      } else {
+        st.cardEl.style.transform = "";
+        st.overlayEl.style.backgroundColor = "";
+      }
+    } else {
+      st.cardEl.style.transform = "";
+      st.overlayEl.style.backgroundColor = "";
+    }
+  }
+
+  document.addEventListener("touchend", () => finishSheetDrag(false), {
+    passive: true,
+  });
+  document.addEventListener("touchcancel", () => finishSheetDrag(true), {
+    passive: true,
   });
 })();
 
