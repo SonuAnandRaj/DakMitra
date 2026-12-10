@@ -39,10 +39,11 @@ function toggleFavorite(id, address, office, pin, btnElement) {
     }
   }
 
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+
   if (typeof searchFavOnly !== "undefined" && searchFavOnly) {
-    if (!isFavNow && typeof closeAllDirectoryActionTrays === "function") {
-      closeAllDirectoryActionTrays();
-    }
     if (typeof refreshSearchInPlace === "function") {
       refreshSearchInPlace(true);
     }
