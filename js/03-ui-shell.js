@@ -1499,31 +1499,53 @@ function renderDirectoryLink(
     closeModalElement(topModal);
   });
 
+  const openTrackedModals = new WeakSet();
+
   const modalObserver = new MutationObserver((mutations) => {
+    const processed = new Set();
     for (const m of mutations) {
+      if (m.type !== "attributes" || m.attributeName !== "class") continue;
+      const modalEl = m.target;
       if (
-        m.type === "attributes" &&
-        m.attributeName === "class" &&
-        m.target.id !== "maintenance-overlay" &&
-        m.target.classList?.contains("modal-overlay") &&
-        m.target.classList.contains("show")
+        processed.has(modalEl) ||
+        modalEl.id === "maintenance-overlay" ||
+        !modalEl.classList?.contains("modal-overlay")
       ) {
-        const cardEl = m.target.querySelector(":scope > .modal-card");
-        if (cardEl) {
-          if (cardEl._sheetResetTimer) {
-            clearTimeout(cardEl._sheetResetTimer);
-            cardEl._sheetResetTimer = null;
-          }
+        continue;
+      }
+      processed.add(modalEl);
+
+      const isNowOpen = modalEl.classList.contains("show");
+      if (!isNowOpen) {
+        openTrackedModals.delete(modalEl);
+        continue;
+      }
+
+      if (openTrackedModals.has(modalEl)) continue;
+      openTrackedModals.add(modalEl);
+
+      const cardEl = modalEl.querySelector(":scope > .modal-card");
+      if (cardEl) {
+        if (cardEl._sheetResetTimer) {
+          clearTimeout(cardEl._sheetResetTimer);
+          cardEl._sheetResetTimer = null;
+        }
+        if (cardEl.classList.contains("is-sheet-dragging")) {
           cardEl.classList.remove("is-sheet-dragging");
+        }
+        if (cardEl.style.transform) {
           cardEl.style.transform = "";
         }
-        m.target.classList.remove("is-sheet-dragging");
-        m.target.style.backgroundColor = "";
+      }
+      if (modalEl.classList.contains("is-sheet-dragging")) {
+        modalEl.classList.remove("is-sheet-dragging");
+      }
+      if (modalEl.style.backgroundColor) {
+        modalEl.style.backgroundColor = "";
+      }
 
-        if (!isHandlingPopstate) {
-          pushNavStep("modal:" + (m.target.id || "dialog"));
-        }
-        break;
+      if (!isHandlingPopstate) {
+        pushNavStep("modal:" + (modalEl.id || "dialog"));
       }
     }
   });
@@ -1531,7 +1553,10 @@ function renderDirectoryLink(
   document
     .querySelectorAll(".modal-overlay:not(#maintenance-overlay)")
     .forEach((modal) => {
-      modalObserver.observe(modal, { attributes: true });
+      modalObserver.observe(modal, {
+        attributes: true,
+        attributeFilter: ["class"],
+      });
     });
 
   window.addEventListener("popstate", (event) => {
