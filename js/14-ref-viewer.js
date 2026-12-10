@@ -944,6 +944,7 @@ async function renderRefViewerPdf(blob, seq) {
   refViewerState.pdfDoc = pdfDoc;
   const numPages = pdfDoc.numPages;
   const pagesMeta = [];
+  const fontHeights = [];
   let totalTextChars = 0;
 
   for (let p = 1; p <= numPages; p++) {
@@ -957,11 +958,15 @@ async function renderRefViewerPdf(blob, seq) {
     for (let i = 0; i < textContent.items.length; i++) {
       const it = textContent.items[i];
       const str = String(it.str || "");
-      if (!str.trim()) continue;
-      totalTextChars += str.trim().length;
+      const trimmed = str.trim();
+      if (!trimmed) continue;
+      totalTextChars += trimmed.length;
 
       const tx = pdfjsLib.Util.transform(baseVp.transform, it.transform);
       const fontHeight = Math.hypot(tx[2], tx[3]) || Math.abs(tx[0]) || 12;
+      if (trimmed.length >= 2 && fontHeight >= 3.5 && fontHeight <= 48) {
+        fontHeights.push(fontHeight);
+      }
       const x = tx[4];
       const y = tx[5] - fontHeight;
       const w = Math.max(10, Number(it.width) || fontHeight * str.length * 0.5);
@@ -999,7 +1004,24 @@ async function renderRefViewerPdf(blob, seq) {
   const availWidth = Math.max(240, (vp?.clientWidth || 340) - 24);
   const firstW = pagesMeta[0]?.width || 600;
   refViewerState.pdfFitScale = Math.min(2, Math.max(0.4, availWidth / firstW));
-  refViewerState.pdfZoom = 1;
+
+  // Auto-zoom PDF so small table text renders at a clearly readable ~13.5px on open
+  let autoZoom = 1;
+  if (!refViewerState.pdfIsScanned && fontHeights.length > 0) {
+    fontHeights.sort((a, b) => a - b);
+    const medianFontPt = fontHeights[Math.floor(fontHeights.length * 0.5)];
+    const renderedPxAtFit = medianFontPt * refViewerState.pdfFitScale;
+    const targetReadablePx = window.innerWidth <= 600 ? 13.5 : 14.5;
+    if (renderedPxAtFit > 0 && renderedPxAtFit < targetReadablePx) {
+      autoZoom = Math.min(
+        3.2,
+        Math.max(1, Math.round((targetReadablePx / renderedPxAtFit) * 10) / 10)
+      );
+    }
+  } else if (refViewerState.pdfIsScanned && window.innerWidth <= 600) {
+    autoZoom = 1.4;
+  }
+  refViewerState.pdfZoom = autoZoom;
 
   buildPdfPageSlots();
   syncRefViewerControlsVisibility();
@@ -1009,7 +1031,7 @@ async function renderRefViewerPdf(blob, seq) {
 function getEffectivePdfScale() {
   return Math.max(
     0.35,
-    Math.min(3.5, refViewerState.pdfFitScale * refViewerState.pdfZoom)
+    Math.min(4.5, refViewerState.pdfFitScale * refViewerState.pdfZoom)
   );
 }
 
@@ -1186,7 +1208,7 @@ function refViewerAdjustZoom(delta) {
   if (refViewerState.kind === "pdf") {
     refViewerState.pdfZoom = Math.max(
       0.6,
-      Math.min(2.6, Math.round((refViewerState.pdfZoom + delta) * 10) / 10)
+      Math.min(3.6, Math.round((refViewerState.pdfZoom + delta) * 10) / 10)
     );
     applyPdfZoomToSlots();
   } else if (refViewerState.kind === "excel" || refViewerState.kind === "csv") {
@@ -1949,7 +1971,7 @@ function ensureRefViewerPinchGestures(vp) {
 
       const k = refViewerState.kind;
       const minZ = k === "image" ? 0.5 : 0.6;
-      const maxZ = k === "image" ? 3 : k === "pdf" ? 2.6 : 2.4;
+      const maxZ = k === "image" ? 3 : k === "pdf" ? 3.6 : 2.4;
       const rawZoom = startZoom * (d / startDist);
       pendingZoom = Math.max(
         minZ,
