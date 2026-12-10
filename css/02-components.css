@@ -1320,6 +1320,22 @@ body.keyboard-open .pwa-update-banner {
   -webkit-backdrop-filter: blur(4px);
 }
 
+/* Prevent Android Chrome GPU flash from stacking two backdrop-filter layers */
+.modal-overlay.show
+  ~ .modal-overlay.show:not(#crop-modal-overlay):not(#avatar-lightbox-overlay),
+body:has(#duplicates-modal-overlay.show)
+  .modal-overlay.show:not(#duplicates-modal-overlay):not(
+    #crop-modal-overlay
+  ):not(#avatar-lightbox-overlay),
+body:has(#past-batches-modal-overlay.show)
+  .modal-overlay.show:not(#past-batches-modal-overlay):not(
+    #crop-modal-overlay
+  ):not(#avatar-lightbox-overlay) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(0, 0, 0, 0.45);
+}
+
 #confirm-modal-overlay,
 #alert-modal-overlay {
   z-index: 4000;
@@ -2208,7 +2224,6 @@ body.keyboard-open .pwa-update-banner {
     border-radius: 24px;
     transform: translateY(32px);
     transition: transform 0.32s var(--dm-ease-smooth);
-    will-change: transform;
   }
 
   .modal-overlay:not(#crop-modal-overlay):not(#avatar-lightbox-overlay):not(
@@ -2259,6 +2274,7 @@ body.keyboard-open .pwa-update-banner {
   .modal-overlay.is-sheet-dragging,
   .modal-overlay > .modal-card.is-sheet-dragging {
     transition: none !important;
+    will-change: transform;
   }
 
   .modal-overlay > .modal-card.is-sheet-dragging::after {
