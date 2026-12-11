@@ -1995,8 +1995,10 @@ function openDirectoryChipActions(chipEl) {
 
   const moreDotHtml = isUnverified
     ? `<span class="pill-more-dot is-verify" aria-hidden="true"></span>`
-    : isPriority || isFav
+    : isPriority
     ? `<span class="pill-more-dot" aria-hidden="true"></span>`
+    : isFav
+    ? `<span class="pill-more-dot is-fav" aria-hidden="true"></span>`
     : "";
 
   bar.innerHTML = `

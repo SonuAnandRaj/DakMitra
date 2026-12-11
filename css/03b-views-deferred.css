@@ -3814,29 +3814,40 @@ table.data-table.dir-table tbody tr.dir-table-row.selected-chip td {
   border-color: #10b981 !important;
 }
 
-/* 4. Save / Saved — Warm Gold (Solid when Saved) */
+/* 4. Save / Saved — Rose Pink (Solid when Saved) */
 .directory-floating-bar .toolbar-btn.pill-btn-fav {
-  background: rgba(245, 158, 11, 0.12) !important;
-  color: #d97706 !important;
-  border: 1px solid rgba(245, 158, 11, 0.3) !important;
+  background: rgba(236, 72, 153, 0.11) !important;
+  color: #db2777 !important;
+  border: 1px solid rgba(236, 72, 153, 0.3) !important;
 }
 
 [data-theme="dark"] .directory-floating-bar .toolbar-btn.pill-btn-fav {
-  background: rgba(251, 191, 36, 0.14) !important;
-  color: #fbbf24 !important;
-  border-color: rgba(251, 191, 36, 0.32) !important;
+  background: rgba(244, 114, 182, 0.14) !important;
+  color: #f472b6 !important;
+  border-color: rgba(244, 114, 182, 0.34) !important;
 }
 
-.directory-floating-bar .toolbar-btn.pill-btn-fav.is-active,
-.directory-floating-bar .toolbar-btn.pill-btn-fav:hover {
-  background: #f59e0b !important;
+.directory-floating-bar .toolbar-btn.pill-btn-fav.is-active {
+  background: #db2777 !important;
   color: #ffffff !important;
-  border-color: #f59e0b !important;
+  border-color: #db2777 !important;
+  box-shadow: 0 4px 10px -3px rgba(219, 39, 119, 0.45) !important;
 }
 
-.directory-floating-bar .toolbar-btn.pill-btn-fav.is-active svg,
-.directory-floating-bar .toolbar-btn.pill-btn-fav:hover svg {
+.directory-floating-bar .toolbar-btn.pill-btn-fav.is-active svg {
   fill: currentColor;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .directory-floating-bar .toolbar-btn.pill-btn-fav:hover {
+    background: #db2777 !important;
+    color: #ffffff !important;
+    border-color: #db2777 !important;
+  }
+
+  .directory-floating-bar .toolbar-btn.pill-btn-fav:hover svg {
+    fill: currentColor;
+  }
 }
 
 /* 5. Edit — Indigo / Primary */
@@ -3918,6 +3929,10 @@ table.data-table.dir-table tbody tr.dir-table-row.selected-chip td {
 
 .pill-more-dot.is-verify {
   background: #10b981;
+}
+
+.pill-more-dot.is-fav {
+  background: #ec4899;
 }
 
 .floating-bar-more-drawer {
