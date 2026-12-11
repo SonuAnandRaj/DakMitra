@@ -1394,7 +1394,7 @@ table.data-table td.pin-map-cell.has-custom-map {
   text-align: center;
   margin-top: auto;
   flex-shrink: 0;
-  animation: editFieldSlideIn 0.45s var(--dm-ease-smooth) both;
+  animation: editFieldSlideIn 0.45s var(--dm-ease-smooth) backwards;
 }
 
 .auth-logo-badge {
@@ -1466,7 +1466,7 @@ table.data-table td.pin-map-cell.has-custom-map {
   margin-bottom: auto;
   flex-shrink: 0;
   box-shadow: var(--dm-shadow-modal);
-  animation: authCardIn 0.5s var(--dm-ease-spring) 0.08s both;
+  animation: authCardIn 0.5s var(--dm-ease-spring) 0.08s backwards;
 }
 
 @keyframes authCardIn {

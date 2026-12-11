@@ -1674,7 +1674,7 @@ body:has(#past-batches-modal-overlay.show)
 }
 
 .approvals-smooth-in {
-  animation: smoothReveal 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: smoothReveal 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .skeleton-pill {
