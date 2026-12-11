@@ -8907,6 +8907,79 @@
             </div>
           </div>
 
+          <!-- Optional Address Info Details (Hidden by default; bypasses Approvals & History) -->
+          <div class="dm-opt-info-wrap edit-modal-field">
+            <button
+              type="button"
+              id="inline-edit-info-toggle"
+              class="dm-opt-info-toggle"
+              aria-expanded="false"
+              aria-controls="inline-edit-info-collapse"
+              onclick="toggleInlineEditInfoDrawer()"
+            >
+              <span class="dm-opt-info-toggle-left">
+                <span aria-hidden="true">ℹ️</span>
+                <span id="inline-edit-info-hint" class="dm-opt-info-hint-text">
+                  Add description or map link (optional)
+                </span>
+              </span>
+              <span class="dm-opt-info-chev" aria-hidden="true">▾</span>
+            </button>
+
+            <div
+              id="inline-edit-info-collapse"
+              class="dm-opt-info-collapse"
+              aria-hidden="true"
+            >
+              <div class="dm-opt-info-inner">
+                <div class="dm-opt-info-body">
+                  <div class="input-group" style="margin-bottom: 10px">
+                    <label for="inline-edit-info-desc"
+                      >📝 Description / Landmark (Max 250 chars)</label
+                    >
+                    <textarea
+                      id="inline-edit-info-desc"
+                      class="bulk-textarea dm-opt-info-textarea"
+                      maxlength="250"
+                      placeholder="e.g. Near primary school, beat 2, 1.5 km east of SO..."
+                      oninput="handleInlineEditInfoInput()"
+                    ></textarea>
+                  </div>
+
+                  <div class="input-group" style="margin-bottom: 6px">
+                    <div class="po-info-field-head">
+                      <label for="inline-edit-info-map" style="margin: 0"
+                        >🗺️ Google Maps Link / Coordinates</label
+                      >
+                      <button
+                        type="button"
+                        id="inline-edit-launch-map-btn"
+                        class="po-info-tile-side-btn"
+                        onclick="launchInlineEditGoogleMaps()"
+                        title="Open in Google Maps"
+                      >
+                        🗺️ Open Maps
+                      </button>
+                    </div>
+                    <input
+                      type="search"
+                      id="inline-edit-info-map"
+                      maxlength="600"
+                      placeholder="https://maps.app.goo.gl/... or 25.1601, 82.5912"
+                      autocomplete="off"
+                      oninput="handleInlineEditInfoInput()"
+                    />
+                  </div>
+
+                  <div class="dm-opt-info-note">
+                    Saves directly to Address Info — not sent to Approvals or
+                    History.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="edit-modal-actions">
             <button
               type="button"

@@ -7606,6 +7606,173 @@ mark.refv-mark.is-active {
   font-style: italic;
 }
 
+/* --- OPTIONAL INLINE ADDRESS INFO DRAWER (EDIT MODAL & MANUAL ROWS) --- */
+.dm-opt-info-wrap {
+  margin-top: 10px;
+}
+
+.manual-entry-row .dm-opt-info-wrap {
+  margin-top: 2px;
+}
+
+.dm-opt-info-toggle {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--input-border);
+  background: var(--bg);
+  color: var(--text-light);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease,
+    transform 0.15s ease;
+}
+
+.manual-entry-row .dm-opt-info-toggle {
+  background: var(--card-bg);
+}
+
+.dm-opt-info-toggle:active {
+  transform: scale(0.985);
+}
+
+.dm-opt-info-toggle.has-info {
+  border-color: rgba(79, 70, 229, 0.36);
+  background: rgba(79, 70, 229, 0.06);
+  color: var(--primary);
+}
+
+[data-theme="dark"] .dm-opt-info-toggle.has-info {
+  border-color: rgba(129, 140, 248, 0.38);
+  background: rgba(129, 140, 248, 0.12);
+}
+
+.dm-opt-info-toggle.is-open {
+  border-style: solid;
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dm-opt-info-toggle:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+}
+
+.dm-opt-info-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dm-opt-info-hint-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-opt-info-chev {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--input-bg);
+  color: inherit;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.28s var(--dm-ease-smooth);
+}
+
+.dm-opt-info-toggle.is-open .dm-opt-info-chev {
+  transform: rotate(180deg);
+}
+
+.dm-opt-info-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: grid-template-rows 0.28s var(--dm-ease-smooth), opacity 0.2s ease,
+    visibility 0s linear 0.28s;
+}
+
+.dm-opt-info-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: grid-template-rows 0.28s var(--dm-ease-smooth),
+    opacity 0.22s ease 0.04s, visibility 0s linear 0s;
+}
+
+.dm-opt-info-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dm-opt-info-body {
+  margin-top: 8px;
+  padding: 11px 12px 10px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.manual-entry-row .dm-opt-info-body {
+  background: var(--card-bg);
+}
+
+.dm-opt-info-body .input-group label {
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+
+.dm-opt-info-body .input-group input {
+  padding: 10px 12px;
+  font-size: 13.5px;
+}
+
+.dm-opt-info-textarea {
+  min-height: 64px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.dm-opt-info-note {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-light);
+  line-height: 1.35;
+  opacity: 0.85;
+}
+
+/* Allow scrolling Edit modal when Info drawer is open without breaking Office autocomplete */
+#edit-record-modal-overlay
+  .edit-modal-card:has(.dm-opt-info-collapse.is-open):not(
+    :has(.autocomplete-dropdown.show)
+  ) {
+  max-height: 88dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
 /* =========================================================
    CONTRIBUTIONS, LEVELS, BADGES & TOP CONTRIBUTORS BOARD
    ========================================================= */

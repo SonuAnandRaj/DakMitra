@@ -3569,7 +3569,11 @@ function filterHelpGuide(resetScroll = false) {
       const visibleInputs = Array.from(
         container.querySelectorAll(TEXT_INPUT_SELECTOR)
       ).filter(
-        (el) => el.offsetParent !== null && !el.disabled && !el.readOnly
+        (el) =>
+          el.offsetParent !== null &&
+          !el.disabled &&
+          !el.readOnly &&
+          !el.closest(".dm-opt-info-collapse:not(.is-open)")
       );
 
       const currentIndex = visibleInputs.indexOf(currentInput);
@@ -3643,7 +3647,13 @@ function filterHelpGuide(resetScroll = false) {
 
     const visibleInputs = Array.from(
       container.querySelectorAll(TEXT_INPUT_SELECTOR)
-    ).filter((el) => el.offsetParent !== null && !el.disabled && !el.readOnly);
+    ).filter(
+      (el) =>
+        el.offsetParent !== null &&
+        !el.disabled &&
+        !el.readOnly &&
+        !el.closest(".dm-opt-info-collapse:not(.is-open)")
+    );
 
     const isLast = visibleInputs.indexOf(input) === visibleInputs.length - 1;
     const isSubmittableForm = Boolean(
@@ -4043,7 +4053,9 @@ function hasUnsavedUploadDraft() {
   for (let i = 0; i < rows.length; i++) {
     if (
       rows[i].querySelector(".manual-address")?.value.trim() ||
-      rows[i].querySelector(".manual-office")?.value.trim()
+      rows[i].querySelector(".manual-office")?.value.trim() ||
+      rows[i].querySelector(".manual-info-desc")?.value.trim() ||
+      rows[i].querySelector(".manual-info-map")?.value.trim()
     ) {
       return true;
     }

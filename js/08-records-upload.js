@@ -5,8 +5,155 @@
 // --- IN-PLACE EDIT RECORD MODAL ---
 let activeInlineEditRecord = null;
 
+function formatOptionalInfoHintText(desc, mapUrl, isEditMode = false) {
+  const hasDesc = Boolean(String(desc || "").trim());
+  const hasMap = Boolean(String(mapUrl || "").trim());
+  if (!hasDesc && !hasMap) {
+    return "Add description or map link (optional)";
+  }
+  const suffix = isEditMode ? "saved — Edit" : "added";
+  if (hasDesc && hasMap) return `Description & Map ${suffix}`;
+  if (hasDesc) return `Description ${suffix}`;
+  return `Map link ${suffix}`;
+}
+
+async function savePostOfficeDetailsDirect(postOfficeId, desc, mapUrl) {
+  await ensureSupabaseReady();
+  const { data, error } = await supabaseClient.rpc(
+    "upsert_post_office_details",
+    {
+      p_post_office_id: Number(postOfficeId),
+      p_description: desc || null,
+      p_maps_url: mapUrl || null,
+    }
+  );
+  if (error) throw error;
+
+  const isDeleted = Boolean(data?.deleted);
+  if (isDeleted) {
+    if (typeof removeLocalPostOfficeDetail === "function") {
+      removeLocalPostOfficeDetail(postOfficeId);
+    }
+  } else if (data?.row && typeof upsertLocalPostOfficeDetail === "function") {
+    upsertLocalPostOfficeDetail({
+      ...data.row,
+      post_office_id: Number(postOfficeId),
+    });
+  }
+  if (typeof scheduleSyncMetaCatchup === "function") {
+    scheduleSyncMetaCatchup("post_office_details");
+  }
+  return { deleted: isDeleted, row: data?.row || null };
+}
+
+function setInlineEditInfoDrawerOpen(open) {
+  const isOpen = Boolean(open);
+  const toggleBtn = document.getElementById("inline-edit-info-toggle");
+  const collapseEl = document.getElementById("inline-edit-info-collapse");
+  if (toggleBtn) {
+    toggleBtn.classList.toggle("is-open", isOpen);
+    toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+  }
+  if (collapseEl) {
+    collapseEl.classList.toggle("is-open", isOpen);
+    collapseEl.setAttribute("aria-hidden", isOpen ? "false" : "true");
+  }
+}
+
+function syncInlineEditInfoHintUI() {
+  const toggleBtn = document.getElementById("inline-edit-info-toggle");
+  const hintEl = document.getElementById("inline-edit-info-hint");
+  const descVal = document.getElementById("inline-edit-info-desc")?.value || "";
+  const mapVal = document.getElementById("inline-edit-info-map")?.value || "";
+  const hasAny = Boolean(descVal.trim() || mapVal.trim());
+  const isAlreadySaved = Boolean(
+    activeInlineEditRecord &&
+      (activeInlineEditRecord.oldDesc || activeInlineEditRecord.oldMapUrl) &&
+      descVal.trim().replace(/\s+/g, " ") === activeInlineEditRecord.oldDesc &&
+      mapVal.trim() === activeInlineEditRecord.oldMapUrl
+  );
+
+  if (toggleBtn) toggleBtn.classList.toggle("has-info", hasAny);
+  if (hintEl) {
+    hintEl.textContent = formatOptionalInfoHintText(
+      descVal,
+      mapVal,
+      isAlreadySaved
+    );
+  }
+}
+
+function toggleInlineEditInfoDrawer() {
+  const collapseEl = document.getElementById("inline-edit-info-collapse");
+  if (!collapseEl) return;
+  const willOpen = !collapseEl.classList.contains("is-open");
+  setInlineEditInfoDrawerOpen(willOpen);
+  if (navigator.vibrate) navigator.vibrate(14);
+  if (willOpen) {
+    setTimeout(() => {
+      document.getElementById("inline-edit-info-desc")?.focus();
+    }, 120);
+  }
+}
+
+function handleInlineEditInfoInput() {
+  syncInlineEditInfoHintUI();
+  refreshInlineEditSaveBtnLabel();
+}
+
+function launchInlineEditGoogleMaps() {
+  if (!activeInlineEditRecord) return;
+  const typedRaw = (
+    document.getElementById("inline-edit-info-map")?.value || ""
+  ).trim();
+  if (typedRaw) {
+    const parsed = normalizePoMapInput(typedRaw);
+    if (parsed.ok && parsed.value) {
+      window.open(parsed.value, "_blank", "noopener,noreferrer");
+      return;
+    }
+  }
+  const curPin =
+    document.getElementById("inline-edit-pin")?.value.trim() ||
+    activeInlineEditRecord.oldPin;
+  const det = getPostOfficeDetail(activeInlineEditRecord.id);
+  const { url } = resolvePoMapLaunchInfo({ Pin: curPin }, det);
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function getInlineEditDirtyState() {
+  if (!activeInlineEditRecord) {
+    return { coreChanged: false, infoChanged: false };
+  }
+  const curAddr =
+    document.getElementById("inline-edit-address")?.value.trim() || "";
+  const curOff = getLockedOfficeInputValue("inline-edit-office");
+  const curPin = document.getElementById("inline-edit-pin")?.value.trim() || "";
+  const coreChanged =
+    curAddr !== activeInlineEditRecord.oldAddress ||
+    curOff !== activeInlineEditRecord.oldOffice ||
+    curPin !== activeInlineEditRecord.oldPin;
+
+  const curDesc =
+    document
+      .getElementById("inline-edit-info-desc")
+      ?.value.trim()
+      .replace(/\s+/g, " ") || "";
+  const rawMap =
+    document.getElementById("inline-edit-info-map")?.value.trim() || "";
+  const parsedMap = normalizePoMapInput(rawMap);
+  const effectiveMap = parsedMap.ok ? parsedMap.value : rawMap;
+
+  const infoChanged =
+    curDesc !== (activeInlineEditRecord.oldDesc || "") ||
+    effectiveMap !== (activeInlineEditRecord.oldMapUrl || "");
+
+  return { coreChanged, infoChanged };
+}
+
 function closeEditRecordModal() {
   document.getElementById("edit-record-modal-overlay").classList.remove("show");
+  setInlineEditInfoDrawerOpen(false);
   closeAllDropdowns();
   activeInlineEditRecord = null;
 }
@@ -28,11 +175,17 @@ function canDirectEditRecord(oldOfficeName, newOfficeName = oldOfficeName) {
 }
 
 function getInlineSaveBtnDefaultHTML() {
-  const oldOff = activeInlineEditRecord?.oldOffice || "";
-  const curOff = getLockedOfficeInputValue("inline-edit-office") || oldOff;
-  const label = canDirectEditRecord(oldOff, curOff)
-    ? "Save Changes"
-    : "Submit Edit";
+  const { coreChanged, infoChanged } = getInlineEditDirtyState();
+  let label;
+  if (!coreChanged && infoChanged) {
+    label = "Save Info";
+  } else {
+    const oldOff = activeInlineEditRecord?.oldOffice || "";
+    const curOff = getLockedOfficeInputValue("inline-edit-office") || oldOff;
+    label = canDirectEditRecord(oldOff, curOff)
+      ? "Save Changes"
+      : "Submit Edit";
+  }
   return `
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
@@ -51,22 +204,33 @@ function updateRecord(id, currentAddress, currentOffice, currentPin) {
     !currentPin || currentPin === "null" || currentPin === "undefined"
       ? ""
       : String(currentPin).trim();
+  const det =
+    typeof getPostOfficeDetail === "function" ? getPostOfficeDetail(id) : null;
 
   activeInlineEditRecord = {
     id: id,
     oldAddress: currentAddress || "",
     oldOffice: currentOffice || "",
     oldPin: safePin,
+    oldDesc: det?.description || "",
+    oldMapUrl: det?.maps_url || "",
   };
 
   const addrInput = document.getElementById("inline-edit-address");
   const offInput = document.getElementById("inline-edit-office");
   const pinInput = document.getElementById("inline-edit-pin");
   const clearOffBtn = document.getElementById("inline-edit-office-clear");
+  const descInput = document.getElementById("inline-edit-info-desc");
+  const mapInput = document.getElementById("inline-edit-info-map");
   const saveBtn = document.getElementById("inline-edit-save-btn");
   const saveBtnContent = document.getElementById(
     "inline-edit-save-btn-content"
   );
+
+  if (addrInput && addrInput.dataset.saveLabelBound !== "1") {
+    addrInput.dataset.saveLabelBound = "1";
+    addrInput.addEventListener("input", refreshInlineEditSaveBtnLabel);
+  }
 
   addrInput.value = activeInlineEditRecord.oldAddress;
   setOfficeInputLocked(
@@ -76,6 +240,14 @@ function updateRecord(id, currentAddress, currentOffice, currentPin) {
     clearOffBtn
   );
   pinInput.value = activeInlineEditRecord.oldPin;
+
+  if (descInput) descInput.value = activeInlineEditRecord.oldDesc;
+  if (mapInput) {
+    mapInput.value = activeInlineEditRecord.oldMapUrl;
+    window.syncInputClearButton?.(mapInput);
+  }
+  setInlineEditInfoDrawerOpen(false);
+  syncInlineEditInfoHintUI();
 
   saveBtn.classList.remove("is-loading", "is-success");
   saveBtn.disabled = false;
@@ -95,6 +267,47 @@ function applyLocalRecordEdit(id, newAddress, officeRec) {
   });
 }
 
+async function saveInlineEditInfoOnly(recordId, nextDesc, nextUrl) {
+  const saveBtn = document.getElementById("inline-edit-save-btn");
+  const saveBtnContent = document.getElementById(
+    "inline-edit-save-btn-content"
+  );
+
+  if (saveBtn) {
+    saveBtn.classList.add("is-loading");
+    saveBtn.disabled = true;
+  }
+  if (saveBtnContent) {
+    saveBtnContent.innerHTML = `<div class="btn-spinner"></div><span>Saving Info...</span>`;
+  }
+
+  try {
+    if (!(await ensureOnline("Connect to internet to save changes."))) {
+      throw new Error("No internet connection.");
+    }
+    const res = await savePostOfficeDetailsDirect(recordId, nextDesc, nextUrl);
+    showToast(
+      res.deleted ? "🗑️ Info details cleared!" : "✅ Info details saved!",
+      "success"
+    );
+    closeEditRecordModal();
+  } catch (err) {
+    if (isNetworkError(err)) {
+      showOfflineToast("Connect to internet to save changes.", true);
+    } else {
+      showToast(`⚠️ ${err?.message || "Could not save info."}`, "warning");
+    }
+  } finally {
+    if (saveBtn) {
+      saveBtn.classList.remove("is-loading", "is-success");
+      saveBtn.disabled = false;
+    }
+    if (saveBtnContent) {
+      saveBtnContent.innerHTML = getInlineSaveBtnDefaultHTML();
+    }
+  }
+}
+
 function saveInlineEditRecord() {
   const saveBtn = document.getElementById("inline-edit-save-btn");
   if (saveBtn?.classList.contains("is-loading")) return;
@@ -111,6 +324,26 @@ function saveInlineEditRecord() {
     .getElementById("inline-edit-address")
     .value.trim();
   const newOfficeInput = getLockedOfficeInputValue("inline-edit-office");
+
+  const nextDesc =
+    document
+      .getElementById("inline-edit-info-desc")
+      ?.value.trim()
+      .replace(/\s+/g, " ") || "";
+  const rawMapVal =
+    document.getElementById("inline-edit-info-map")?.value || "";
+  const parsedMap = normalizePoMapInput(rawMapVal);
+  if (!parsedMap.ok) {
+    setInlineEditInfoDrawerOpen(true);
+    setTimeout(() => {
+      document.getElementById("inline-edit-info-map")?.focus();
+    }, 80);
+    return showToast(`⚠️ ${parsedMap.error}`, "warning");
+  }
+  const nextUrl = parsedMap.value;
+  const infoChanged =
+    nextDesc !== (activeInlineEditRecord.oldDesc || "") ||
+    nextUrl !== (activeInlineEditRecord.oldMapUrl || "");
 
   if (!newAddress) {
     return showToast("⚠️ Address is required.", "warning");
@@ -142,16 +375,24 @@ function saveInlineEditRecord() {
     );
   }
 
-  if (
-    newAddress === activeInlineEditRecord.oldAddress &&
-    newOffice === activeInlineEditRecord.oldOffice &&
-    newPin === activeInlineEditRecord.oldPin
-  ) {
+  const coreChanged =
+    newAddress !== activeInlineEditRecord.oldAddress ||
+    newOffice !== activeInlineEditRecord.oldOffice ||
+    newPin !== activeInlineEditRecord.oldPin;
+
+  if (!coreChanged && !infoChanged) {
     closeEditRecordModal();
     return showToast("No changes made.");
   }
 
+  // Info-only change: save directly in 1 tap (bypasses Approvals, History & Confirm dialog)
+  if (!coreChanged && infoChanged) {
+    saveInlineEditInfoOnly(activeInlineEditRecord.id, nextDesc, nextUrl);
+    return;
+  }
+
   const recordSnapshot = { ...activeInlineEditRecord };
+  const infoDraft = infoChanged ? { desc: nextDesc, mapUrl: nextUrl } : null;
   const analysis = analyzeUploadEntries(
     [{ address: newAddress, office: newOffice, pin: newPin, priority: 0 }],
     { excludeId: recordSnapshot.id }
@@ -176,6 +417,10 @@ function saveInlineEditRecord() {
     ? `<div class="confirm-callout is-info">✅ Saving this edit will also mark this record as <b>Verified</b>.</div>`
     : "";
 
+  const infoNoteHtml = infoDraft
+    ? `<div class="confirm-callout is-info">ℹ️ Description / Map link will save directly (outside Approvals &amp; History).</div>`
+    : "";
+
   const bodyHtml = `
     <div class="confirm-hero-box">
       ${renderConfirmDiffLine("📮", recordSnapshot.oldAddress, newAddress)}
@@ -187,6 +432,7 @@ function saveInlineEditRecord() {
     ${buildSameOfficeVariantWarningHTML(analysis)}
     ${buildCrossOfficeWarningHTML(analysis)}
     ${verifyNoteHtml}
+    ${infoNoteHtml}
     ${buildUploadDestinationHTML(
       canDirectEditRecord(recordSnapshot.oldOffice, newOffice)
     )}
@@ -202,7 +448,12 @@ function saveInlineEditRecord() {
     "Review the changes below before saving.",
     isEffEditAdmin ? "Save Changes" : "Submit Edit",
     () => {
-      executeInlineEditSave({ recordSnapshot, newAddress, officeRec });
+      executeInlineEditSave({
+        recordSnapshot,
+        newAddress,
+        officeRec,
+        infoDraft,
+      });
     },
     { tone: "primary", bodyHtml }
   );
@@ -212,6 +463,7 @@ async function executeInlineEditSave({
   recordSnapshot,
   newAddress,
   officeRec,
+  infoDraft = null,
 }) {
   const snap = { ...recordSnapshot };
   const addrDraft = newAddress;
@@ -222,6 +474,9 @@ async function executeInlineEditSave({
 
   // Close edit modal immediately so user can continue working
   closeEditRecordModal();
+
+  let coreSaved = false;
+  let infoSaved = !infoDraft;
 
   runBackgroundJob({
     label: isDirect
@@ -239,42 +494,60 @@ async function executeInlineEditSave({
         throw new Error("Your session has expired. Please sign in again.");
       }
 
-      const reqData = {
-        post_office_id: editedId,
-        action_type: "EDIT",
-        proposed_data: {
-          Address: addrDraft,
-          office_id: offDraft.id,
-          Office: newOffice,
-          Pin: offDraft.pin,
-        },
-        original_data: {
-          Address: snap.oldAddress,
-          Office: snap.oldOffice,
-          Pin: snap.oldPin || null,
-        },
-        requested_by: session.user.id,
-      };
+      if (!coreSaved) {
+        const reqData = {
+          post_office_id: editedId,
+          action_type: "EDIT",
+          proposed_data: {
+            Address: addrDraft,
+            office_id: offDraft.id,
+            Office: newOffice,
+            Pin: offDraft.pin,
+          },
+          original_data: {
+            Address: snap.oldAddress,
+            Office: snap.oldOffice,
+            Pin: snap.oldPin || null,
+          },
+          requested_by: session.user.id,
+        };
 
-      if (isDirect) {
-        const { error } = await supabaseClient.rpc("admin_direct_submit", {
-          request_payloads: [reqData],
-        });
-        if (error) throw error;
+        if (isDirect) {
+          const { error } = await supabaseClient.rpc("admin_direct_submit", {
+            request_payloads: [reqData],
+          });
+          if (error) throw error;
 
-        applyLocalRecordEdit(editedId, addrDraft, offDraft);
-        invalidateApprovalsCache();
-        highlightUpdatedRecord(editedId);
-        showToast("✨ Changes saved instantly!");
-      } else {
-        const { error } = await supabaseClient
-          .from("edit_requests")
-          .insert([reqData]);
-        if (error) throw error;
+          applyLocalRecordEdit(editedId, addrDraft, offDraft);
+          invalidateApprovalsCache();
+          highlightUpdatedRecord(editedId);
+        } else {
+          const { error } = await supabaseClient
+            .from("edit_requests")
+            .insert([reqData]);
+          if (error) throw error;
 
-        invalidateApprovalsCache();
-        showToast("✅ Edit request submitted for approval!");
+          invalidateApprovalsCache();
+        }
+        coreSaved = true;
       }
+
+      if (infoDraft && !infoSaved) {
+        await savePostOfficeDetailsDirect(
+          editedId,
+          infoDraft.desc,
+          infoDraft.mapUrl
+        );
+        infoSaved = true;
+      }
+
+      showToast(
+        isDirect
+          ? "✨ Changes saved instantly!"
+          : infoDraft
+          ? "✅ Edit submitted & info saved!"
+          : "✅ Edit request submitted for approval!"
+      );
     },
     restore: () => {
       updateRecord(snap.id, snap.oldAddress, snap.oldOffice, snap.oldPin);
@@ -285,6 +558,17 @@ async function executeInlineEditSave({
       if (addrInput) addrInput.value = addrDraft;
       setOfficeInputLocked(offInput, true, newOffice, clearOffBtn);
       if (pinInput) pinInput.value = String(offDraft.pin ?? "");
+      if (infoDraft) {
+        const descInput = document.getElementById("inline-edit-info-desc");
+        const mapInput = document.getElementById("inline-edit-info-map");
+        if (descInput) descInput.value = infoDraft.desc || "";
+        if (mapInput) {
+          mapInput.value = infoDraft.mapUrl || "";
+          window.syncInputClearButton?.(mapInput);
+        }
+        setInlineEditInfoDrawerOpen(true);
+        syncInlineEditInfoHintUI();
+      }
       refreshInlineEditSaveBtnLabel();
       showToast("↩️ Restored your edit draft.", "info");
     },
@@ -1385,8 +1669,100 @@ function getManualEntryRowHTML(rowNumber = 1) {
           </div>
         </div>
       </div>
+
+      <div class="dm-opt-info-wrap">
+        <button
+          type="button"
+          class="dm-opt-info-toggle"
+          aria-expanded="false"
+          onclick="toggleManualRowInfoDrawer(this)"
+        >
+          <span class="dm-opt-info-toggle-left">
+            <span aria-hidden="true">ℹ️</span>
+            <span class="dm-opt-info-hint-text">
+              Add description or map link (optional)
+            </span>
+          </span>
+          <span class="dm-opt-info-chev" aria-hidden="true">▾</span>
+        </button>
+
+        <div class="dm-opt-info-collapse" aria-hidden="true">
+          <div class="dm-opt-info-inner">
+            <div class="dm-opt-info-body">
+              <div class="input-group" style="margin-bottom: 10px;">
+                <label>📝 Description / Landmark (Max 250 chars)</label>
+                <textarea
+                  class="bulk-textarea dm-opt-info-textarea manual-info-desc"
+                  maxlength="250"
+                  placeholder="e.g. Near primary school, beat 2, 1.5 km east of SO..."
+                  oninput="syncManualRowInfoHint(this)"
+                ></textarea>
+              </div>
+
+              <div class="input-group" style="margin-bottom: 6px;">
+                <label>🗺️ Google Maps Link / Coordinates</label>
+                <input
+                  type="search"
+                  class="manual-info-map"
+                  maxlength="600"
+                  placeholder="https://maps.app.goo.gl/... or 25.1601, 82.5912"
+                  autocomplete="off"
+                  oninput="syncManualRowInfoHint(this)"
+                />
+              </div>
+
+              <div class="dm-opt-info-note">
+                Optional — saves to Address Info, away from Approvals &amp; History.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   `;
+}
+
+function setManualRowInfoDrawerOpen(row, open) {
+  if (!row) return;
+  const isOpen = Boolean(open);
+  const toggleBtn = row.querySelector(".dm-opt-info-toggle");
+  const collapseEl = row.querySelector(".dm-opt-info-collapse");
+  if (toggleBtn) {
+    toggleBtn.classList.toggle("is-open", isOpen);
+    toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+  }
+  if (collapseEl) {
+    collapseEl.classList.toggle("is-open", isOpen);
+    collapseEl.setAttribute("aria-hidden", isOpen ? "false" : "true");
+  }
+}
+
+function toggleManualRowInfoDrawer(btnEl) {
+  const row = btnEl?.closest(".manual-entry-row");
+  const collapseEl = row?.querySelector(".dm-opt-info-collapse");
+  if (!row || !collapseEl) return;
+  const willOpen = !collapseEl.classList.contains("is-open");
+  setManualRowInfoDrawerOpen(row, willOpen);
+  if (navigator.vibrate) navigator.vibrate(14);
+  if (willOpen) {
+    setTimeout(() => {
+      row.querySelector(".manual-info-desc")?.focus();
+    }, 120);
+  }
+}
+
+function syncManualRowInfoHint(elInRow) {
+  const row = elInRow?.closest?.(".manual-entry-row") || elInRow;
+  if (!row) return;
+  const toggleBtn = row.querySelector(".dm-opt-info-toggle");
+  const hintEl = row.querySelector(".dm-opt-info-hint-text");
+  const descVal = row.querySelector(".manual-info-desc")?.value || "";
+  const mapVal = row.querySelector(".manual-info-map")?.value || "";
+  const hasAny = Boolean(descVal.trim() || mapVal.trim());
+  if (toggleBtn) toggleBtn.classList.toggle("has-info", hasAny);
+  if (hintEl) {
+    hintEl.textContent = formatOptionalInfoHintText(descVal, mapVal, false);
+  }
 }
 
 function renumberManualRows() {
@@ -1411,9 +1787,18 @@ function removeManualEntryRow(btnEl) {
     const off = row.querySelector(".manual-office");
     const pin = row.querySelector(".manual-Pin");
     const clearBtn = row.querySelector(".clear-btn");
+    const infoDesc = row.querySelector(".manual-info-desc");
+    const infoMap = row.querySelector(".manual-info-map");
     if (addr) addr.value = "";
     setOfficeInputLocked(off, false, "", clearBtn);
     if (pin) pin.value = "";
+    if (infoDesc) infoDesc.value = "";
+    if (infoMap) {
+      infoMap.value = "";
+      window.syncInputClearButton?.(infoMap);
+    }
+    setManualRowInfoDrawerOpen(row, false);
+    syncManualRowInfoHint(row);
     updateManualSubmitCount();
     showToast("🧹 Row cleared", "info");
     return;
@@ -1527,21 +1912,42 @@ async function submitMultipleRecords() {
   let inFormDupCount = 0;
   const unknownOffices = [];
 
-  rows.forEach((row) => {
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     const address = row.querySelector(".manual-address")?.value.trim() || "";
     const offEl = row.querySelector(".manual-office");
     const rawOffice = offEl?.value.trim() || "";
     const office = getLockedOfficeInputValue(offEl);
+    const infoDesc =
+      row
+        .querySelector(".manual-info-desc")
+        ?.value.trim()
+        .replace(/\s+/g, " ") || "";
+    const rawInfoMap = row.querySelector(".manual-info-map")?.value || "";
 
-    if (!address && !rawOffice) return;
+    if (!address && !rawOffice && !infoDesc && !rawInfoMap.trim()) continue;
     if (rawOffice && !office) {
       if (!unknownOffices.includes(rawOffice)) unknownOffices.push(rawOffice);
-      return;
+      continue;
     }
     if (!address || !office) {
       incompleteRows++;
-      return;
+      continue;
     }
+
+    const parsedMap = normalizePoMapInput(rawInfoMap);
+    if (!parsedMap.ok) {
+      setManualRowInfoDrawerOpen(row, true);
+      setTimeout(() => {
+        row.querySelector(".manual-info-map")?.focus();
+      }, 80);
+      return showToast(`⚠️ Record #${i + 1}: ${parsedMap.error}`, "warning");
+    }
+    const infoMapUrl = parsedMap.value;
+    const infoDetails =
+      infoDesc || infoMapUrl
+        ? { description: infoDesc || null, maps_url: infoMapUrl || null }
+        : null;
 
     const officeRec =
       typeof getDeliveryOfficeByName === "function"
@@ -1549,17 +1955,17 @@ async function submitMultipleRecords() {
         : null;
     if (!officeRec || officeRec.is_home_hub) {
       if (!unknownOffices.includes(office)) unknownOffices.push(office);
-      return;
+      continue;
     }
     if (isSelfParentOfficeRow(address, officeRec.office_name)) {
       skippedParentOffice++;
-      return;
+      continue;
     }
 
     const dedupKey = `${officeRec.id}|${address.toLowerCase()}`;
     if (seenKeys.has(dedupKey)) {
       inFormDupCount++;
-      return;
+      continue;
     }
     seenKeys.add(dedupKey);
 
@@ -1569,8 +1975,9 @@ async function submitMultipleRecords() {
       pin: String(officeRec.pin ?? ""),
       officeRec,
       priority: selectedPriority,
+      infoDetails,
     });
-  });
+  }
 
   if (unknownOffices.length > 0) {
     return showToast(
@@ -1769,6 +2176,15 @@ async function submitMultipleRecords() {
           )}</div>`
         : ""
     }
+    ${(() => {
+      const infoCnt = analysis.items.filter((it) =>
+        Boolean(it.infoDetails)
+      ).length;
+      if (infoCnt === 0) return "";
+      return `<div class="confirm-callout is-info">ℹ️ ${infoCnt} ${
+        infoCnt === 1 ? "record includes" : "records include"
+      } optional Description / Map info (saves to Address Info, outside Approvals &amp; History).</div>`;
+    })()}
     ${buildSameOfficeDupWarningHTML(analysis, !isSingleOffice)}
     ${buildSameOfficeVariantWarningHTML(analysis)}
     ${buildCrossOfficeWarningHTML(analysis)}
@@ -1879,7 +2295,13 @@ async function executeMultipleRecordsSubmit(finalItems, priority = 0) {
           Pin: it.officeRec.pin,
           priority: it.priority ?? normalizedPrio,
           ...(it.allowPhoneticDup ? { allow_phonetic_dup: true } : {}),
+          ...(!isEffManualAdmin && it.infoDetails
+            ? { _info_details: it.infoDetails }
+            : {}),
         },
+        ...(isEffManualAdmin && it.infoDetails
+          ? { info_details: it.infoDetails }
+          : {}),
         requested_by: session.user.id,
       }));
 
@@ -1927,6 +2349,17 @@ async function executeMultipleRecordsSubmit(finalItems, priority = 0) {
           if (addrEl) addrEl.value = it.address || "";
           setOfficeInputLocked(offEl, true, it.officeRec.office_name, clearBtn);
           if (pinEl) pinEl.value = String(it.officeRec.pin ?? "");
+          if (it.infoDetails) {
+            const descEl = row.querySelector(".manual-info-desc");
+            const mapEl = row.querySelector(".manual-info-map");
+            if (descEl) descEl.value = it.infoDetails.description || "";
+            if (mapEl) {
+              mapEl.value = it.infoDetails.maps_url || "";
+              window.syncInputClearButton?.(mapEl);
+            }
+            setManualRowInfoDrawerOpen(row, true);
+            syncManualRowInfoHint(row);
+          }
         });
       }
       updateManualSubmitCount();
