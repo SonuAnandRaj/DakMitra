@@ -1195,6 +1195,22 @@ body.keyboard-open
   flex-shrink: 0;
 }
 
+/* --- NATIVE ANDROID OVERSCROLL STRETCH --- */
+.dm-overscroll-target {
+  animation: none !important;
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.dm-overscroll-target.dm-overscroll-dragging {
+  transition: none !important;
+}
+
+.dm-overscroll-target.dm-overscroll-releasing {
+  transition: transform 0.36s var(--dm-ease-smooth) !important;
+}
+
 /* --- ACCESSIBILITY: REDUCED MOTION SAFETY NET --- */
 @media (prefers-reduced-motion: reduce) {
   *,

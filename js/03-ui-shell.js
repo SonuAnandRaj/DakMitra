@@ -4805,3 +4805,331 @@ function resetCurrentView() {
   document.addEventListener("change", onInteraction, true);
   document.addEventListener("click", onInteraction, false);
 })();
+
+// --- NATIVE ANDROID OVERSCROLL STRETCH (MAIN APP VIEWS) ---
+(function initOverscrollStretch() {
+  const MAX_STRETCH = 0.065; // Subtle Android 12+ ~6.5% max vertical stretch
+  const RESISTANCE = 280;
+  const DEADZONE_PX = 8;
+  const HAPTIC_THRESHOLD_PX = 18;
+  const RELEASE_MS = 380;
+
+  const CONTAINER_SELECTOR = Array.from(
+    new Set(Object.values(VIEW_SCROLL_CONTAINERS).flat().concat(["#auth-view"]))
+  ).join(", ");
+
+  let state = null;
+  let releaseTimer = null;
+  let activeTargets = [];
+
+  function prefersReducedMotion() {
+    return Boolean(
+      window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function hasBlockingOverlay() {
+    return Boolean(
+      document.querySelector(".modal-overlay.show") ||
+        document.getElementById("sidebar")?.classList.contains("open") ||
+        document
+          .getElementById("directory-floating-bar")
+          ?.classList.contains("open")
+    );
+  }
+
+  function hasNestedVerticalScroller(target, boundaryEl) {
+    let el = target instanceof Element ? target : target?.parentElement;
+    while (el && el !== boundaryEl) {
+      const st = getComputedStyle(el);
+      if (
+        (st.overflowY === "auto" || st.overflowY === "scroll") &&
+        el.scrollHeight > el.clientHeight + 2
+      ) {
+        return true;
+      }
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  function hasMoreInfiniteScroll(container) {
+    if (!container) return false;
+    const id = container.id;
+    if (id === "results-display-area") {
+      return Boolean(document.getElementById("search-sentinel"));
+    }
+    if (id === "directory-display-area") {
+      return Boolean(
+        typeof directoryFilteredData !== "undefined" &&
+          typeof getDirectoryBatchSize === "function" &&
+          directoryCurrentPage * getDirectoryBatchSize() <
+            directoryFilteredData.length
+      );
+    }
+    if (id === "approvals-display-area") {
+      return Boolean(
+        (typeof approvalsHasMore !== "undefined" && approvalsHasMore) ||
+          (typeof isApprovalsLoading !== "undefined" && isApprovalsLoading)
+      );
+    }
+    if (id === "feedback-display-area") {
+      return Boolean(
+        (typeof feedbackHasMore !== "undefined" && feedbackHasMore) ||
+          (typeof isFeedbackLoading !== "undefined" && isFeedbackLoading)
+      );
+    }
+    return false;
+  }
+
+  function collectStretchTargets(container) {
+    const out = [];
+    const children = container.children;
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i];
+      if (
+        el.classList.contains("hidden") ||
+        el.getAttribute("aria-hidden") === "true"
+      ) {
+        continue;
+      }
+      const st = getComputedStyle(el);
+      if (
+        st.display === "none" ||
+        st.position === "fixed" ||
+        st.position === "sticky"
+      ) {
+        continue;
+      }
+      if (el.querySelector(".sa-bulk-action-bar:not(.hidden)")) {
+        return [];
+      }
+      out.push({ el, baseTop: el.getBoundingClientRect().top });
+    }
+    return out;
+  }
+
+  function clearTargetsImmediately() {
+    clearTimeout(releaseTimer);
+    releaseTimer = null;
+    for (let i = 0; i < activeTargets.length; i++) {
+      const el = activeTargets[i].el;
+      el.classList.remove(
+        "dm-overscroll-target",
+        "dm-overscroll-dragging",
+        "dm-overscroll-releasing"
+      );
+      el.style.transform = "";
+      el.style.transformOrigin = "";
+    }
+    activeTargets = [];
+  }
+
+  function applyStretchScale(targets, anchorY, scale) {
+    const deltaScale = scale - 1;
+    for (let i = 0; i < targets.length; i++) {
+      const { el, baseTop } = targets[i];
+      const shiftY = deltaScale * (baseTop - anchorY);
+      el.style.transform = `translate3d(0, ${shiftY.toFixed(
+        2
+      )}px, 0) scaleY(${scale.toFixed(4)})`;
+    }
+  }
+
+  function releaseStretch(instant = false) {
+    if (!state) return;
+    const st = state;
+    state = null;
+
+    if (st.rafId) {
+      cancelAnimationFrame(st.rafId);
+      st.rafId = null;
+    }
+
+    if (!st.active || st.targets.length === 0) {
+      clearTargetsImmediately();
+      return;
+    }
+
+    if (instant) {
+      clearTargetsImmediately();
+      return;
+    }
+
+    for (let i = 0; i < st.targets.length; i++) {
+      const el = st.targets[i].el;
+      el.classList.remove("dm-overscroll-dragging");
+      el.classList.add("dm-overscroll-releasing");
+      el.style.transform = "translate3d(0, 0, 0) scaleY(1)";
+    }
+
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(clearTargetsImmediately, RELEASE_MS);
+  }
+
+  document.addEventListener(
+    "touchstart",
+    (e) => {
+      if (activeTargets.length > 0) clearTargetsImmediately();
+      state = null;
+
+      if (prefersReducedMotion() || e.touches.length !== 1) return;
+      if (hasBlockingOverlay()) return;
+      if (!(e.target instanceof Element)) return;
+      if (
+        e.target.closest(
+          'input[type="range"], select, .autocomplete-dropdown.show, #crop-stage, #lightbox-stage, #refv-viewport, .sa-bulk-action-bar'
+        )
+      ) {
+        return;
+      }
+
+      const container = e.target.closest(CONTAINER_SELECTOR);
+      if (!container || container.offsetParent === null) return;
+      if (hasNestedVerticalScroller(e.target, container)) return;
+
+      const touch = e.touches[0];
+      state = {
+        container,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        edgeAnchorY: touch.clientY,
+        edge: null, // "top" | "bottom"
+        active: false,
+        cancelled: false,
+        hapticFired: false,
+        anchorViewportY: 0,
+        targets: [],
+        pendingPull: 0,
+        rafId: null,
+      };
+    },
+    { passive: true }
+  );
+
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!state || state.cancelled) return;
+      if (e.touches.length !== 1) {
+        releaseStretch(false);
+        return;
+      }
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - state.startX;
+      const dy = touch.clientY - state.startY;
+      const c = state.container;
+
+      if (!state.active) {
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          state.cancelled = true;
+          return;
+        }
+
+        const atTop = c.scrollTop <= 1;
+        const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 2;
+        const pullFromAnchor = touch.clientY - state.edgeAnchorY;
+
+        // Keep anchor synced while normal scrolling happens before hitting an edge
+        if (pullFromAnchor > 0 && !atTop) {
+          state.edgeAnchorY = touch.clientY;
+          return;
+        }
+        if (pullFromAnchor < 0 && !atBottom) {
+          state.edgeAnchorY = touch.clientY;
+          return;
+        }
+
+        if (Math.abs(pullFromAnchor) < DEADZONE_PX) return;
+        if (Math.abs(dy) <= Math.abs(dx) * 1.35) return;
+
+        let edge = null;
+        if (pullFromAnchor > 0 && atTop) {
+          // Yield to collapsible hero reveal when hero is collapsed
+          if (c.id !== "auth-view") {
+            const hero = getActiveHeroController();
+            if (hero && hero.isCollapsed()) {
+              state.cancelled = true;
+              return;
+            }
+          }
+          edge = "top";
+        } else if (pullFromAnchor < 0 && atBottom) {
+          if (hasMoreInfiniteScroll(c)) {
+            state.cancelled = true;
+            return;
+          }
+          edge = "bottom";
+        } else {
+          return;
+        }
+
+        const targets = collectStretchTargets(c);
+        if (targets.length === 0) {
+          state.cancelled = true;
+          return;
+        }
+
+        const rect = c.getBoundingClientRect();
+        state.edge = edge;
+        state.active = true;
+        state.anchorViewportY = edge === "top" ? rect.top : rect.bottom;
+        state.targets = targets;
+        activeTargets = targets;
+
+        for (let i = 0; i < targets.length; i++) {
+          const el = targets[i].el;
+          el.classList.add("dm-overscroll-target", "dm-overscroll-dragging");
+          el.classList.remove("dm-overscroll-releasing");
+          el.style.transformOrigin = "50% 0%";
+        }
+      }
+
+      const rawPull =
+        state.edge === "top"
+          ? touch.clientY - state.edgeAnchorY - DEADZONE_PX
+          : state.edgeAnchorY - touch.clientY - DEADZONE_PX;
+
+      if (rawPull <= 0) {
+        // User reversed direction back into normal scroll range
+        applyStretchScale(state.targets, state.anchorViewportY, 1);
+        clearTargetsImmediately();
+        state.active = false;
+        state.edge = null;
+        state.targets = [];
+        state.edgeAnchorY = touch.clientY;
+        return;
+      }
+
+      e.preventDefault();
+
+      if (!state.hapticFired && rawPull >= HAPTIC_THRESHOLD_PX) {
+        state.hapticFired = true;
+        if (navigator.vibrate) navigator.vibrate(10);
+      }
+
+      state.pendingPull = rawPull;
+      if (state.rafId !== null) return;
+
+      const capturedState = state;
+      capturedState.rafId = requestAnimationFrame(() => {
+        capturedState.rafId = null;
+        if (!state || state !== capturedState || !state.active) return;
+        const stretch =
+          MAX_STRETCH * (1 - Math.exp(-state.pendingPull / RESISTANCE));
+        applyStretchScale(state.targets, state.anchorViewportY, 1 + stretch);
+      });
+    },
+    { passive: false }
+  );
+
+  document.addEventListener("touchend", () => releaseStretch(false), {
+    passive: true,
+  });
+  document.addEventListener("touchcancel", () => releaseStretch(false), {
+    passive: true,
+  });
+  window.addEventListener("blur", () => releaseStretch(true));
+})();
