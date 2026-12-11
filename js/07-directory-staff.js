@@ -1809,7 +1809,13 @@ function clearDirectoryFilter() {
 function closeAllDirectoryActionTrays() {
   const bar = document.getElementById("directory-floating-bar");
   if (bar) {
-    bar.classList.remove("open", "has-scroll-left", "has-scroll-right");
+    bar.classList.remove(
+      "open",
+      "has-scroll-left",
+      "has-scroll-right",
+      "is-more-open",
+      "is-more-shift"
+    );
     bar.removeAttribute("data-open-office");
   }
   document
@@ -1817,6 +1823,44 @@ function closeAllDirectoryActionTrays() {
       ".directory-address-chip.selected-chip, .list-item.selected-chip, .dir-table-row.selected-chip, .mastery-weak-row.selected-chip"
     )
     .forEach((c) => c.classList.remove("selected-chip"));
+}
+
+function toggleFloatingBarMore(btnEl) {
+  const bar = document.getElementById("directory-floating-bar");
+  const drawer = bar?.querySelector(".floating-bar-more-drawer");
+  if (!bar || !drawer) return;
+
+  const isOpening = !bar.classList.contains("is-more-open");
+  bar.classList.add("is-more-shift");
+  bar.classList.toggle("is-more-open", isOpening);
+  drawer.setAttribute("aria-hidden", isOpening ? "false" : "true");
+
+  if (btnEl) {
+    btnEl.classList.toggle("is-active", isOpening);
+    btnEl.setAttribute("aria-expanded", isOpening ? "true" : "false");
+  }
+
+  const minTop =
+    (document.querySelector(".app-bar")?.getBoundingClientRect().bottom || 64) +
+    8;
+  const maxBottom = window.innerHeight - 90;
+
+  if (isOpening) {
+    const curTop = parseFloat(bar.style.top) || bar.getBoundingClientRect().top;
+    const primaryH = bar.querySelector(".card-actions")?.offsetHeight || 52;
+    const moreRowH =
+      bar.querySelector(".floating-bar-more-row")?.offsetHeight || 58;
+    const projectedHeight = primaryH + moreRowH + 30;
+
+    if (curTop + projectedHeight > maxBottom) {
+      const clampedTop = Math.max(minTop, maxBottom - projectedHeight);
+      bar.style.top = `${clampedTop}px`;
+    }
+  } else if (bar.dataset.baseTop) {
+    bar.style.top = `${bar.dataset.baseTop}px`;
+  }
+
+  if (navigator.vibrate) navigator.vibrate(14);
 }
 
 function openDirectoryChipActions(chipEl) {
@@ -1927,36 +1971,64 @@ function openDirectoryChipActions(chipEl) {
         }" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg> Priority</button>`
       : "";
 
-  bar.innerHTML = `
-          <div class="card-actions">
-            ${infoBtnHtml}
-            ${trickBtnHtml}
-            ${verifyBtnHtml}
-            ${priorityBtnHtml}
-        <button onclick="event.stopPropagation(); viewHistory('${escapeForOnclick(
-          recordId
-        )}')" class="toolbar-btn pill-btn-history"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg> History</button>
-        <button onclick="event.stopPropagation(); toggleFavorite('${escapeForOnclick(
-          recordId
-        )}', '${escapeForOnclick(address)}', '${escapeForOnclick(
+  const staffBtnHtml = officeType
+    ? `<button onclick="event.stopPropagation(); showOfficeDetailsModal('${escapeForOnclick(
+        address
+      )}', '${escapeForOnclick(
+        office
+      )}')" class="toolbar-btn pill-btn-staff" title="View or edit ${escapeHTML(
+        officeType
+      )} Staff Details" aria-label="View or edit ${escapeHTML(
+        officeType
+      )} Staff Details"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg> Staff</button>`
+    : "";
+
+  const saveBtnHtml = `<button onclick="event.stopPropagation(); toggleFavorite('${escapeForOnclick(
+    recordId
+  )}', '${escapeForOnclick(address)}', '${escapeForOnclick(
     office
   )}', '${escapeForOnclick(pin)}', this)" class="toolbar-btn pill-btn-fav ${
     isFav ? "is-active" : ""
   }" title="Personal Favorite (saved only on this device)">${
     isFav ? `${ICON_STAR_FILLED} Saved` : `${ICON_STAR_OUTLINE} Save`
-  }</button>
-        <button onclick="event.stopPropagation(); updateRecord('${escapeForOnclick(
-          recordId
-        )}', '${escapeForOnclick(address)}', '${escapeForOnclick(
+  }</button>`;
+
+  const moreDotHtml = isUnverified
+    ? `<span class="pill-more-dot is-verify" aria-hidden="true"></span>`
+    : isPriority || isFav
+    ? `<span class="pill-more-dot" aria-hidden="true"></span>`
+    : "";
+
+  bar.innerHTML = `
+        <div class="card-actions">
+          ${infoBtnHtml}
+          <button onclick="event.stopPropagation(); viewHistory('${escapeForOnclick(
+            recordId
+          )}')" class="toolbar-btn pill-btn-history"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg> History</button>
+          <button onclick="event.stopPropagation(); updateRecord('${escapeForOnclick(
+            recordId
+          )}', '${escapeForOnclick(address)}', '${escapeForOnclick(
     office
   )}', '${escapeForOnclick(
     pin
   )}')" class="toolbar-btn pill-btn-edit"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg> Edit</button>
-        <button onclick="event.stopPropagation(); deleteRecord('${escapeForOnclick(
-          recordId
-        )}')" class="toolbar-btn pill-btn-delete"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg> Delete</button>
-      </div>
-    `;
+          <button onclick="event.stopPropagation(); deleteRecord('${escapeForOnclick(
+            recordId
+          )}')" class="toolbar-btn pill-btn-delete"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg> Delete</button>
+          <button type="button" onclick="event.stopPropagation(); toggleFloatingBarMore(this)" class="toolbar-btn pill-btn-more" aria-expanded="false" aria-label="More options" title="More options (Staff, Verify, Priority, Trick, Save)">${moreDotHtml}<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="12" cy="19" r="2"></circle></svg> More</button>
+        </div>
+        <div class="floating-bar-more-drawer" aria-hidden="true">
+          <div class="floating-bar-more-inner">
+            <div class="floating-bar-more-row">
+              ${staffBtnHtml}
+              ${verifyBtnHtml}
+              ${priorityBtnHtml}
+              ${trickBtnHtml}
+              ${saveBtnHtml}
+            </div>
+          </div>
+        </div>
+      `;
 
   positionAndOpenFloatingBar(chipEl, bar, !wasOpen);
 }
@@ -1984,6 +2056,7 @@ function positionAndOpenFloatingBar(anchorEl, bar, shouldPushHistory = true) {
 
   bar.style.left = `${left}px`;
   bar.style.top = `${top}px`;
+  bar.dataset.baseTop = String(top);
 
   anchorEl.classList.add("selected-chip");
   bar.classList.add("open");

@@ -3876,6 +3876,90 @@ table.data-table.dir-table tbody tr.dir-table-row.selected-chip td {
   border-color: #ef4444 !important;
 }
 
+/* 7. More (⋮) Overflow Toggle & Inline Expanding 2nd Row (Address Pill Bar) */
+.directory-floating-bar.open.is-more-shift {
+  transition: opacity 0.2s ease,
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1),
+    top 0.24s var(--dm-ease-smooth);
+}
+
+.directory-floating-bar .toolbar-btn.pill-btn-more {
+  position: relative;
+  background: var(--input-bg) !important;
+  color: var(--text-light) !important;
+  border: 1px solid var(--border) !important;
+}
+
+.directory-floating-bar .toolbar-btn.pill-btn-more.is-active,
+.directory-floating-bar .toolbar-btn.pill-btn-more:hover {
+  background: rgba(79, 70, 229, 0.14) !important;
+  color: var(--primary) !important;
+  border-color: var(--primary) !important;
+}
+
+[data-theme="dark"]
+  .directory-floating-bar
+  .toolbar-btn.pill-btn-more.is-active,
+[data-theme="dark"] .directory-floating-bar .toolbar-btn.pill-btn-more:hover {
+  background: rgba(129, 140, 248, 0.2) !important;
+}
+
+.pill-more-dot {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 0 1.5px var(--card-bg);
+  pointer-events: none;
+}
+
+.pill-more-dot.is-verify {
+  background: #10b981;
+}
+
+.floating-bar-more-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: grid-template-rows 0.24s var(--dm-ease-smooth), opacity 0.18s ease,
+    visibility 0s linear 0.24s;
+}
+
+.directory-floating-bar.is-more-open .floating-bar-more-drawer {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: grid-template-rows 0.24s var(--dm-ease-smooth),
+    opacity 0.2s ease 0.04s, visibility 0s linear 0s;
+}
+
+.floating-bar-more-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.floating-bar-more-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+@media (max-width: 380px) {
+  .floating-bar-more-row {
+    gap: 5px;
+  }
+}
+
 /* =========================================================
    SETTINGS & UPLOAD VIEWS — UNIFIED DAKMITRA POLISH
    ========================================================= */
