@@ -4773,9 +4773,21 @@ function finalizeViewReset(viewId, scrollOnly = false) {
     }
   });
 
+  const isSearchView = viewId === "search";
   const activeHero = getActiveHeroController();
-  activeHero?.setCollapsed(false, false, { fast: true });
+  activeHero?.setCollapsed(false, isSearchView, { fast: true });
   activeHero?.syncScrollPosition?.();
+
+  if (isSearchView) {
+    const searchInput = document.getElementById("search-input");
+    if (searchInput) {
+      try {
+        searchInput.focus({ preventScroll: true });
+      } catch (_) {
+        searchInput.focus();
+      }
+    }
+  }
 
   const btn = document.getElementById("dock-reset-page-btn");
   if (btn) {
