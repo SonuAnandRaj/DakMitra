@@ -134,17 +134,15 @@ function renderFavorites() {
               )}')" title="Double-tap to open in Directory">${
       DM_ICONS.office
     }${escapeHTML(row.office)}</span>
-              <span class="badge pin-map-badge${
-                hasCustomMap ? " has-custom-map" : ""
-              }" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
+    <span class="badge pin-map-badge${
+      hasCustomMap ? " has-custom-map" : ""
+    }" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
       row.id
     )}', '${escapeForOnclick(row.pin || "")}')" title="${
       hasCustomMap
         ? "Custom map pin saved — double-tap to open in Google Maps"
         : "Double-tap to open PIN in Google Maps"
-    }">${DM_ICONS.pin}${escapeHTML(row.pin) || "N/A"}${
-      hasCustomMap ? `<span class="pin-map-dot" aria-hidden="true"></span>` : ""
-    }</span>
+    }">${DM_ICONS.pin}${escapeHTML(row.pin) || "N/A"}</span>
             </div>
           </div>
           <div style="display: flex; justify-content: flex-end;">

@@ -2195,17 +2195,15 @@ function buildSearchListItemHTML(result) {
               )}')" title="Double-tap to open in Directory">${
     DM_ICONS.office
   }${officeHtml}</span>
-              <span class="badge pin-map-badge${
-                hasCustomMap ? " has-custom-map" : ""
-              }" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
+  <span class="badge pin-map-badge${
+    hasCustomMap ? " has-custom-map" : ""
+  }" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
     row.id
   )}', '${escapeForOnclick(row.Pin || "")}')" title="${
     hasCustomMap
       ? "Custom map pin saved — double-tap to open in Google Maps"
       : "Double-tap to open PIN in Google Maps"
-  }">${DM_ICONS.pin}${PinHtml || "N/A"}${
-    hasCustomMap ? `<span class="pin-map-dot" aria-hidden="true"></span>` : ""
-  }</span>
+  }">${DM_ICONS.pin}${PinHtml || "N/A"}</span>
             </div>
           </div>
           ${sideActionsHtml}
@@ -2327,9 +2325,7 @@ function buildSearchTableRowHTML(result) {
       ? "Custom map pin saved — double-tap to open in Google Maps"
       : "Double-tap to open PIN in Google Maps"
   }">
-                   ${PinHtml || "-"}${
-    hasCustomMap ? `<span class="pin-map-dot" aria-hidden="true"></span>` : ""
-  }
+                   ${PinHtml || "-"}
                 </td>
              </tr>`;
 }

@@ -573,6 +573,13 @@ input[type="search"]::-webkit-search-results-decoration {
   transform: scale(0.98);
 }
 
+.sidebar-avatar-wrap {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+}
+
 .sidebar-avatar {
   width: 56px;
   height: 56px;
@@ -588,6 +595,53 @@ input[type="search"]::-webkit-search-results-decoration {
   flex-shrink: 0;
   overflow: hidden;
   position: relative;
+}
+
+.sidebar-level-badge {
+  --crest-cutout: var(--card-bg);
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.32));
+  transform: scale(0.6) rotate(-14deg);
+  opacity: 0;
+  transition: transform 0.36s var(--dm-ease-spring) 0.14s,
+    opacity 0.22s ease 0.14s;
+}
+
+.sidebar-level-badge svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.sidebar.open .sidebar-level-badge {
+  transform: scale(1) rotate(0deg);
+  opacity: 1;
+}
+
+.sidebar-profile-row:hover .sidebar-level-badge {
+  --crest-cutout: var(--btn-secondary);
+}
+
+.sidebar-level-badge.is-tier-legend {
+  filter: drop-shadow(0 3px 8px rgba(245, 158, 11, 0.52));
+}
+
+[data-theme="dark"] .sidebar-level-badge {
+  filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.72));
+}
+
+[data-theme="dark"] .sidebar-level-badge.is-tier-legend {
+  filter: drop-shadow(0 3px 9px rgba(251, 191, 36, 0.46));
 }
 
 .sidebar-avatar img,

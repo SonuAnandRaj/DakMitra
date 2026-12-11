@@ -4075,6 +4075,55 @@ function buildUserModalContributionHeaderHTML(profile) {
     </div>`;
 }
 
+function buildLevelCrestSVG(level, idSuffix = "sb") {
+  const lv = Math.min(10, Math.max(1, Number(level) || 1));
+  const gradId = `dm-lv-grad-${idSuffix}-${lv}`;
+
+  let path = "";
+  let stops = "";
+  let textY = "16.5";
+
+  if (lv <= 2) {
+    // Lv 1-2: Circle Coin (Indigo)
+    path = "M16 3.8 A12.2 12.2 0 1 0 16 28.2 A12.2 12.2 0 1 0 16 3.8 Z";
+    stops = `<stop offset="0%" stop-color="#6366f1"/><stop offset="100%" stop-color="#4338ca"/>`;
+  } else if (lv <= 4) {
+    // Lv 3-4: Heraldic Shield (Emerald Teal)
+    path =
+      "M16 3.4 L26.6 7.4 V15.6 C26.6 22.1 21.8 26.8 16 29 C10.2 26.8 5.4 22.1 5.4 15.6 V7.4 Z";
+    stops = `<stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#0f766e"/>`;
+    textY = "16.1";
+  } else if (lv <= 6) {
+    // Lv 5-6: Hexagon (Ocean Blue)
+    path = "M16 3.5 L26.8 9.75 L26.8 22.25 L16 28.5 L5.2 22.25 L5.2 9.75 Z";
+    stops = `<stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#2563eb"/>`;
+  } else if (lv <= 8) {
+    // Lv 7-8: 8-Point Starburst (Warm Gold)
+    path =
+      "M16 2.8 L19.9 6.5 L25.3 6.7 L25.5 12.1 L29.2 16 L25.5 19.9 L25.3 25.3 L19.9 25.5 L16 29.2 L12.1 25.5 L6.7 25.3 L6.5 19.9 L2.8 16 L6.5 12.1 L6.7 6.7 L12.1 6.5 Z";
+    stops = `<stop offset="0%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#d97706"/>`;
+  } else if (lv === 9) {
+    // Lv 9: 10-Point Radiant Seal (Violet -> Rose)
+    path =
+      "M16 2.8 L19.3 5.9 L23.8 5.3 L24.6 9.8 L28.6 11.9 L26.6 16 L28.6 20.1 L24.6 22.2 L23.8 26.7 L19.3 26.1 L16 29.2 L12.7 26.1 L8.2 26.7 L7.4 22.2 L3.4 20.1 L5.4 16 L3.4 11.9 L7.4 9.8 L8.2 5.3 L12.7 5.9 Z";
+    stops = `<stop offset="0%" stop-color="#a855f7"/><stop offset="100%" stop-color="#ec4899"/>`;
+  } else {
+    // Lv 10: 12-Point Royal Seal (Indigo -> Rose -> Gold)
+    path =
+      "M16 2.7 L18.8 5.6 L22.7 4.5 L23.6 8.4 L27.5 9.4 L26.4 13.2 L29.3 16 L26.4 18.8 L27.5 22.6 L23.6 23.6 L22.7 27.5 L18.8 26.4 L16 29.3 L13.2 26.4 L9.3 27.5 L8.4 23.6 L4.5 22.6 L5.6 18.8 L2.7 16 L5.6 13.2 L4.5 9.4 L8.4 8.4 L9.3 4.5 L13.2 5.6 Z";
+    stops = `<stop offset="0%" stop-color="#4f46e5"/><stop offset="52%" stop-color="#ec4899"/><stop offset="100%" stop-color="#f59e0b"/>`;
+  }
+
+  const fontSize = lv >= 10 ? "11.5" : "13.5";
+
+  return `<svg viewBox="0 0 32 32" aria-hidden="true">
+    <defs><linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%">${stops}</linearGradient></defs>
+    <path d="${path}" fill="none" stroke="var(--crest-cutout, var(--card-bg))" stroke-width="4.2" stroke-linejoin="round"/>
+    <path d="${path}" fill="url(#${gradId})" stroke="rgba(255,255,255,0.28)" stroke-width="0.9" stroke-linejoin="round"/>
+    <text x="16" y="${textY}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="${fontSize}" font-weight="900" font-family="Inter, system-ui, sans-serif">${lv}</text>
+  </svg>`;
+}
+
 function buildUserModalBadgesHTML(profile) {
   const c = profile?._contributions;
   if (!c) return "";
@@ -4084,14 +4133,21 @@ function buildUserModalBadgesHTML(profile) {
   return `
     <div class="contrib-modal-badges" aria-label="Earned badges">
       ${unlocked
-        .map(
-          (b) =>
-            `<span class="contrib-modal-badge-pill is-${
-              b.tierKey
-            }" title="${escapeHTML(
-              `${b.name} (${b.tierLabel}) — ${b.value} ${b.unit}`
-            )}">${b.icon} ${escapeHTML(b.name)}</span>`
-        )
+        .map((b) => {
+          const infoText = `${b.icon} ${b.name} (${b.tierLabel}) — ${b.value} ${b.unit}`;
+          return `<button
+            type="button"
+            class="contrib-modal-badge-circle is-${b.tierKey}"
+            onclick="showToast('${escapeForOnclick(infoText)}', 'info')"
+            title="${escapeHTML(infoText)}"
+            aria-label="${escapeHTML(infoText)}"
+          >
+            <span aria-hidden="true">${b.icon}</span>
+            <span class="contrib-badge-stars" aria-hidden="true">${"★".repeat(
+              b.tierIndex
+            )}</span>
+          </button>`;
+        })
         .join("")}
     </div>`;
 }
@@ -4154,6 +4210,8 @@ function resetContributionsState() {
   }
   syncContributorsFilterUI();
 
+  renderSidebarLevelBadge(null);
+
   // Reset Profile Contributions card back to skeleton for next sign-in
   const subEl = document.getElementById("profile-contrib-sub");
   if (subEl) subEl.textContent = "Your database accuracy points & level";
@@ -4200,7 +4258,33 @@ function selectProfileContribBadge(badgeKey) {
   }
 }
 
+function renderSidebarLevelBadge(stats) {
+  const badgeEl = document.getElementById("sidebar-level-badge");
+  if (!badgeEl) return;
+
+  if (!currentUserId || !stats) {
+    badgeEl.className = "sidebar-level-badge hidden";
+    badgeEl.innerHTML = "";
+    badgeEl.removeAttribute("title");
+    badgeEl.removeAttribute("aria-label");
+    return;
+  }
+
+  const lv = getContributorLevelInfo(stats.total_points);
+  const label = `Level ${lv.level} • ${lv.title} (${lv.points.toLocaleString(
+    "en-IN"
+  )} pts)`;
+  badgeEl.className = ["sidebar-level-badge", lv.tierCls]
+    .filter(Boolean)
+    .join(" ");
+  badgeEl.innerHTML = buildLevelCrestSVG(lv.level, "sb");
+  badgeEl.title = label;
+  badgeEl.setAttribute("aria-label", label);
+}
+
 function renderMyProfileContributionsCard(stats, isOffline = false) {
+  renderSidebarLevelBadge(stats);
+
   const bodyEl = document.getElementById("profile-contrib-body");
   const subEl = document.getElementById("profile-contrib-sub");
   if (!bodyEl) return;
@@ -4280,20 +4364,20 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
         isSelected ? "is-selected" : ""
       }"
           onclick="selectProfileContribBadge('${escapeForOnclick(b.key)}')"
+          title="${escapeHTML(`${b.name} (${b.tierLabel}) — ${progText}`)}"
+          aria-label="${escapeHTML(`${b.name}, ${b.tierLabel}, ${progText}`)}"
         >
-          <div class="contrib-badge-top">
+          <span class="contrib-badge-circle">
             <span class="contrib-badge-ico" aria-hidden="true">${b.icon}</span>
-            <span class="contrib-tier-tag">${escapeHTML(b.tierLabel)}</span>
-          </div>
-          <div class="contrib-badge-name">${escapeHTML(b.name)}</div>
-          <div class="contrib-badge-prog">
-            <div class="contrib-badge-bar">
-              <div class="contrib-badge-bar-fill" style="width: ${
-                b.progressPct
-              }%"></div>
-            </div>
-            <span>${escapeHTML(progText)}</span>
-          </div>
+            ${
+              b.tierIndex > 0
+                ? `<span class="contrib-badge-stars" aria-hidden="true">${"★".repeat(
+                    b.tierIndex
+                  )}</span>`
+                : ""
+            }
+          </span>
+          <span class="contrib-badge-name">${escapeHTML(b.name)}</span>
         </button>`;
     })
     .join("");
@@ -4341,9 +4425,12 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
         title="Tap to show or hide contribution details"
       >
         <div class="contrib-level-hero-top">
-          <div class="contrib-level-identity">
-            <div class="contrib-level-crest">L${lv.level}</div>
-            <div class="contrib-level-title-wrap">
+        <div class="contrib-level-identity">
+        <div class="contrib-level-crest">${buildLevelCrestSVG(
+          lv.level,
+          "pf"
+        )}</div>
+        <div class="contrib-level-title-wrap">
               <strong>${escapeHTML(lv.title)}</strong>
               <span>Level ${lv.level} of 10</span>
             </div>

@@ -4772,17 +4772,15 @@ function finishLearnQuiz() {
                   r.Office
                 )}')" title="Double-tap to open in Directory">🏢 ${escapeHTML(
           r.Office
-        )}</span> • <span ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
+        )}</span> • <span class="pin-map-inline${
+          hasCustomMap ? " has-custom-map" : ""
+        }" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
           r.id
         )}', '${escapeForOnclick(r.Pin || "")}')" title="${
           hasCustomMap
             ? "Custom map pin saved — double-tap to open in Google Maps"
             : "Double-tap to open PIN in Google Maps"
-        }">📍 ${escapeHTML(r.Pin || "N/A")}${
-          hasCustomMap
-            ? `<span class="pin-map-dot" aria-hidden="true"></span>`
-            : ""
-        }</span>
+        }">📍 ${escapeHTML(r.Pin || "N/A")}</span>
               </span>
             </div>
           </div>`;
@@ -5153,17 +5151,15 @@ function renderMasteryWeakList(progOverride = null) {
                 record.Office
               )}')" title="Double-tap to open in Directory">🏢 ${escapeHTML(
         record.Office
-      )}</span> • <span ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
+      )}</span> • <span class="pin-map-inline${
+        hasCustomMap ? " has-custom-map" : ""
+      }" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
         record.id
       )}', '${escapeForOnclick(record.Pin || "")}')" title="${
         hasCustomMap
           ? "Custom map pin saved — double-tap to open in Google Maps"
           : "Double-tap to open PIN in Google Maps"
-      }">📍 ${escapeHTML(record.Pin || "N/A")}${
-        hasCustomMap
-          ? `<span class="pin-map-dot" aria-hidden="true"></span>`
-          : ""
-      }</span>
+      }">📍 ${escapeHTML(record.Pin || "N/A")}</span>
             </span>
           </div>
           <span class="mastery-miss-pill">${missText}</span>

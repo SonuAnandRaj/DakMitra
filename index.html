@@ -691,7 +691,13 @@
             onclick="switchDashboardView('profile')"
             title="View Profile"
           >
-            <div class="sidebar-avatar" id="avatar-letter">U</div>
+            <div class="sidebar-avatar-wrap">
+              <div class="sidebar-avatar" id="avatar-letter">U</div>
+              <span
+                id="sidebar-level-badge"
+                class="sidebar-level-badge hidden"
+              ></span>
+            </div>
             <div class="sidebar-user-info">
               <div class="sidebar-name" id="user-name-display">
                 Loading name...
@@ -5172,8 +5178,8 @@
                         Learn) to open the Floating Action Bar (Info, Trick,
                         Verify, Priority, History, Save, Edit, Delete).
                         Double-tap any Office badge to jump to Directory, or
-                        double-tap any PIN to open Google Maps (an emerald dot
-                        marks saved custom pins). Switch
+                        double-tap any PIN to open Google Maps (saved custom map
+                        pins appear in green). Switch
                         <strong>List / Table</strong> or use
                         <strong>Copy / CSV</strong> inside
                         <strong>Search Options</strong>.

@@ -585,6 +585,9 @@ function toggleSidebar() {
   const willOpen = !sidebar.classList.contains("open");
   sidebar.classList.toggle("open");
   document.getElementById("sidebar-overlay").classList.toggle("show");
+  if (willOpen && typeof loadMyProfileContributions === "function") {
+    loadMyProfileContributions(false, false);
+  }
   if (willOpen && !_feedbackBadgeWarmed && navigator.onLine) {
     _feedbackBadgeWarmed = true;
     ensureFeatureScript("js/11-feedback.js").then((ok) => {
