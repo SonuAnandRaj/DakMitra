@@ -26,6 +26,9 @@ const saState = {
   dbSearchTimer: null,
   dbModalOp: "UPDATE",
   dbModalRow: null,
+  usageDays: 30,
+  usageData: null,
+  usageSettingsOpen: false,
 };
 
 function resetSuperadminState() {
@@ -52,6 +55,9 @@ function resetSuperadminState() {
   saState.dbSortCol = null;
   saState.dbSortDir = "desc";
   saState.dbModalRow = null;
+  saState.usageDays = 30;
+  saState.usageData = null;
+  saState.usageSettingsOpen = false;
   document.getElementById("sidebar-superadmin-badge")?.classList.add("hidden");
   document.getElementById("nav-superadmin")?.classList.add("hidden");
   document.getElementById("top-alerts-btn")?.classList.add("hidden");
@@ -95,7 +101,7 @@ function switchSuperadminTab(tab, options = {}) {
   const preserveScroll = Boolean(options?.preserveScroll) && !tabChanged;
   saState.activeTab = tab;
   if (tab !== "users" && saState.bulkMode) toggleSuperadminBulkMode(false);
-  ["controls", "users", "alerts", "database", "audit"].forEach((t) => {
+  ["controls", "users", "alerts", "usage", "database", "audit"].forEach((t) => {
     document
       .getElementById(`sa-tab-${t}`)
       ?.classList.toggle("active", t === tab);
@@ -118,6 +124,9 @@ function switchSuperadminTab(tab, options = {}) {
     loadSuperadminUsers();
   } else if (tab === "alerts") {
     loadSuperadminAlerts(false);
+  } else if (tab === "usage") {
+    syncSuperadminUsageSettingsUI();
+    loadSuperadminUsageAnalytics(false);
   } else if (tab === "database") {
     initSuperadminDbExplorer();
   } else if (tab === "audit") {
@@ -955,6 +964,12 @@ function renderSuperadminUsersList() {
         );
         manageBtns.push(
           `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saPromptPasswordReset('${uid}', '${uname}')">🔑 Reset PW</button>`
+        );
+        manageBtns.push(
+          `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saOpenGrantPlanModal('${uid}', '${uname}')">⭐ Plan</button>`
+        );
+        manageBtns.push(
+          `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saResetUserUsageToday('${uid}', '${uname}')">↺ Reset Quota</button>`
         );
         manageBtns.push(
           u.hide_in_directory
@@ -2501,5 +2516,620 @@ function saAlertVerifyOfficeAdmin(alertId, userId, name) {
       }
     },
     { tone: "verify" }
+  );
+}
+
+// --- TAB 6: USAGE ANALYTICS, QUOTA RULES & PLAN MANAGEMENT ---
+function formatSaEgressKb(kbVal) {
+  const kb = Math.max(0, Number(kbVal || 0));
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  if (kb < 1024 * 1024) return `${(kb / 1024).toFixed(1)} MB`;
+  return `${(kb / (1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatSaDuration(secVal) {
+  const sec = Math.max(0, Number(secVal || 0));
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
+function toggleSuperadminUsageSettings() {
+  const card = document.getElementById("sa-usage-settings-card");
+  const btn = document.getElementById("sa-usage-settings-toggle-btn");
+  if (!card) return;
+  saState.usageSettingsOpen = card.classList.contains("hidden");
+  card.classList.toggle("hidden", !saState.usageSettingsOpen);
+  if (btn) {
+    btn.classList.toggle("dm-btn-primary", saState.usageSettingsOpen);
+    btn.classList.toggle("dm-btn-secondary", !saState.usageSettingsOpen);
+  }
+  if (saState.usageSettingsOpen) {
+    syncSuperadminUsageSettingsUI();
+  }
+}
+
+function syncSuperadminUsageSettingsUI() {
+  if (typeof getUsagePlansConfig !== "function") return;
+  const cfg = getUsagePlansConfig();
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && val !== undefined && val !== null) el.value = String(val);
+  };
+  const setChk = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.checked = Boolean(val);
+  };
+
+  setVal("sa-usage-mode", cfg.mode);
+  setChk("sa-usage-exempt-admins", cfg.exempt_admins);
+  setChk("sa-usage-exempt-office-admins", cfg.exempt_office_admins);
+  setChk("sa-usage-bonus-enabled", cfg.contribution_bonus?.enabled !== false);
+
+  setVal("sa-usage-free-lookups", cfg.free_limits?.lookups ?? 40);
+  setVal("sa-usage-free-learn", cfg.free_limits?.learn ?? 30);
+  setVal("sa-usage-free-ai", cfg.free_limits?.ai_calls ?? 3);
+  setVal("sa-usage-free-refs", cfg.free_limits?.ref_downloads ?? 5);
+
+  setVal("sa-usage-pro-ai", cfg.pro_limits?.ai_calls ?? 25);
+  setVal("sa-usage-pro-refs", cfg.pro_limits?.ref_downloads ?? 50);
+  setVal("sa-usage-offline-grace", cfg.offline_grace_hours ?? 48);
+  setVal("sa-usage-offline-refills", cfg.max_offline_refills ?? 1);
+
+  setVal("sa-usage-upi-id", cfg.pricing?.upi_id || "");
+  setVal("sa-usage-upi-name", cfg.pricing?.upi_name || "DakMitra");
+
+  const plans = cfg.pricing?.plans || [];
+  const p30 = plans.find((p) => Number(p.days) === 30) || plans[0];
+  const p90 = plans.find((p) => Number(p.days) === 90) || plans[1];
+  const p365 = plans.find((p) => Number(p.days) === 365) || plans[2];
+  setVal("sa-usage-price-30", p30?.price_inr ?? 49);
+  setVal("sa-usage-price-90", p90?.price_inr ?? 129);
+  setVal("sa-usage-price-365", p365?.price_inr ?? 399);
+}
+
+async function saveSuperadminUsageConfig() {
+  if (!(await ensureOnline("Connect to internet to save usage rules."))) return;
+  const btn = document.getElementById("sa-usage-cfg-save-btn");
+  if (btn?.classList.contains("is-loading")) return;
+
+  const cur = getUsagePlansConfig();
+  const readInt = (id, fallback, minVal) => {
+    const n = parseInt(document.getElementById(id)?.value, 10);
+    return Number.isFinite(n) ? Math.max(minVal, n) : fallback;
+  };
+
+  const nextMode =
+    document.getElementById("sa-usage-mode")?.value || "track_only";
+  const nextCfg = {
+    ...cur,
+    mode: nextMode,
+    exempt_admins: Boolean(
+      document.getElementById("sa-usage-exempt-admins")?.checked
+    ),
+    exempt_office_admins: Boolean(
+      document.getElementById("sa-usage-exempt-office-admins")?.checked
+    ),
+    offline_grace_hours: readInt("sa-usage-offline-grace", 48, 1),
+    max_offline_refills: readInt("sa-usage-offline-refills", 1, 0),
+    contribution_bonus: {
+      ...cur.contribution_bonus,
+      enabled: Boolean(
+        document.getElementById("sa-usage-bonus-enabled")?.checked
+      ),
+    },
+    free_limits: {
+      lookups: readInt("sa-usage-free-lookups", 40, -1),
+      learn: readInt("sa-usage-free-learn", 30, -1),
+      ai_calls: readInt("sa-usage-free-ai", 3, -1),
+      ref_downloads: readInt("sa-usage-free-refs", 5, -1),
+    },
+    pro_limits: {
+      ...cur.pro_limits,
+      lookups: cur.pro_limits?.lookups ?? -1,
+      learn: cur.pro_limits?.learn ?? -1,
+      ai_calls: readInt("sa-usage-pro-ai", 25, -1),
+      ref_downloads: readInt("sa-usage-pro-refs", 50, -1),
+    },
+    pricing: {
+      upi_id: (document.getElementById("sa-usage-upi-id")?.value || "").trim(),
+      upi_name:
+        (document.getElementById("sa-usage-upi-name")?.value || "").trim() ||
+        "DakMitra",
+      plans: [
+        {
+          id: "pro_30d",
+          label: "Monthly Pro",
+          days: 30,
+          price_inr: readInt("sa-usage-price-30", 49, 1),
+        },
+        {
+          id: "pro_90d",
+          label: "Quarterly Pro",
+          days: 90,
+          price_inr: readInt("sa-usage-price-90", 129, 1),
+          badge: "Popular",
+        },
+        {
+          id: "pro_365d",
+          label: "Yearly Pro",
+          days: 365,
+          price_inr: readInt("sa-usage-price-365", 399, 1),
+          badge: "Best Value",
+        },
+      ],
+    },
+  };
+
+  setButtonState(btn, "loading", "Saving...");
+  const ok = await saveSuperadminSetting("usage_plans_config", nextCfg, true);
+  if (ok) {
+    setButtonState(btn, "success", "Saved Live!");
+    const modeNames = {
+      off: "Off",
+      track_only: "Track Only (Shadow Mode)",
+      soft_warn: "Soft Warnings",
+      hard_limit: "Hard Limits",
+    };
+    showToast(
+      `✅ Usage mode set to ${modeNames[nextMode] || nextMode}!`,
+      "success"
+    );
+    setTimeout(() => setButtonState(btn, "idle"), 1500);
+  } else {
+    setButtonState(btn, "idle");
+  }
+}
+
+function setSuperadminUsageDays(days) {
+  saState.usageDays = [1, 7, 30].includes(Number(days)) ? Number(days) : 30;
+  document.querySelectorAll("[data-sa-udays]").forEach((btn) => {
+    btn.classList.toggle(
+      "active",
+      Number(btn.getAttribute("data-sa-udays")) === saState.usageDays
+    );
+  });
+  if (navigator.vibrate) navigator.vibrate(14);
+  loadSuperadminUsageAnalytics(true);
+}
+
+async function loadSuperadminUsageAnalytics(force = false) {
+  const sumEl = document.getElementById("sa-usage-summary-grid");
+  const listEl = document.getElementById("sa-usage-users-list");
+  if (!sumEl || !listEl) return;
+
+  if (
+    !force &&
+    saState.usageData &&
+    Number(saState.usageData?.summary?.days) === saState.usageDays
+  ) {
+    renderSuperadminUsageSummary();
+    renderSuperadminUsageUsersList();
+    return;
+  }
+
+  if (!(await ensureOnline("Connect to internet to load usage analytics."))) {
+    return;
+  }
+
+  listEl.innerHTML = `<div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>`;
+
+  try {
+    await ensureSupabaseReady();
+    const { data, error } = await supabaseClient.rpc(
+      "superadmin_get_usage_analytics",
+      { p_days: saState.usageDays }
+    );
+    if (error) throw error;
+    saState.usageData = data || { summary: {}, users: [] };
+    renderSuperadminUsageSummary();
+    renderSuperadminUsageUsersList();
+  } catch (err) {
+    listEl.innerHTML = `<div class="list-empty" style="color:#ef4444;">${escapeHTML(
+      err.message
+    )}</div>`;
+  }
+}
+
+function renderSuperadminUsageSummary() {
+  const sumEl = document.getElementById("sa-usage-summary-grid");
+  if (!sumEl) return;
+
+  const s = saState.usageData?.summary || {};
+  const cfg = getUsagePlansConfig();
+  const days = Number(s.days || saState.usageDays || 30);
+  const periodLabel = days === 1 ? "Today (IST)" : `Last ${days}d`;
+  const totalLookups =
+    Number(s.search_lookups || 0) + Number(s.directory_lookups || 0);
+  const egressKb = Number(s.est_egress_kb || 0);
+  const egressPct = Math.min(100, (egressKb / 5242880) * 100).toFixed(1);
+
+  const modeLabels = {
+    off: "⏸️ Off",
+    track_only: "👁️ Shadow Mode",
+    soft_warn: "⚠️ Soft Warn",
+    hard_limit: "🔒 Hard Limit",
+  };
+
+  sumEl.innerHTML = `
+    <div class="sa-usage-kpi-tile is-egress">
+      <span>☁️ Est. Egress (${periodLabel})</span>
+      <strong>${escapeHTML(formatSaEgressKb(egressKb))}</strong>
+      <small>${egressPct}% of 5 GB cap • ${escapeHTML(
+    modeLabels[cfg.mode] || cfg.mode
+  )}</small>
+    </div>
+    <div class="sa-usage-kpi-tile">
+      <span>👥 Active Users</span>
+      <strong>${Number(s.active_users_today || 0)} today</strong>
+      <small>${Number(s.active_users_period || 0)} in ${periodLabel}</small>
+    </div>
+    <div class="sa-usage-kpi-tile">
+      <span>🔍 Lookups</span>
+      <strong>${totalLookups.toLocaleString("en-IN")}</strong>
+      <small>${Number(s.search_lookups || 0)} Search • ${Number(
+    s.directory_lookups || 0
+  )} Dir</small>
+    </div>
+    <div class="sa-usage-kpi-tile">
+      <span>🎓 Learn &amp; Quiz</span>
+      <strong>${Number(s.learn_actions || 0).toLocaleString("en-IN")}</strong>
+      <small>⏱ ${escapeHTML(
+        formatSaDuration(s.active_seconds || 0)
+      )} active</small>
+    </div>
+    <div class="sa-usage-kpi-tile">
+      <span>✨ AI Calls</span>
+      <strong>${Number(s.ai_calls || 0).toLocaleString("en-IN")}</strong>
+      <small>Gemini Edge Function</small>
+    </div>
+    <div class="sa-usage-kpi-tile">
+      <span>📎 Uncached Files</span>
+      <strong>${Number(s.ref_downloads || 0).toLocaleString("en-IN")}</strong>
+      <small>${Number(s.server_reads || 0)} reads • ${Number(
+    s.db_writes || 0
+  )} writes</small>
+    </div>`;
+}
+
+function renderSuperadminUsageUsersList() {
+  const listEl = document.getElementById("sa-usage-users-list");
+  if (!listEl) return;
+
+  const users = Array.isArray(saState.usageData?.users)
+    ? saState.usageData.users
+    : [];
+  const q = (document.getElementById("sa-usage-users-search")?.value || "")
+    .trim()
+    .toLowerCase();
+
+  const filtered = users.filter((u) => {
+    if (!q) return true;
+    const planCode = u.plan?.effective_plan || u.plan?.plan_code || "free";
+    const hay = `${u.name || ""} ${u.employee_id || ""} ${
+      u.designation || ""
+    } ${planCode}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="list-empty">No matching user usage records.</div>`;
+    return;
+  }
+
+  const isToday = saState.usageDays === 1;
+
+  listEl.innerHTML = filtered
+    .map((u) => {
+      const uid = escapeForOnclick(u.user_id);
+      const uname = escapeForOnclick(u.name || "User");
+      const plan = u.plan || {};
+      const effPlan = plan.is_exempt
+        ? "unlimited"
+        : String(plan.effective_plan || "free");
+      const planCls =
+        effPlan === "unlimited"
+          ? "is-unlimited"
+          : effPlan === "pro"
+          ? "is-pro"
+          : "";
+      let planText =
+        effPlan === "unlimited"
+          ? plan.is_exempt
+            ? "🛡️ Exempt"
+            : "✓ Unlimited"
+          : effPlan === "pro"
+          ? "⭐ Pro"
+          : "Free";
+      if (effPlan === "pro" && plan.expires_at) {
+        const expStr = new Date(plan.expires_at).toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+        });
+        planText += ` (till ${expStr})`;
+      }
+
+      const lookups = isToday ? u.today_lookups : u.period_lookups;
+      const learn = isToday ? u.today_learn : u.period_learn;
+      const ai = isToday ? u.today_ai : u.period_ai;
+      const refs = isToday ? u.today_refs : u.period_refs;
+      const secs = isToday ? u.today_seconds : u.period_seconds;
+
+      return `
+        <div class="sa-user-card">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div style="min-width:0; flex:1;">
+              <strong style="font-size:14.5px; color:var(--text);">${escapeHTML(
+                u.name || "Unnamed"
+              )}</strong>
+              <div style="font-size:11.5px; color:var(--text-light); margin-top:2px;">
+                🆔 ${escapeHTML(u.employee_id || "No ID")} • ${escapeHTML(
+        u.designation || "Employee"
+      )}
+              </div>
+            </div>
+            <span class="sa-plan-pill ${planCls}">${escapeHTML(planText)}</span>
+          </div>
+
+          <div class="sa-usage-user-metrics">
+            <span class="sa-meta-tag">🔍 ${Number(lookups || 0)} lookups</span>
+            <span class="sa-meta-tag">🎓 ${Number(learn || 0)} learn</span>
+            <span class="sa-meta-tag">✨ ${Number(ai || 0)} AI</span>
+            <span class="sa-meta-tag">📎 ${Number(refs || 0)} files</span>
+            <span class="sa-meta-tag">☁️ ${escapeHTML(
+              formatSaEgressKb(u.period_egress_kb || 0)
+            )}</span>
+            <span class="sa-meta-tag">⏱ ${escapeHTML(
+              formatSaDuration(secs || 0)
+            )}</span>
+          </div>
+
+          <div class="sa-user-actions">
+            <button
+              type="button"
+              class="dm-btn dm-btn-primary dm-btn-sm"
+              style="flex:1;"
+              onclick="saOpenGrantPlanModal('${uid}', '${uname}')"
+            >⭐ Manage Plan</button>
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary dm-btn-sm"
+              onclick="saResetUserUsageToday('${uid}', '${uname}')"
+            >↺ Reset Today</button>
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
+function formatSaPlanMetaHTML(planObj) {
+  const code = String(planObj?.plan_code || "free").toUpperCase();
+  const expStr = planObj?.expires_at
+    ? new Date(planObj.expires_at).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "";
+  const expVerb = planObj?.is_expired ? "expired" : "expires";
+  const exemptTag = planObj?.is_exempt ? " • Exempt" : "";
+  return `Current: <b>${escapeHTML(code)}</b>${
+    expStr ? ` (${expVerb} ${escapeHTML(expStr)})` : ""
+  }${exemptTag}`;
+}
+
+function saOpenGrantPlanModal(userId, userName) {
+  const uEntry = (saState.usageData?.users || []).find(
+    (u) => String(u.user_id) === String(userId)
+  );
+  const hasCachedPlan = Boolean(uEntry);
+  const curPlan = uEntry?.plan || null;
+  const curCode = curPlan?.plan_code || "free";
+
+  let planDraft = curCode === "unlimited" ? "unlimited" : "pro";
+  let daysDraft = 30;
+  let refDraft = curPlan?.payment_ref || "";
+
+  const currentMetaHtml = hasCachedPlan
+    ? formatSaPlanMetaHTML(curPlan)
+    : `Current: <b>Loading...</b>`;
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">👤 ${escapeHTML(
+        userName || "User"
+      )}</div>
+      <div class="confirm-hero-meta">
+        <span id="sa-plan-current-meta">${currentMetaHtml}</span>
+      </div>
+    </div>
+
+    <div class="input-group" style="margin-bottom: 8px;">
+      <label for="sa-plan-select">Plan Tier</label>
+      <select id="sa-plan-select">
+        <option value="pro" ${
+          planDraft === "pro" ? "selected" : ""
+        }>⭐ Pro Plan (Higher Limits)</option>
+        <option value="unlimited" ${
+          planDraft === "unlimited" ? "selected" : ""
+        }>✓ Unlimited Plan</option>
+        <option value="free">🆓 Free Plan (Revoke Paid)</option>
+      </select>
+    </div>
+
+    <div id="sa-plan-dur-wrap" class="input-group" style="margin-bottom: 8px;">
+      <label for="sa-plan-days-input">Duration (Days — leave blank for no expiry)</label>
+      <input
+        type="number"
+        inputmode="numeric"
+        id="sa-plan-days-input"
+        min="1"
+        max="3650"
+        value="30"
+        placeholder="e.g. 30 (extends active Pro)"
+      />
+      <div class="sa-plan-duration-pills">
+        <button type="button" class="appr-mini-pill active" data-sa-pdays="30">+30d</button>
+        <button type="button" class="appr-mini-pill" data-sa-pdays="90">+90d</button>
+        <button type="button" class="appr-mini-pill" data-sa-pdays="365">+365d</button>
+        <button type="button" class="appr-mini-pill" data-sa-pdays="">Lifetime</button>
+      </div>
+    </div>
+
+    <div class="input-group" style="margin-bottom: 0;">
+      <label for="sa-plan-ref-input">UPI / Payment Ref (Optional)</label>
+      <input
+        type="text"
+        id="sa-plan-ref-input"
+        maxlength="160"
+        value="${escapeHTML(refDraft)}"
+        placeholder="e.g. UPI UTR / WhatsApp ref"
+        autocomplete="off"
+      />
+    </div>`;
+
+  showCustomConfirm(
+    `Manage Plan`,
+    "Grant, extend, or revoke a user's DakMitra plan.",
+    "Save Plan",
+    async () => {
+      if (!(await ensureOnline("Connect to internet to update user plan."))) {
+        return;
+      }
+      try {
+        await ensureSupabaseReady();
+        const { error } = await supabaseClient.rpc("superadmin_set_user_plan", {
+          p_target_user_id: userId,
+          p_plan_code: planDraft,
+          p_duration_days:
+            planDraft === "free" ? null : daysDraft > 0 ? daysDraft : null,
+          p_payment_ref: refDraft || null,
+        });
+        if (error) throw error;
+        showToast(
+          planDraft === "free"
+            ? `🆓 ${userName} moved to Free plan.`
+            : `⭐ ${planDraft.toUpperCase()} plan activated for ${userName}!`,
+          "success"
+        );
+        if (saState.usageData) loadSuperadminUsageAnalytics(true);
+      } catch (err) {
+        showToast("❌ " + err.message, "error");
+      }
+    },
+    {
+      tone: "priority",
+      bodyHtml,
+      onReady: ({ bodyEl }) => {
+        const sel = bodyEl?.querySelector("#sa-plan-select");
+        const durWrap = bodyEl?.querySelector("#sa-plan-dur-wrap");
+        const daysInp = bodyEl?.querySelector("#sa-plan-days-input");
+        const refInp = bodyEl?.querySelector("#sa-plan-ref-input");
+        const metaEl = bodyEl?.querySelector("#sa-plan-current-meta");
+        const pills = bodyEl?.querySelectorAll("[data-sa-pdays]") || [];
+
+        let userTouchedPlan = false;
+        let userTouchedRef = false;
+
+        const syncDurVis = () => {
+          planDraft = sel?.value || "pro";
+          durWrap?.classList.toggle("hidden", planDraft === "free");
+        };
+        sel?.addEventListener("change", () => {
+          userTouchedPlan = true;
+          syncDurVis();
+        });
+        daysInp?.addEventListener("input", () => {
+          const n = parseInt(daysInp.value, 10);
+          daysDraft = Number.isFinite(n) && n > 0 ? n : 0;
+          pills.forEach((p) => {
+            p.classList.toggle(
+              "active",
+              String(daysDraft || "") === p.getAttribute("data-sa-pdays")
+            );
+          });
+        });
+        pills.forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const v = btn.getAttribute("data-sa-pdays");
+            daysDraft = v ? parseInt(v, 10) : 0;
+            if (daysInp) daysInp.value = v || "";
+            pills.forEach((p) => p.classList.toggle("active", p === btn));
+          });
+        });
+        refInp?.addEventListener("input", () => {
+          userTouchedRef = true;
+          refDraft = refInp.value.trim();
+        });
+        syncDurVis();
+
+        if (!hasCachedPlan && metaEl) {
+          (async () => {
+            if (!navigator.onLine) {
+              metaEl.innerHTML = `Current: <b>Unknown (offline)</b>`;
+              return;
+            }
+            try {
+              await ensureSupabaseReady();
+              const { data, error } = await supabaseClient.rpc(
+                "superadmin_get_usage_analytics",
+                { p_days: saState.usageDays }
+              );
+              if (error) throw error;
+              saState.usageData = data || { summary: {}, users: [] };
+              if (!bodyEl?.isConnected) return;
+              const freshEntry = (saState.usageData.users || []).find(
+                (u) => String(u.user_id) === String(userId)
+              );
+              const freshPlan = freshEntry?.plan || null;
+              metaEl.innerHTML = formatSaPlanMetaHTML(freshPlan);
+              if (
+                !userTouchedPlan &&
+                sel &&
+                freshPlan?.plan_code === "unlimited"
+              ) {
+                sel.value = "unlimited";
+                syncDurVis();
+              }
+              if (!userTouchedRef && refInp && freshPlan?.payment_ref) {
+                refInp.value = freshPlan.payment_ref;
+                refDraft = freshPlan.payment_ref;
+              }
+            } catch (_) {
+              if (bodyEl?.isConnected) {
+                metaEl.innerHTML = `Current: <b>FREE</b>`;
+              }
+            }
+          })();
+        }
+      },
+    }
+  );
+}
+
+function saResetUserUsageToday(userId, userName) {
+  showCustomConfirm(
+    `Reset Today's Quota?`,
+    `Clear today's usage counters for ${userName} so they get a fresh daily quota immediately?`,
+    "Reset Today",
+    async () => {
+      if (!(await ensureOnline("Connect to internet to reset quota."))) return;
+      try {
+        await ensureSupabaseReady();
+        const { error } = await supabaseClient.rpc(
+          "superadmin_reset_user_usage",
+          { p_target_user_id: userId }
+        );
+        if (error) throw error;
+        showToast(`↺ Today's quota reset for ${userName}!`, "success");
+        if (saState.usageData) loadSuperadminUsageAnalytics(true);
+      } catch (err) {
+        showToast("❌ " + err.message, "error");
+      }
+    },
+    { tone: "primary" }
   );
 }

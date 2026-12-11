@@ -968,6 +968,9 @@ function switchDashboardView(viewId) {
   document.getElementById("nav-" + viewId)?.classList.add("active");
   document.getElementById("bottom-nav-" + viewId)?.classList.add("active");
   updateAppBarHeader(viewId);
+  if (typeof setActiveUsageArea === "function") {
+    setActiveUsageArea(viewId);
+  }
 
   if (
     document.activeElement &&
@@ -1222,6 +1225,9 @@ function switchDashboardView(viewId) {
     if (typeof loadMyProfileContributions === "function") {
       loadMyProfileContributions(false);
     }
+    if (typeof renderUsagePlanUI === "function") {
+      renderUsagePlanUI();
+    }
     restoreViewScrollPosition("profile");
   }
 
@@ -1460,6 +1466,7 @@ function renderDirectoryLink(
     "history-modal-overlay": "closeHistoryModal",
     "user-profile-modal-overlay": "closeUserProfileModal",
     "contrib-guide-modal-overlay": "closeContribGuideModal",
+    "quota-plan-modal-overlay": "closeQuotaPlanModal",
     "mnemonic-recall-modal-overlay": "closeMnemonicRecallModal",
     "mnemonic-editor-modal-overlay": "closeMnemonicEditorModal",
     "sa-db-modal-overlay": "closeSuperadminDbModal",

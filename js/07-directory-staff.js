@@ -187,6 +187,154 @@ function hasActiveDirectoryUniversalFilter() {
 }
 let directoryActiveSmartOfficeFilter = null;
 let directorySearchDebounceTimer = null;
+let directoryQuotaTimer = null;
+let lastTrackedDirectoryLookupKey = "";
+let lastDirectoryQuotaPromptMs = 0;
+
+function buildCurrentDirectoryLookupKey() {
+  const { rawInput, filterVal, filterOffice, filterPin } =
+    getDirectorySearchState();
+  if (rawInput.length < 2 && !filterOffice && !filterPin) return "";
+  return `${rawInput.toLowerCase()}|${filterVal}|${filterOffice.toLowerCase()}|${filterPin.toLowerCase()}`;
+}
+
+function getDirectoryQuotaLockState() {
+  if (
+    typeof getUsagePlansConfig !== "function" ||
+    typeof getQuotaSnapshot !== "function" ||
+    !currentUserId
+  ) {
+    return null;
+  }
+  const cfg = getUsagePlansConfig();
+  if (cfg.mode !== "hard_limit") return null;
+  const snap = getQuotaSnapshot();
+  if (snap.isExempt) return null;
+  if (snap.offlineLocked || snap.buckets?.lookups?.exhausted) {
+    return snap;
+  }
+  return null;
+}
+
+function openDirectoryQuotaSheet() {
+  if (typeof openSearchQuotaSheet === "function") {
+    return openSearchQuotaSheet("lookups", "Daily Lookups");
+  }
+  if (typeof getQuotaSnapshot !== "function") return;
+  const snap = getQuotaSnapshot();
+  const b = snap.buckets?.lookups || { used: 0, limit: 0 };
+  const payload = snap.offlineLocked
+    ? {
+        reason: "OFFLINE_VERIFY_REQUIRED",
+        bucket: "lookups",
+        message: snap.offlineReason,
+        snapshot: snap,
+      }
+    : {
+        reason: "QUOTA_EXCEEDED",
+        bucket: "lookups",
+        label: "Daily Lookups",
+        used: b.used,
+        limit: b.limit,
+        refillText: snap.refillText,
+        snapshot: snap,
+      };
+  if (typeof window.onQuotaBlocked === "function") {
+    window.onQuotaBlocked(payload);
+  } else {
+    showToast(
+      snap.offlineLocked
+        ? `📴 ${snap.offlineReason}`
+        : `⏳ Daily Lookups quota reached (${b.used}/${b.limit}). Refills in ${snap.refillText}.`,
+      "warning"
+    );
+  }
+}
+
+function renderDirectoryQuotaBlockedCard(snap) {
+  const contentDiv = ensureDirectoryShellMounted();
+  const sentinel = document.getElementById("directory-sentinel");
+  if (!contentDiv) return;
+
+  directoryDomPatchState.mode = "empty";
+  directoryDomPatchState.emptySig = "";
+  directoryDomPatchState.cardOrder = [];
+  directoryDomPatchState.cardSigs.clear();
+  directoryCurrentPage = 0;
+  if (sentinel) sentinel.style.display = "none";
+
+  const b = snap?.buckets?.lookups || { used: 0, limit: 0 };
+  const msg = snap?.offlineLocked
+    ? `📴 ${escapeHTML(
+        snap.offlineReason ||
+          "Connect briefly to the internet to refresh your quota."
+      )}`
+    : `⏳ Daily lookup limit reached (${escapeHTML(
+        String(b.used)
+      )}/${escapeHTML(String(b.limit))}). Refills in ${escapeHTML(
+        snap?.refillText || "midnight IST"
+      )}.`;
+
+  contentDiv.innerHTML = `
+    <div class="list-empty" style="gap: 10px;">
+      <span>${msg}</span>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+        <button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="openDirectoryQuotaSheet()">⭐ View Plan &amp; Quota</button>
+        <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="resetAllDirectorySearchAndFilters(false)">Clear Search</button>
+      </div>
+    </div>`;
+
+  const displayArea = document.getElementById("directory-display-area");
+  if (displayArea) displayArea.scrollTop = 0;
+}
+
+function commitDirectoryQuotaLookup(keyOverride = null) {
+  clearTimeout(directoryQuotaTimer);
+  directoryQuotaTimer = null;
+  if (typeof trackAndCheckQuota !== "function") return;
+  const key =
+    keyOverride !== null ? keyOverride : buildCurrentDirectoryLookupKey();
+  if (!key || key === lastTrackedDirectoryLookupKey) return;
+  const res = trackAndCheckQuota("directory", 1);
+  if (res && res.allowed !== false) {
+    lastTrackedDirectoryLookupKey = key;
+  }
+}
+
+function scheduleDirectoryQuotaCommit(lookupKey, delayMs = 900) {
+  clearTimeout(directoryQuotaTimer);
+  directoryQuotaTimer = null;
+  if (!lookupKey || lookupKey === lastTrackedDirectoryLookupKey) return;
+  directoryQuotaTimer = setTimeout(
+    () => commitDirectoryQuotaLookup(lookupKey),
+    delayMs
+  );
+}
+
+(function initDirectoryQuotaListeners() {
+  const dirArea = document.getElementById("directory-display-area");
+  if (!dirArea) return;
+  dirArea.addEventListener(
+    "scroll",
+    () => {
+      if (dirArea.scrollTop > 10) commitDirectoryQuotaLookup();
+    },
+    { passive: true }
+  );
+  dirArea.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (
+        e.target.closest(
+          ".directory-address-chip, .directory-card, .dir-table-row"
+        )
+      ) {
+        commitDirectoryQuotaLookup();
+      }
+    },
+    { passive: true }
+  );
+})();
 
 let directoryViewMode = "cards";
 
@@ -596,6 +744,9 @@ function clearAllDirectorySearchFilters(shouldRefresh = true) {
 function resetAllDirectorySearchAndFilters(focusSearch = false) {
   closeAllDirectoryActionTrays();
   clearTimeout(directorySearchDebounceTimer);
+  clearTimeout(directoryQuotaTimer);
+  directoryQuotaTimer = null;
+  lastTrackedDirectoryLookupKey = "";
   if (
     typeof stopActiveVoiceSearch === "function" &&
     document.getElementById("dir-mic-btn")?.classList.contains("listening")
@@ -1330,6 +1481,29 @@ function applyDirectoryFilters(options = {}) {
   const searchBox = document.getElementById("directory-filter-input");
   if (searchBox) searchBox.inputMode = filterVal === "pin" ? "numeric" : "text";
 
+  const hasLookupInput = Boolean(rawInput || filterOffice || filterPin);
+  const lockSnap = hasLookupInput ? getDirectoryQuotaLockState() : null;
+  if (lockSnap) {
+    clearTimeout(directoryQuotaTimer);
+    directoryQuotaTimer = null;
+    directoryActiveCleanQuery = "";
+    directoryActiveSmartOfficeFilter = null;
+    directoryFilteredData = [];
+    updateDirectoryActiveFilterIndicators();
+    updateDirectoryFilterUI([], []);
+    renderDirectoryQuotaBlockedCard(lockSnap);
+    if (!preserveScroll) {
+      const modalOpen = document
+        .getElementById("quota-plan-modal-overlay")
+        ?.classList.contains("show");
+      if (!modalOpen && Date.now() - lastDirectoryQuotaPromptMs > 1500) {
+        lastDirectoryQuotaPromptMs = Date.now();
+        trackAndCheckQuota("directory", 1);
+      }
+    }
+    return;
+  }
+
   let searchMatchedOffices = [];
 
   if (!rawInput && !filterOffice && !filterPin) {
@@ -1366,6 +1540,19 @@ function applyDirectoryFilters(options = {}) {
   }
 
   updateDirectoryActiveFilterIndicators();
+
+  const currentLookupKey = buildCurrentDirectoryLookupKey();
+  if (!currentLookupKey) {
+    clearTimeout(directoryQuotaTimer);
+    directoryQuotaTimer = null;
+    lastTrackedDirectoryLookupKey = "";
+  } else if (!preserveScroll) {
+    if (options?.immediate) {
+      commitDirectoryQuotaLookup(currentLookupKey);
+    } else {
+      scheduleDirectoryQuotaCommit(currentLookupKey, 900);
+    }
+  }
 
   const isUniversalFiltered = hasActiveDirectoryUniversalFilter();
 
@@ -1775,6 +1962,7 @@ function filterDirectory(hidePanels = false, options = {}) {
     preserveScroll: false,
     minPages: 1,
     saveHistory: Boolean(options?.saveHistory),
+    immediate: Boolean(hidePanels),
   });
 }
 
@@ -1791,6 +1979,9 @@ function toggleDirClearBtn() {
 
 function clearDirectoryFilter() {
   clearTimeout(directorySearchDebounceTimer);
+  clearTimeout(directoryQuotaTimer);
+  directoryQuotaTimer = null;
+  lastTrackedDirectoryLookupKey = "";
   if (
     typeof stopActiveVoiceSearch === "function" &&
     document.getElementById("dir-mic-btn")?.classList.contains("listening")

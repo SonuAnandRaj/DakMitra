@@ -79,6 +79,26 @@ Deno.serve(async (req) => {
       });
     }
 
+    // Track & enforce daily AI Search quota (respects live mode & exemptions)
+    const { data: quotaCheck, error: quotaErr } = await supabase.rpc(
+      "consume_server_quota",
+      { p_bucket: "ai_calls", p_amount: 1, p_egress_kb: 12 }
+    );
+    if (!quotaErr && quotaCheck && quotaCheck.allowed === false) {
+      return new Response(
+        JSON.stringify({
+          error:
+            "Daily AI Search quota reached. Upgrade your plan or wait for midnight refill.",
+          code: "QUOTA_EXCEEDED",
+          quota: quotaCheck,
+        }),
+        {
+          status: 429,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
+
     const geoHints = Array.isArray(body.geoHints)
       ? body.geoHints
           .slice(0, 10)
@@ -185,10 +205,13 @@ Exact JSON format:
             .join("")
             .trim() || "[]";
 
-        return new Response(JSON.stringify({ text: rawText, model }), {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({ text: rawText, model, quota: quotaCheck || null }),
+          {
+            status: 200,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          }
+        );
       }
 
       const errData = await res.json().catch(() => ({}));

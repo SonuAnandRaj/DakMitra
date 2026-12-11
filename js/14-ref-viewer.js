@@ -260,6 +260,13 @@ function closeRefViewerModal() {
   refViewerState.openSeq++;
   document.getElementById("ref-viewer-modal-overlay")?.classList.remove("show");
   cleanupRefViewerResources();
+  if (typeof setActiveUsageArea === "function") {
+    const activeViewId =
+      document
+        .querySelector(".view-section.active")
+        ?.id?.replace(/^view-/, "") || "search";
+    setActiveUsageArea(activeViewId);
+  }
   refViewerState.refFiles = [];
   refViewerState.activeRefIndex = 0;
   const vp = document.getElementById("refv-viewport");
@@ -569,6 +576,9 @@ async function openRefViewerModal({
   if (overlayEl && !overlayEl.classList.contains("show")) {
     overlayEl.classList.add("show");
   }
+  if (typeof setActiveUsageArea === "function") {
+    setActiveUsageArea("ref_viewer");
+  }
   if (navigator.vibrate) navigator.vibrate(14);
 
   // Load batch addresses in parallel with file fetch
@@ -621,6 +631,10 @@ async function openRefViewerModal({
     }
   } catch (err) {
     if (seq !== refViewerState.openSeq) return;
+    if (err?.code === "QUOTA_EXCEEDED") {
+      closeRefViewerModal();
+      return;
+    }
     if (subEl) subEl.textContent = "Could not load file";
     if (vp) {
       vp.innerHTML = `
@@ -652,6 +666,15 @@ async function loadRefFileBlobCacheFirst(path, name, mime) {
     throw new Error("Offline and this file is not cached yet.");
   }
 
+  if (typeof requestServerQuota === "function") {
+    const qRes = await requestServerQuota("ref_downloads", 1, 0);
+    if (!qRes.allowed) {
+      const qErr = new Error("Daily reference file download limit reached.");
+      qErr.code = "QUOTA_EXCEEDED";
+      throw qErr;
+    }
+  }
+
   const cacheKey = `${path}|view`;
   const cachedSigned = batchReferenceSignedUrlCache.get(cacheKey);
   let signedUrl =
@@ -680,6 +703,13 @@ async function loadRefFileBlobCacheFirst(path, name, mime) {
   }
   const blob = await res.blob();
   const resolvedMime = mime || blob.type || "";
+  if (typeof trackUsageMetric === "function") {
+    trackUsageMetric(
+      "server_reads",
+      1,
+      Math.max(1, Math.round((blob.size || 0) / 1024))
+    );
+  }
   await putCachedRefFile(path, blob, { name, mime: resolvedMime });
 
   return { blob, mime: resolvedMime, fromCache: false };

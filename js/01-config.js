@@ -294,6 +294,54 @@ const DEFAULT_APP_CONFIG = {
     whatsapp: "",
     note: "",
   },
+  usage_plans_config: {
+    mode: "track_only",
+    exempt_admins: true,
+    exempt_office_admins: false,
+    offline_grace_hours: 48,
+    max_offline_refills: 1,
+    warn_threshold_pct: 80,
+    contribution_bonus: {
+      enabled: true,
+      per_verify_lookups: 3,
+      per_approved_edit_lookups: 10,
+      per_approved_add_lookups: 15,
+      max_daily_bonus_lookups: 50,
+    },
+    free_limits: {
+      lookups: 40,
+      learn: 30,
+      ai_calls: 3,
+      ref_downloads: 5,
+    },
+    pro_limits: {
+      lookups: -1,
+      learn: -1,
+      ai_calls: 25,
+      ref_downloads: 50,
+    },
+    pricing: {
+      upi_id: "",
+      upi_name: "DakMitra",
+      plans: [
+        { id: "pro_30d", label: "Monthly Pro", days: 30, price_inr: 49 },
+        {
+          id: "pro_90d",
+          label: "Quarterly Pro",
+          days: 90,
+          price_inr: 129,
+          badge: "Popular",
+        },
+        {
+          id: "pro_365d",
+          label: "Yearly Pro",
+          days: 365,
+          price_inr: 399,
+          badge: "Best Value",
+        },
+      ],
+    },
+  },
   community_vote_threshold: 5,
 };
 
@@ -380,6 +428,62 @@ function getSupportContactConfig() {
     phoneEnabled,
     whatsappEnabled,
     hasAnyChannel: emailEnabled || phoneEnabled || whatsappEnabled,
+  };
+}
+
+function getUsagePlansConfig() {
+  const def = DEFAULT_APP_CONFIG.usage_plans_config;
+  const raw =
+    appConfig &&
+    appConfig.usage_plans_config &&
+    typeof appConfig.usage_plans_config === "object"
+      ? appConfig.usage_plans_config
+      : {};
+  const modeRaw = String(raw.mode || def.mode).toLowerCase();
+  const mode = ["off", "track_only", "soft_warn", "hard_limit"].includes(
+    modeRaw
+  )
+    ? modeRaw
+    : "track_only";
+
+  return {
+    ...def,
+    ...raw,
+    mode,
+    exempt_admins: isConfigFlagEnabled(raw.exempt_admins, true),
+    exempt_office_admins: isConfigFlagEnabled(raw.exempt_office_admins, false),
+    offline_grace_hours: Math.max(
+      1,
+      Number(raw.offline_grace_hours) || def.offline_grace_hours
+    ),
+    max_offline_refills: Math.max(
+      0,
+      Number(raw.max_offline_refills ?? def.max_offline_refills)
+    ),
+    warn_threshold_pct: Math.min(
+      99,
+      Math.max(50, Number(raw.warn_threshold_pct) || def.warn_threshold_pct)
+    ),
+    contribution_bonus: {
+      ...def.contribution_bonus,
+      ...(raw.contribution_bonus || {}),
+    },
+    free_limits: {
+      ...def.free_limits,
+      ...(raw.free_limits || {}),
+    },
+    pro_limits: {
+      ...def.pro_limits,
+      ...(raw.pro_limits || {}),
+    },
+    pricing: {
+      ...def.pricing,
+      ...(raw.pricing || {}),
+      plans:
+        Array.isArray(raw.pricing?.plans) && raw.pricing.plans.length > 0
+          ? raw.pricing.plans
+          : def.pricing.plans,
+    },
   };
 }
 

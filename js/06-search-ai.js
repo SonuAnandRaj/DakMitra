@@ -177,6 +177,10 @@ function resetAllSearchAndFilters() {
   searchHistorySaveTimer = null;
   lastCommittedSearchTerm = "";
 
+  clearTimeout(searchQuotaTimer);
+  searchQuotaTimer = null;
+  lastTrackedSearchLookupKey = "";
+
   searchActiveFilters.clear();
   searchRefOnly = false;
   searchFavOnly = false;
@@ -1485,6 +1489,31 @@ function triggerSearch(hidePanels = false, options = {}) {
   const filterOffice = getLockedOfficeInputValue("filter-office");
   const filterPin = document.getElementById("filter-pin").value.trim();
 
+  const hasLookupInput = Boolean(searchInput || filterOffice || filterPin);
+  const lockSnap = hasLookupInput ? getSearchQuotaLockState() : null;
+  if (lockSnap) {
+    window.isVoiceSearch = false;
+    clearTimeout(searchQuotaTimer);
+    searchQuotaTimer = null;
+    searchUnfilteredResults = [];
+    currentFilteredData = [];
+    window.activeCleanSearchQuery = "";
+    window.activeSmartOfficeFilter = null;
+    updateActiveFilterIndicators();
+    updateSearchUniversalFilterUI([]);
+    renderSearchQuotaBlockedCard(lockSnap);
+    if (!silent) {
+      const modalOpen = document
+        .getElementById("quota-plan-modal-overlay")
+        ?.classList.contains("show");
+      if (!modalOpen && Date.now() - lastSearchQuotaPromptMs > 1500) {
+        lastSearchQuotaPromptMs = Date.now();
+        trackAndCheckQuota("search", 1);
+      }
+    }
+    return;
+  }
+
   const outcome = runPostalSearchEngine({
     rawInput: searchInput,
     filterVal,
@@ -1507,6 +1536,19 @@ function triggerSearch(hidePanels = false, options = {}) {
     commitCurrentSearchToHistory();
   } else if (!silent) {
     scheduleSearchHistoryCommit(1200);
+  }
+
+  const currentLookupKey = buildCurrentSearchLookupKey();
+  if (!currentLookupKey) {
+    clearTimeout(searchQuotaTimer);
+    searchQuotaTimer = null;
+    lastTrackedSearchLookupKey = "";
+  } else if (!silent) {
+    if (hidePanels || window.isVoiceSearch) {
+      commitSearchQuotaLookup(currentLookupKey);
+    } else {
+      scheduleSearchQuotaCommit(currentLookupKey, 900);
+    }
   }
 
   searchUnfilteredResults = outcome.results;
@@ -1586,6 +1628,9 @@ function clearSearchInput() {
   const searchInput = document.getElementById("search-input");
   searchInput.value = "";
   document.getElementById("clear-search-btn").classList.add("hidden");
+  clearTimeout(searchQuotaTimer);
+  searchQuotaTimer = null;
+  lastTrackedSearchLookupKey = "";
   triggerSearch();
   searchInput.focus();
 }
@@ -2718,6 +2763,130 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
   setupSearchObserver();
 }
 
+// --- SEARCH QUOTA HELPERS (Settled Lookup Tracking & Hard-Limit Card) ---
+let searchQuotaTimer = null;
+let lastTrackedSearchLookupKey = "";
+let lastSearchQuotaPromptMs = 0;
+
+function buildCurrentSearchLookupKey() {
+  const q = document.getElementById("search-input")?.value.trim() || "";
+  const filterVal =
+    document.querySelector('input[name="searchFilter"]:checked')?.value ||
+    "address";
+  const filterOffice = getLockedOfficeInputValue("filter-office");
+  const filterPin = document.getElementById("filter-pin")?.value.trim() || "";
+  if (q.length < 2 && !filterOffice && !filterPin) return "";
+  return `${q.toLowerCase()}|${filterVal}|${filterOffice.toLowerCase()}|${filterPin.toLowerCase()}`;
+}
+
+function getSearchQuotaLockState() {
+  if (
+    typeof getUsagePlansConfig !== "function" ||
+    typeof getQuotaSnapshot !== "function" ||
+    !currentUserId
+  ) {
+    return null;
+  }
+  const cfg = getUsagePlansConfig();
+  if (cfg.mode !== "hard_limit") return null;
+  const snap = getQuotaSnapshot();
+  if (snap.isExempt) return null;
+  if (snap.offlineLocked || snap.buckets?.lookups?.exhausted) {
+    return snap;
+  }
+  return null;
+}
+
+function openSearchQuotaSheet(bucket = "lookups", label = "Daily Lookups") {
+  if (typeof getQuotaSnapshot !== "function") return;
+  const snap = getQuotaSnapshot();
+  const b = snap.buckets?.[bucket];
+  const payload = snap.offlineLocked
+    ? {
+        reason: "OFFLINE_VERIFY_REQUIRED",
+        bucket,
+        message: snap.offlineReason,
+        snapshot: snap,
+      }
+    : {
+        reason: "QUOTA_EXCEEDED",
+        bucket,
+        label,
+        used: b?.used ?? 0,
+        limit: b?.limit ?? 0,
+        refillText: snap.refillText,
+        snapshot: snap,
+      };
+  if (typeof window.onQuotaBlocked === "function") {
+    window.onQuotaBlocked(payload);
+  } else {
+    showToast(
+      snap.offlineLocked
+        ? `📴 ${snap.offlineReason}`
+        : `⏳ ${label} quota reached (${payload.used}/${payload.limit}). Refills in ${snap.refillText}.`,
+      "warning"
+    );
+  }
+}
+
+function renderSearchQuotaBlockedCard(snap) {
+  const displayArea = document.getElementById("results-display-area");
+  if (!displayArea) return;
+
+  searchDomPatchState.mode = "empty";
+  searchDomPatchState.emptySig = "";
+  searchDomPatchState.officeSig = "";
+  searchDomPatchState.footerQuery = "";
+  searchDomPatchState.rowOrder = [];
+  searchDomPatchState.rowSigs.clear();
+
+  const b = snap?.buckets?.lookups || { used: 0, limit: 0 };
+  const msg = snap?.offlineLocked
+    ? `📴 ${escapeHTML(
+        snap.offlineReason ||
+          "Connect briefly to the internet to refresh your quota."
+      )}`
+    : `⏳ Daily lookup limit reached (${escapeHTML(
+        String(b.used)
+      )}/${escapeHTML(String(b.limit))}). Refills in ${escapeHTML(
+        snap?.refillText || "midnight IST"
+      )}.`;
+
+  displayArea.innerHTML = `
+    <ul class="list-container" style="margin: 0; list-style: none;">
+      <li class="list-empty" style="margin: 4px 0; gap: 10px;">
+        <span>${msg}</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+          <button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="openSearchQuotaSheet('lookups', 'Daily Lookups')">⭐ View Plan &amp; Quota</button>
+          <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="resetAllSearchAndFilters()">Clear Search</button>
+        </div>
+      </li>
+    </ul>`;
+}
+
+function commitSearchQuotaLookup(keyOverride = null) {
+  clearTimeout(searchQuotaTimer);
+  searchQuotaTimer = null;
+  if (typeof trackAndCheckQuota !== "function") return;
+  const key =
+    keyOverride !== null ? keyOverride : buildCurrentSearchLookupKey();
+  if (!key || key === lastTrackedSearchLookupKey) return;
+  const res = trackAndCheckQuota("search", 1);
+  if (res && res.allowed !== false) {
+    lastTrackedSearchLookupKey = key;
+  }
+}
+
+function scheduleSearchQuotaCommit(lookupKey, delayMs = 900) {
+  clearTimeout(searchQuotaTimer);
+  searchQuotaTimer = null;
+  if (!lookupKey || lookupKey === lastTrackedSearchLookupKey) return;
+  searchQuotaTimer = setTimeout(
+    () => commitSearchQuotaLookup(lookupKey),
+    delayMs
+  );
+}
+
 // --- SMART RECENT SEARCH HISTORY COMMIT (Enter, Scroll, Tap, Voice, or 1.2s Pause) ---
 let searchHistorySaveTimer = null;
 let lastCommittedSearchTerm = "";
@@ -2772,13 +2941,16 @@ function scheduleSearchHistoryCommit(delayMs = 1200) {
     );
   });
 
-  // Save search term automatically when user scrolls or taps a result
+  // Save search term & settle lookup quota when user scrolls or taps a result
   const resultsArea = document.getElementById("results-display-area");
   if (resultsArea) {
     resultsArea.addEventListener(
       "scroll",
       () => {
-        if (resultsArea.scrollTop > 10) commitCurrentSearchToHistory();
+        if (resultsArea.scrollTop > 10) {
+          commitCurrentSearchToHistory();
+          commitSearchQuotaLookup();
+        }
       },
       { passive: true }
     );
@@ -2787,6 +2959,7 @@ function scheduleSearchHistoryCommit(delayMs = 1200) {
       (e) => {
         if (e.target.closest(".list-item, .search-office-card")) {
           commitCurrentSearchToHistory();
+          commitSearchQuotaLookup();
         }
       },
       { passive: true }
@@ -3053,11 +3226,74 @@ async function executeAiOfficeEstimation(query) {
 
     if (error) {
       let errMsg = error.message || "AI Lookup Error";
+      let errCode = "";
+      let errQuota = null;
+      const httpStatus = error.context?.status || 0;
       try {
         const errBody = await error.context?.json();
         if (errBody?.error) errMsg = errBody.error;
+        if (errBody?.code) errCode = String(errBody.code);
+        if (errBody?.quota && typeof errBody.quota === "object") {
+          errQuota = errBody.quota;
+        }
       } catch (_) {}
+
+      if (errQuota && typeof applyServerAiQuotaResult === "function") {
+        applyServerAiQuotaResult(errQuota);
+      }
+
+      if (httpStatus === 429 || errCode === "QUOTA_EXCEEDED") {
+        if (aiBtn) aiBtn.classList.remove("loading");
+        const snap =
+          typeof getQuotaSnapshot === "function" ? getQuotaSnapshot() : null;
+        const used =
+          typeof errQuota?.used === "number"
+            ? errQuota.used
+            : snap?.buckets?.ai_calls?.used ?? 0;
+        const limit =
+          typeof errQuota?.limit === "number"
+            ? errQuota.limit
+            : snap?.buckets?.ai_calls?.limit ?? 0;
+        const refillText = snap?.refillText || "midnight IST";
+
+        if (typeof window.onQuotaBlocked === "function") {
+          window.onQuotaBlocked({
+            reason: "QUOTA_EXCEEDED",
+            bucket: "ai_calls",
+            label: "AI Search",
+            used,
+            limit,
+            refillText,
+            snapshot: snap,
+          });
+        } else {
+          showToast(
+            `⏳ Daily AI Search quota reached (${used}/${limit}). Refills in ${refillText}.`,
+            "warning"
+          );
+        }
+
+        if (container) {
+          container.innerHTML = `
+            <ul class="list-container">
+              <li class="list-empty" style="margin-top:0; gap:10px;">
+                <span>⏳ Daily AI Search limit reached (${escapeHTML(
+                  String(used)
+                )}/${escapeHTML(String(limit))}). Refills in ${escapeHTML(
+            refillText
+          )}.</span>
+                <button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="openSearchQuotaSheet('ai_calls', 'AI Search')">⭐ View Plan &amp; Quota</button>
+              </li>
+            </ul>`;
+        }
+        return;
+      }
+
       throw new Error(errMsg);
+    }
+
+    if (data?.quota && typeof applyServerAiQuotaResult === "function") {
+      applyServerAiQuotaResult(data.quota);
     }
 
     const rawText = data?.text || "[]";

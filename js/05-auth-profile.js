@@ -2007,6 +2007,8 @@ function clearSessionCachesAndState() {
   if (typeof closeRefViewerModal === "function") closeRefViewerModal();
   if (typeof resetLearnMemoryState === "function") resetLearnMemoryState();
   if (typeof resetSuperadminState === "function") resetSuperadminState();
+  if (typeof resetUsageMemoryState === "function") resetUsageMemoryState();
+  if (typeof renderUsagePlanUI === "function") renderUsagePlanUI();
 
   membersDirectoryData = [];
   membersDirectoryLoaded = false;
@@ -2413,6 +2415,9 @@ function renderUserProfileUI(profileData, userEmail) {
       document.getElementById("view-profile")?.classList.contains("active")
     );
     loadMyProfileContributions(false, !isProfileOpen);
+  }
+  if (typeof renderUsagePlanUI === "function") {
+    renderUsagePlanUI();
   }
 
   pingUserLastSeen(false);
@@ -5247,3 +5252,652 @@ function renderContribGuideBody() {
     bodyEl.innerHTML = renderContribGuidePointsTabHTML();
   }
 }
+
+// =========================================================
+// USER USAGE & PLAN UI (SIDEBAR PILL, PROFILE CARD & UPGRADE SHEET)
+// =========================================================
+const USAGE_BUCKET_UI_META = [
+  { key: "lookups", icon: "🔍", label: "Daily Lookups" },
+  { key: "learn", icon: "🎓", label: "Learn & Quiz" },
+  { key: "ai_calls", icon: "✨", label: "AI Lookups" },
+  { key: "ref_downloads", icon: "📎", label: "Ref File Downloads" },
+];
+
+const usageUiState = {
+  profileExpanded: false,
+  selectedPlanId: null,
+  modalContext: null,
+  countdownTimer: null,
+  lastServerRefreshMs: 0,
+};
+
+function formatUsageMinutesLabel(totalSec) {
+  const sec = Math.max(0, Number(totalSec || 0));
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMin = mins % 60;
+  return remMin > 0 ? `${hrs}h ${remMin}m` : `${hrs}h`;
+}
+
+function formatPlanDisplayLabel(snap) {
+  if (!snap) return "Free Plan";
+  if (snap.isExempt || snap.effectivePlan === "unlimited") {
+    return "✓ Unlimited";
+  }
+  if (snap.effectivePlan === "pro") return "⭐ Pro Plan";
+  return "Free Plan";
+}
+
+function buildUsageBucketsListHTML(snap, highlightBucket = null) {
+  return `<div class="usage-bucket-list">${USAGE_BUCKET_UI_META.map((m) => {
+    const b = snap.buckets[m.key] || {
+      used: 0,
+      limit: -1,
+      pct: 0,
+      unlimited: true,
+      exhausted: false,
+    };
+    const isHl = Boolean(highlightBucket && highlightBucket === m.key);
+    const valText = b.unlimited
+      ? `${b.used} used • Unlimited`
+      : `${b.used} / ${b.limit}`;
+    const fillCls = b.unlimited
+      ? "is-unlimited"
+      : b.exhausted
+      ? "is-exhausted"
+      : b.pct >= 80
+      ? "is-warn"
+      : "";
+    const barWidth = b.unlimited ? 100 : Math.max(0, Math.min(100, b.pct));
+
+    return `
+      <div class="usage-bucket-row ${isHl ? "is-highlight" : ""}">
+        <div class="usage-bucket-head">
+          <span>${m.icon} ${escapeHTML(m.label)}</span>
+          <span class="usage-bucket-val ${
+            b.exhausted ? "is-exhausted" : ""
+          }">${escapeHTML(valText)}</span>
+        </div>
+        <div class="usage-bar-track">
+          <div class="usage-bar-fill ${fillCls}" style="width: ${barWidth}%"></div>
+        </div>
+      </div>`;
+  }).join("")}</div>`;
+}
+
+function renderUsagePlanUI() {
+  const sidebarPill = document.getElementById("sidebar-usage-pill");
+  const profileCard = document.getElementById("profile-usage-card");
+  if (!sidebarPill && !profileCard) return;
+
+  if (!currentUserId || typeof getQuotaSnapshot !== "function") {
+    sidebarPill?.classList.add("hidden");
+    profileCard?.classList.add("hidden");
+    return;
+  }
+
+  const snap = getQuotaSnapshot();
+  const visibleToUser = snap.mode === "soft_warn" || snap.mode === "hard_limit";
+
+  if (!visibleToUser) {
+    sidebarPill?.classList.add("hidden");
+    profileCard?.classList.add("hidden");
+    return;
+  }
+
+  const planLabel = formatPlanDisplayLabel(snap);
+  const lk = snap.buckets.lookups;
+  const anyExhausted = Object.values(snap.buckets).some((b) => b.exhausted);
+  const isPro = snap.effectivePlan === "pro";
+
+  // 1. Compact Sidebar Usage Pill
+  if (sidebarPill) {
+    const metaTxt = lk.unlimited
+      ? `${lk.used} lookups today`
+      : lk.exhausted
+      ? `Limit reached • ${snap.refillText}`
+      : `${lk.remaining} / ${lk.limit} left`;
+    const fillCls = lk.unlimited
+      ? "is-unlimited"
+      : lk.exhausted
+      ? "is-exhausted"
+      : lk.pct >= 80
+      ? "is-warn"
+      : "";
+    const widthPct = lk.unlimited ? 100 : Math.min(100, lk.pct);
+
+    sidebarPill.className = [
+      "sidebar-usage-pill",
+      anyExhausted || snap.offlineLocked
+        ? "is-exhausted"
+        : lk.pct >= 80
+        ? "is-warn"
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    sidebarPill.innerHTML = `
+      <div class="sidebar-usage-top">
+        <span class="sidebar-usage-plan-tag ${
+          isPro ? "is-pro" : ""
+        }">${escapeHTML(planLabel)}</span>
+        <span class="sidebar-usage-meta">${escapeHTML(metaTxt)}</span>
+      </div>
+      <div class="usage-bar-track">
+        <div class="usage-bar-fill ${fillCls}" style="width: ${widthPct}%"></div>
+      </div>`;
+    sidebarPill.classList.remove("hidden");
+  }
+
+  // 2. Collapsible Profile Usage & Plan Card
+  if (profileCard) {
+    profileCard.classList.remove("hidden");
+    const subEl = document.getElementById("profile-usage-sub");
+    const upgBtn = document.getElementById("profile-usage-upgrade-btn");
+    const bodyEl = document.getElementById("profile-usage-body");
+
+    if (subEl) {
+      if (snap.effectivePlan === "pro" && snap.planExpiresAt) {
+        const expStr = new Date(snap.planExpiresAt).toLocaleDateString(
+          "en-IN",
+          { day: "numeric", month: "short", year: "numeric" }
+        );
+        subEl.textContent = `Active until ${expStr}`;
+      } else if (snap.isExempt || snap.effectivePlan === "unlimited") {
+        subEl.textContent = "Unlimited daily access";
+      } else {
+        subEl.textContent = `Refills in ${snap.refillText} (midnight IST)`;
+      }
+    }
+    if (upgBtn) {
+      upgBtn.classList.toggle(
+        "hidden",
+        snap.isExempt || snap.effectivePlan === "unlimited"
+      );
+      upgBtn.textContent = isPro ? "⭐ Extend →" : "⭐ Upgrade →";
+    }
+
+    if (bodyEl) {
+      const cfg = getUsagePlansConfig();
+      const isOpen = Boolean(usageUiState.profileExpanded);
+      const bonusBadge =
+        snap.bonusLookups > 0
+          ? `<span class="contrib-metric-pill">🎁 <b>+${snap.bonusLookups}</b> bonus lookups</span>`
+          : "";
+      const activeBadge = `<span class="contrib-metric-pill">⏱ <b>${escapeHTML(
+        formatUsageMinutesLabel(snap.activeSeconds)
+      )}</b> active today</span>`;
+      const contribTip =
+        cfg.contribution_bonus?.enabled &&
+        !snap.isExempt &&
+        snap.effectivePlan === "free"
+          ? `<div class="contrib-how-box" style="margin-top: 10px;">
+               💡 <b>Earn Free Bonus Quota:</b> Verifying (+${cfg.contribution_bonus.per_verify_lookups}) or getting new/edited addresses approved unlocks extra lookups automatically today!
+             </div>`
+          : "";
+
+      bodyEl.innerHTML = `
+        <div class="contrib-breakdown-strip" style="margin-bottom: 10px;">
+          <span class="contrib-metric-pill"><b>${escapeHTML(
+            planLabel
+          )}</b></span>
+          ${activeBadge}
+          ${bonusBadge}
+        </div>
+
+        <button
+          type="button"
+          id="profile-usage-toggle-btn"
+          class="contrib-expand-toggle ${isOpen ? "is-open" : ""}"
+          aria-expanded="${isOpen ? "true" : "false"}"
+          aria-controls="profile-usage-details"
+          onclick="toggleProfileUsageCard()"
+        >
+          <span class="contrib-expand-label">${
+            isOpen ? "Hide breakdown" : "Show daily usage breakdown"
+          }</span>
+          <span class="contrib-expand-chevron" aria-hidden="true">▾</span>
+        </button>
+
+        <div
+          id="profile-usage-details"
+          class="contrib-details-collapse ${isOpen ? "is-open" : ""}"
+          aria-hidden="${isOpen ? "false" : "true"}"
+        >
+          <div class="contrib-details-inner">
+            <div class="contrib-details-content">
+              ${buildUsageBucketsListHTML(snap)}
+              ${contribTip}
+            </div>
+          </div>
+        </div>`;
+    }
+  }
+
+  // Keep open Quota Modal synced if currently visible
+  if (
+    document
+      .getElementById("quota-plan-modal-overlay")
+      ?.classList.contains("show")
+  ) {
+    renderQuotaPlanModalBody();
+  }
+}
+
+function toggleProfileUsageCard() {
+  const detailsEl = document.getElementById("profile-usage-details");
+  const toggleBtn = document.getElementById("profile-usage-toggle-btn");
+  if (!detailsEl || !toggleBtn) return;
+
+  usageUiState.profileExpanded = !usageUiState.profileExpanded;
+  const isOpen = usageUiState.profileExpanded;
+
+  detailsEl.classList.toggle("is-open", isOpen);
+  detailsEl.setAttribute("aria-hidden", isOpen ? "false" : "true");
+  toggleBtn.classList.toggle("is-open", isOpen);
+  toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+
+  const labelEl = toggleBtn.querySelector(".contrib-expand-label");
+  if (labelEl) {
+    labelEl.textContent = isOpen
+      ? "Hide breakdown"
+      : "Show daily usage breakdown";
+  }
+  if (navigator.vibrate) navigator.vibrate(14);
+}
+
+function getSelectedUpgradePlanObj(cfg) {
+  const plans = cfg?.pricing?.plans || [];
+  if (!plans.length) return null;
+  const found = plans.find((p) => p.id === usageUiState.selectedPlanId);
+  if (found) return found;
+  const preferred = plans.find((p) => p.badge) || plans[0];
+  usageUiState.selectedPlanId = preferred.id;
+  return preferred;
+}
+
+function selectUpgradePlanOption(planId) {
+  usageUiState.selectedPlanId = String(planId || "");
+  if (navigator.vibrate) navigator.vibrate(14);
+  renderQuotaPlanModalBody();
+}
+
+function buildPlanUpgradePaymentDetails(plan) {
+  let prof = {};
+  try {
+    prof = JSON.parse(localStorage.getItem("dakmitra_cached_profile")) || {};
+  } catch (_) {}
+  const name = prof.name || "DakMitra User";
+  const empId = prof.employee_id || "Not Set";
+  const email = prof.email || "";
+  const price = Number(plan?.price_inr || 0);
+  const label = plan?.label || "Pro Plan";
+  const days = Number(plan?.days || 30);
+
+  const note = `DakMitra ${label} (${empId})`;
+  const waBody =
+    `Hi, I want to activate DakMitra ${label} (₹${price} for ${days} days).\n\n` +
+    `Name: ${name}\nEmployee ID: ${empId}\nEmail: ${email}\n\n` +
+    `Attaching my UPI payment screenshot below:`;
+
+  return { name, empId, email, price, label, days, note, waBody };
+}
+
+function launchPlanUpiPayment() {
+  const cfg = getUsagePlansConfig();
+  const plan = getSelectedUpgradePlanObj(cfg);
+  const upiId = String(cfg.pricing?.upi_id || "").trim();
+  if (!plan || !upiId) {
+    return showToast("⚠️ UPI payment ID is not configured yet.", "warning");
+  }
+  const upiName = String(cfg.pricing?.upi_name || "DakMitra").trim();
+  const info = buildPlanUpgradePaymentDetails(plan);
+  const upiUrl =
+    `upi://pay?pa=${encodeURIComponent(upiId)}` +
+    `&pn=${encodeURIComponent(upiName)}` +
+    `&am=${encodeURIComponent(String(info.price))}` +
+    `&cu=INR` +
+    `&tn=${encodeURIComponent(info.note)}`;
+  window.location.href = upiUrl;
+}
+
+function requestPlanActivationContact() {
+  const cfg = getUsagePlansConfig();
+  const plan = getSelectedUpgradePlanObj(cfg);
+  const info = buildPlanUpgradePaymentDetails(plan);
+  const sup =
+    typeof getSupportContactConfig === "function"
+      ? getSupportContactConfig()
+      : { whatsappEnabled: false, emailEnabled: false };
+
+  if (sup.whatsappEnabled && sup.whatsapp) {
+    const digits = sup.whatsapp.replace(/\D/g, "");
+    const waNum = digits.length === 10 ? "91" + digits : digits;
+    if (waNum) {
+      window.open(
+        `https://wa.me/${waNum}?text=${encodeURIComponent(info.waBody)}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+      return;
+    }
+  }
+
+  if (sup.emailEnabled && sup.email) {
+    const subject = `DakMitra Plan Activation — ${info.label} (${info.empId})`;
+    window.location.href = `mailto:${sup.email}?subject=${encodeURIComponent(
+      subject
+    )}&body=${encodeURIComponent(info.waBody)}`;
+    return;
+  }
+
+  if (typeof openSupportModal === "function") {
+    closeQuotaPlanModal();
+    openSupportModal("help");
+  } else {
+    showToast("ℹ️ Contact the admin to activate your plan.", "info");
+  }
+}
+
+async function retryOfflineQuotaSyncFromModal() {
+  if (!(await ensureOnline("Connect to internet to refresh your quota."))) {
+    return;
+  }
+  showToast("🔄 Syncing your quota...", "info");
+  usageUiState.lastServerRefreshMs = Date.now();
+  const ok =
+    typeof flushUsageToServer === "function"
+      ? await flushUsageToServer(true)
+      : false;
+  if (ok) {
+    showToast("✅ Quota refreshed!", "success");
+    closeQuotaPlanModal();
+  } else {
+    showToast("⚠️ Could not refresh right now. Please retry.", "warning");
+  }
+}
+
+async function checkPlanStatusFromModal(btnEl = null) {
+  if (!(await ensureOnline("Connect to internet to check your plan status."))) {
+    return;
+  }
+  const prevCtx = usageUiState.modalContext;
+  const wasBlocked = Boolean(
+    prevCtx &&
+      (prevCtx.reason === "QUOTA_EXCEEDED" ||
+        prevCtx.reason === "OFFLINE_VERIFY_REQUIRED")
+  );
+  const prevPlan =
+    typeof getQuotaSnapshot === "function"
+      ? getQuotaSnapshot().effectivePlan
+      : "free";
+
+  if (btnEl) setButtonState(btnEl, "loading", "Checking...");
+  usageUiState.lastServerRefreshMs = Date.now();
+
+  const ok =
+    typeof flushUsageToServer === "function"
+      ? await flushUsageToServer(true)
+      : false;
+
+  if (!ok) {
+    if (btnEl && btnEl.isConnected) setButtonState(btnEl, "idle");
+    return showToast("⚠️ Could not check plan status right now.", "warning");
+  }
+
+  const nextSnap = getQuotaSnapshot();
+  const stillBlocked =
+    wasBlocked &&
+    (nextSnap.offlineLocked ||
+      Boolean(prevCtx?.bucket && nextSnap.buckets[prevCtx.bucket]?.exhausted));
+
+  if (wasBlocked && !stillBlocked) {
+    showToast("✅ Access unlocked! Plan & quota updated.", "success");
+    closeQuotaPlanModal();
+  } else if (nextSnap.effectivePlan !== prevPlan) {
+    showToast(
+      `🎉 ${formatPlanDisplayLabel(nextSnap)} is now active!`,
+      "success"
+    );
+  } else {
+    showToast("✅ Plan & quota are up to date.", "info");
+  }
+
+  if (btnEl && btnEl.isConnected) setButtonState(btnEl, "idle");
+}
+
+function renderQuotaPlanModalBody() {
+  const bodyEl = document.getElementById("quota-modal-body");
+  const titleEl = document.getElementById("quota-modal-title");
+  const subEl = document.getElementById("quota-modal-subtitle");
+  const iconEl = document.getElementById("quota-modal-icon");
+  const closeBtn = document.getElementById("quota-modal-close-btn");
+  if (!bodyEl || typeof getQuotaSnapshot !== "function") return;
+
+  const snap = getQuotaSnapshot();
+  const cfg = getUsagePlansConfig();
+  let ctx = usageUiState.modalContext || {};
+  if (ctx.reason === "OFFLINE_VERIFY_REQUIRED" && !snap.offlineLocked) {
+    usageUiState.modalContext = null;
+    ctx = {};
+  } else if (
+    ctx.reason === "QUOTA_EXCEEDED" &&
+    (snap.isExempt ||
+      (ctx.bucket &&
+        snap.buckets[ctx.bucket] &&
+        !snap.buckets[ctx.bucket].exhausted))
+  ) {
+    usageUiState.modalContext = null;
+    ctx = {};
+  }
+  const isBlocked =
+    ctx.reason === "QUOTA_EXCEEDED" || ctx.reason === "OFFLINE_VERIFY_REQUIRED";
+  const isOfflineLock = ctx.reason === "OFFLINE_VERIFY_REQUIRED";
+
+  if (iconEl) {
+    iconEl.textContent = isBlocked ? "⏳" : "⚡";
+    iconEl.className = `dm-icon-badge ${
+      isBlocked ? "danger" : "usage-icon-badge"
+    }`;
+  }
+  if (titleEl) {
+    titleEl.textContent = isOfflineLock
+      ? "Quick Online Check Needed"
+      : isBlocked
+      ? `${ctx.label || "Daily Quota"} Reached`
+      : "Your Plan & Daily Quota";
+  }
+  if (subEl) {
+    subEl.textContent = isOfflineLock
+      ? "Connect briefly to refresh your free quota"
+      : `${formatPlanDisplayLabel(snap)} • Resets daily at midnight IST`;
+  }
+  if (closeBtn) {
+    closeBtn.textContent = isBlocked
+      ? `Wait for Refill (${snap.refillText})`
+      : "Close";
+  }
+
+  let alertBannerHtml = "";
+  if (isOfflineLock) {
+    alertBannerHtml = `
+      <div class="quota-alert-banner">
+        <strong>📴 Offline Grace Period Ended</strong>
+        <span>${escapeHTML(
+          ctx.message ||
+            snap.offlineReason ||
+            "Connect to the internet briefly to refresh your free daily quota."
+        )}</span>
+        <button
+          type="button"
+          class="dm-btn dm-btn-primary dm-btn-full"
+          style="height: 40px; margin-top: 10px; font-size: 13px;"
+          onclick="retryOfflineQuotaSyncFromModal()"
+        >🔄 Refresh Quota Online</button>
+      </div>`;
+  } else if (isBlocked) {
+    alertBannerHtml = `
+      <div class="quota-alert-banner">
+        <strong>You've used today's free ${escapeHTML(
+          ctx.label || "quota"
+        )}</strong>
+        <span>Upgrade to Pro for higher limits, or wait for automatic refill at midnight IST. Upload, Verify &amp; Approvals remain free!</span>
+      </div>`;
+  }
+
+  const refillStripHtml = `
+    <div class="quota-refill-strip">
+      <span>🔄 Next Free Refill (Midnight IST)</span>
+      <span id="quota-refill-countdown" class="quota-refill-countdown">${escapeHTML(
+        snap.refillText
+      )}</span>
+    </div>`;
+
+  const bucketsHtml = buildUsageBucketsListHTML(snap, ctx.bucket || null);
+
+  let upgradeSectionHtml = "";
+  if (!snap.isExempt && snap.effectivePlan !== "unlimited") {
+    const plans = cfg.pricing?.plans || [];
+    const selectedPlan = getSelectedUpgradePlanObj(cfg);
+    const upiId = String(cfg.pricing?.upi_id || "").trim();
+    const proAi = cfg.pro_limits?.ai_calls ?? 25;
+    const proRefs = cfg.pro_limits?.ref_downloads ?? 50;
+    const proPerks = `Unlimited Lookups & Learn • ${
+      proAi < 0 ? "Unlimited" : proAi
+    } AI/day • ${proRefs < 0 ? "Unlimited" : proRefs} Ref Files/day`;
+
+    const planCardsHtml = plans
+      .map((pl) => {
+        const isSel = selectedPlan && selectedPlan.id === pl.id;
+        return `
+          <button
+            type="button"
+            class="quota-plan-option ${isSel ? "is-selected" : ""}"
+            onclick="selectUpgradePlanOption('${escapeForOnclick(pl.id)}')"
+          >
+            <div class="quota-plan-left">
+              <div class="quota-plan-title-row">
+                <strong>${escapeHTML(pl.label)}</strong>
+                ${
+                  pl.badge
+                    ? `<span class="quota-plan-badge">${escapeHTML(
+                        pl.badge
+                      )}</span>`
+                    : ""
+                }
+              </div>
+              <span class="quota-plan-sub">${Number(
+                pl.days || 30
+              )} days • ${escapeHTML(proPerks)}</span>
+            </div>
+            <span class="quota-plan-price">₹${Number(pl.price_inr || 0)}</span>
+          </button>`;
+      })
+      .join("");
+
+    const sup =
+      typeof getSupportContactConfig === "function"
+        ? getSupportContactConfig()
+        : { whatsappEnabled: false, emailEnabled: false };
+    const activateLabel = sup.whatsappEnabled
+      ? "💬 Send Screenshot on WhatsApp"
+      : sup.emailEnabled
+      ? "✉️ Request Activation via Email"
+      : "🛟 Contact Admin to Activate";
+
+    const upiBlockHtml = upiId
+      ? `
+        <div class="quota-upi-id-row">
+          <code>${escapeHTML(upiId)}</code>
+          <button
+            type="button"
+            class="dm-btn dm-btn-secondary dm-btn-sm"
+            onclick="copySupportValue('${escapeForOnclick(upiId)}', 'UPI ID')"
+          >📋 Copy</button>
+        </div>
+        <div class="quota-upi-actions">
+          <button
+            type="button"
+            class="dm-btn dm-btn-primary dm-btn-full"
+            onclick="launchPlanUpiPayment()"
+          >💳 Pay ₹${Number(selectedPlan?.price_inr || 0)} via UPI App</button>
+          <button
+            type="button"
+            class="dm-btn dm-btn-success-soft dm-btn-full"
+            onclick="requestPlanActivationContact()"
+          >${activateLabel}</button>
+        </div>`
+      : `
+        <div class="quota-upi-actions">
+          <button
+            type="button"
+            class="dm-btn dm-btn-primary dm-btn-full"
+            onclick="requestPlanActivationContact()"
+          >${activateLabel}</button>
+        </div>`;
+
+    upgradeSectionHtml = `
+        <div class="cguide-section-label">⭐ Upgrade to DakMitra Pro</div>
+        <div class="quota-plan-list">${planCardsHtml}</div>
+        <div class="quota-upi-box">
+          <span style="font-size: 12px; font-weight: 700; color: var(--text-light);">
+            1. Pay via UPI • 2. Share screenshot for quick activation
+          </span>
+          ${upiBlockHtml}
+          <button
+            type="button"
+            class="dm-btn dm-btn-secondary dm-btn-full"
+            style="height: 42px; font-size: 13px;"
+            onclick="checkPlanStatusFromModal(this)"
+          >🔄 Already Paid? Check Plan Status</button>
+        </div>`;
+  }
+
+  bodyEl.innerHTML = `
+      ${alertBannerHtml}
+      ${refillStripHtml}
+      ${bucketsHtml}
+      ${upgradeSectionHtml}`;
+}
+
+function openQuotaPlanModal(context = null) {
+  if (typeof closeSidebar === "function") closeSidebar();
+  window.ensureModalMounted?.("quota-plan-modal-overlay");
+  usageUiState.modalContext = context || null;
+  renderQuotaPlanModalBody();
+
+  clearInterval(usageUiState.countdownTimer);
+  usageUiState.countdownTimer = setInterval(() => {
+    const cdEl = document.getElementById("quota-refill-countdown");
+    if (cdEl && typeof formatTimeUntilIstRefill === "function") {
+      cdEl.textContent = formatTimeUntilIstRefill(getEffectiveNowMs());
+    }
+  }, 30000);
+
+  document.getElementById("quota-plan-modal-overlay")?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(16);
+
+  if (
+    navigator.onLine &&
+    typeof flushUsageToServer === "function" &&
+    Date.now() - Number(usageUiState.lastServerRefreshMs || 0) > 15000
+  ) {
+    usageUiState.lastServerRefreshMs = Date.now();
+    flushUsageToServer(true);
+  }
+}
+
+function closeQuotaPlanModal() {
+  clearInterval(usageUiState.countdownTimer);
+  usageUiState.countdownTimer = null;
+  usageUiState.modalContext = null;
+  document.getElementById("quota-plan-modal-overlay")?.classList.remove("show");
+}
+
+window.onUsageStateUpdated = renderUsagePlanUI;
+window.onQuotaBlocked = function (info) {
+  openQuotaPlanModal(info || { reason: "QUOTA_EXCEEDED" });
+};

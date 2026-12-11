@@ -3048,3 +3048,798 @@ function openPinGoogleMaps(pinValue) {
     "noopener,noreferrer"
   );
 }
+
+// =========================================================
+// USAGE TRACKING & DAILY IST QUOTA ENGINE (SHADOW-READY)
+// =========================================================
+const USAGE_STORAGE_PREFIX = "dakmitra_usage_state_";
+const USAGE_IDB_NAME = "dakmitra_quota_vault";
+const USAGE_IDB_STORE = "kv";
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
+let _usageIdbPromise = null;
+let _usageFlushInFlight = false;
+let _usageAreaTimer = { area: "search", startedAt: 0 };
+
+function createEmptyUsageCounters() {
+  return {
+    search_lookups: 0,
+    directory_lookups: 0,
+    learn_actions: 0,
+    ai_calls: 0,
+    ref_downloads: 0,
+    server_reads: 0,
+    db_writes: 0,
+    active_seconds: 0,
+    area_seconds: {},
+    est_egress_kb: 0,
+  };
+}
+
+function getClientIstDateKey(tsMs = Date.now()) {
+  const d = new Date(Number(tsMs || Date.now()) + IST_OFFSET_MS);
+  return d.toISOString().slice(0, 10);
+}
+
+function getNextIstMidnightMs(nowMs = Date.now()) {
+  const shifted = new Date(Number(nowMs || Date.now()) + IST_OFFSET_MS);
+  const nextDayUtc = Date.UTC(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate() + 1
+  );
+  return nextDayUtc - IST_OFFSET_MS;
+}
+
+function formatTimeUntilIstRefill(nowMs = Date.now()) {
+  const diffMs = Math.max(0, getNextIstMidnightMs(nowMs) - nowMs);
+  const totalMin = Math.ceil(diffMs / 60000);
+  const hrs = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  if (hrs <= 0) return `${Math.max(1, mins)}m`;
+  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+}
+
+function getUsageStorageKey(uid = null) {
+  return `${USAGE_STORAGE_PREFIX}${uid || currentUserId || "guest"}`;
+}
+
+function createFreshUsageState(uid = null) {
+  const now = Date.now();
+  return {
+    userId: uid || currentUserId || null,
+    date: getClientIstDateKey(now),
+    server: createEmptyUsageCounters(),
+    pending: createEmptyUsageCounters(),
+    bonusLookups: 0,
+    plan: {
+      plan_code: "free",
+      effective_plan: "free",
+      is_exempt: false,
+      is_expired: false,
+      expires_at: null,
+      custom_limits: null,
+    },
+    lastOnlineMs: 0,
+    serverNowOffsetMs: 0,
+    maxSeenMs: now,
+    offlineRefillDays: 0,
+    clockTampered: false,
+    warnedBuckets: {},
+  };
+}
+
+let dmUsageState = createFreshUsageState(null);
+
+function openUsageVaultDb() {
+  if (!("indexedDB" in window)) return Promise.resolve(null);
+  if (!_usageIdbPromise) {
+    _usageIdbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(USAGE_IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(USAGE_IDB_STORE)) {
+            db.createObjectStore(USAGE_IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+  return _usageIdbPromise;
+}
+
+function writeUsageVaultMirror(key, val) {
+  openUsageVaultDb().then((db) => {
+    if (!db) return;
+    try {
+      const tx = db.transaction(USAGE_IDB_STORE, "readwrite");
+      tx.objectStore(USAGE_IDB_STORE).put(val, key);
+    } catch (_) {}
+  });
+}
+
+function readUsageVaultMirror(key) {
+  return openUsageVaultDb().then((db) => {
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(USAGE_IDB_STORE, "readonly");
+        const req = tx.objectStore(USAGE_IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  });
+}
+
+function persistUsageStateLocal() {
+  if (!dmUsageState.userId) return;
+  const key = getUsageStorageKey(dmUsageState.userId);
+  try {
+    localStorage.setItem(key, JSON.stringify(dmUsageState));
+  } catch (_) {}
+  writeUsageVaultMirror(key, dmUsageState);
+}
+
+function mergeUsageCountersMax(target, source) {
+  if (!source || typeof source !== "object") return;
+  [
+    "search_lookups",
+    "directory_lookups",
+    "learn_actions",
+    "ai_calls",
+    "ref_downloads",
+    "server_reads",
+    "db_writes",
+    "active_seconds",
+    "est_egress_kb",
+  ].forEach((k) => {
+    target[k] = Math.max(Number(target[k] || 0), Number(source[k] || 0));
+  });
+  if (source.area_seconds && typeof source.area_seconds === "object") {
+    target.area_seconds = target.area_seconds || {};
+    Object.keys(source.area_seconds).forEach((ak) => {
+      target.area_seconds[ak] = Math.max(
+        Number(target.area_seconds[ak] || 0),
+        Number(source.area_seconds[ak] || 0)
+      );
+    });
+  }
+}
+
+function ensureUsageStateLoaded(uid = null) {
+  const targetUid = uid || currentUserId;
+  if (!targetUid) return dmUsageState;
+  if (dmUsageState.userId === targetUid) return dmUsageState;
+
+  const key = getUsageStorageKey(targetUid);
+  let saved = null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) saved = JSON.parse(raw);
+  } catch (_) {}
+
+  const fresh = createFreshUsageState(targetUid);
+  if (saved && typeof saved === "object") {
+    dmUsageState = {
+      ...fresh,
+      ...saved,
+      userId: targetUid,
+      server: { ...createEmptyUsageCounters(), ...(saved.server || {}) },
+      pending: { ...createEmptyUsageCounters(), ...(saved.pending || {}) },
+      plan: { ...fresh.plan, ...(saved.plan || {}) },
+      warnedBuckets:
+        saved.warnedBuckets && typeof saved.warnedBuckets === "object"
+          ? saved.warnedBuckets
+          : {},
+    };
+  } else {
+    dmUsageState = fresh;
+  }
+
+  // Reconcile asynchronously with IndexedDB vault (protects against DevTools localStorage wipe)
+  readUsageVaultMirror(key).then((mirror) => {
+    if (!mirror || dmUsageState.userId !== targetUid) return;
+    if (mirror.date === dmUsageState.date) {
+      mergeUsageCountersMax(dmUsageState.server, mirror.server);
+      mergeUsageCountersMax(dmUsageState.pending, mirror.pending);
+    }
+    dmUsageState.maxSeenMs = Math.max(
+      Number(dmUsageState.maxSeenMs || 0),
+      Number(mirror.maxSeenMs || 0)
+    );
+    dmUsageState.lastOnlineMs = Math.max(
+      Number(dmUsageState.lastOnlineMs || 0),
+      Number(mirror.lastOnlineMs || 0)
+    );
+    dmUsageState.offlineRefillDays = Math.max(
+      Number(dmUsageState.offlineRefillDays || 0),
+      Number(mirror.offlineRefillDays || 0)
+    );
+    if (!saved && mirror.plan) {
+      dmUsageState.plan = { ...dmUsageState.plan, ...mirror.plan };
+    }
+    persistUsageStateLocal();
+    window.onUsageStateUpdated?.();
+  });
+
+  return dmUsageState;
+}
+
+function getEffectiveNowMs() {
+  return Date.now() + Number(dmUsageState.serverNowOffsetMs || 0);
+}
+
+function isUsageRoleExempt() {
+  const cfg = getUsagePlansConfig();
+  if (
+    typeof isCurrentUserSuperadmin !== "undefined" &&
+    isCurrentUserSuperadmin
+  ) {
+    return true;
+  }
+  if (
+    cfg.exempt_admins &&
+    typeof isCurrentUserAdmin !== "undefined" &&
+    isCurrentUserAdmin
+  ) {
+    return true;
+  }
+  if (
+    cfg.exempt_office_admins &&
+    typeof currentUserOfficeAdminId !== "undefined" &&
+    currentUserOfficeAdminId
+  ) {
+    return true;
+  }
+  return Boolean(dmUsageState.plan?.is_exempt);
+}
+
+function ensureUsageDateCurrent() {
+  ensureUsageStateLoaded();
+  const cfg = getUsagePlansConfig();
+  const nowMs = getEffectiveNowMs();
+
+  // Detect backward clock tampering offline (> 5 min backwards)
+  if (!navigator.onLine && dmUsageState.maxSeenMs > 0) {
+    if (nowMs + 5 * 60 * 1000 < dmUsageState.maxSeenMs) {
+      if (!dmUsageState.clockTampered) {
+        dmUsageState.clockTampered = true;
+        persistUsageStateLocal();
+      }
+      return;
+    }
+  }
+  if (nowMs > dmUsageState.maxSeenMs) {
+    dmUsageState.maxSeenMs = nowMs;
+  }
+
+  const todayIst = getClientIstDateKey(nowMs);
+  if (dmUsageState.date === todayIst) return;
+
+  // Date rolled over to a new IST day
+  if (!navigator.onLine) {
+    const effPlan = getEffectiveClientPlanCode();
+    const isProOrFreeExempt = isUsageRoleExempt() || effPlan !== "free";
+    if (!isProOrFreeExempt) {
+      if (
+        Number(dmUsageState.offlineRefillDays || 0) > cfg.max_offline_refills
+      ) {
+        return;
+      }
+      dmUsageState.offlineRefillDays =
+        Number(dmUsageState.offlineRefillDays || 0) + 1;
+      if (dmUsageState.offlineRefillDays > cfg.max_offline_refills) {
+        persistUsageStateLocal();
+        return;
+      }
+    }
+  } else {
+    dmUsageState.offlineRefillDays = 0;
+  }
+
+  dmUsageState.date = todayIst;
+  dmUsageState.server = createEmptyUsageCounters();
+  dmUsageState.pending = createEmptyUsageCounters();
+  dmUsageState.bonusLookups = 0;
+  dmUsageState.warnedBuckets = {};
+  persistUsageStateLocal();
+}
+
+function getEffectiveClientPlanCode() {
+  if (isUsageRoleExempt()) return "unlimited";
+  const p = dmUsageState.plan || {};
+  const code = String(p.effective_plan || p.plan_code || "free").toLowerCase();
+  if (code === "pro" || code === "unlimited") {
+    if (p.expires_at) {
+      const expMs = Date.parse(p.expires_at);
+      if (Number.isFinite(expMs) && expMs <= getEffectiveNowMs()) {
+        return "free";
+      }
+    }
+    return code;
+  }
+  return "free";
+}
+
+function getBucketLimitForUser(bucketKey) {
+  const cfg = getUsagePlansConfig();
+  const effPlan = getEffectiveClientPlanCode();
+  if (isUsageRoleExempt() || effPlan === "unlimited") return -1;
+
+  const custom = dmUsageState.plan?.custom_limits;
+  let baseLimit;
+  if (custom && typeof custom === "object" && bucketKey in custom) {
+    baseLimit = Number(custom[bucketKey]);
+  } else {
+    const table = effPlan === "pro" ? cfg.pro_limits : cfg.free_limits;
+    baseLimit = Number(table?.[bucketKey] ?? -1);
+  }
+
+  if (!Number.isFinite(baseLimit) || baseLimit < 0) return -1;
+  if (bucketKey === "lookups" && cfg.contribution_bonus?.enabled) {
+    return baseLimit + Math.max(0, Number(dmUsageState.bonusLookups || 0));
+  }
+  return baseLimit;
+}
+
+function getQuotaSnapshot() {
+  ensureUsageDateCurrent();
+  const cfg = getUsagePlansConfig();
+  const effPlan = getEffectiveClientPlanCode();
+  const isExempt = isUsageRoleExempt();
+  const s = dmUsageState.server;
+  const p = dmUsageState.pending;
+
+  const usedMap = {
+    lookups:
+      Number(s.search_lookups || 0) +
+      Number(p.search_lookups || 0) +
+      Number(s.directory_lookups || 0) +
+      Number(p.directory_lookups || 0),
+    learn: Number(s.learn_actions || 0) + Number(p.learn_actions || 0),
+    ai_calls: Number(s.ai_calls || 0),
+    ref_downloads: Number(s.ref_downloads || 0),
+  };
+
+  const buckets = {};
+  ["lookups", "learn", "ai_calls", "ref_downloads"].forEach((key) => {
+    const used = usedMap[key];
+    const limit = getBucketLimitForUser(key);
+    const unlimited = limit < 0;
+    const remaining = unlimited ? Infinity : Math.max(0, limit - used);
+    const pct = unlimited
+      ? 0
+      : limit === 0
+      ? 100
+      : Math.min(100, Math.round((used / limit) * 100));
+    buckets[key] = {
+      used,
+      limit,
+      remaining,
+      pct,
+      unlimited,
+      exhausted: !unlimited && used >= limit,
+    };
+  });
+
+  // Check offline grace window for non-exempt Free users
+  let offlineLocked = false;
+  let offlineReason = "";
+  if (!navigator.onLine && !isExempt && effPlan === "free") {
+    if (dmUsageState.clockTampered) {
+      offlineLocked = true;
+      offlineReason =
+        "Device clock changed while offline. Connect briefly to refresh your quota.";
+    } else if (dmUsageState.offlineRefillDays > cfg.max_offline_refills) {
+      offlineLocked = true;
+      offlineReason =
+        "Connect to the internet briefly to claim today's fresh free quota.";
+    } else if (dmUsageState.lastOnlineMs > 0) {
+      const graceMs = cfg.offline_grace_hours * 3600 * 1000;
+      if (getEffectiveNowMs() - dmUsageState.lastOnlineMs > graceMs) {
+        offlineLocked = true;
+        offlineReason = `Free accounts need a quick online check every ${cfg.offline_grace_hours} hours.`;
+      }
+    }
+  }
+
+  return {
+    mode: cfg.mode,
+    date: dmUsageState.date,
+    effectivePlan: effPlan,
+    planExpiresAt: dmUsageState.plan?.expires_at || null,
+    isExempt,
+    bonusLookups: Number(dmUsageState.bonusLookups || 0),
+    activeSeconds:
+      Number(s.active_seconds || 0) + Number(p.active_seconds || 0),
+    searchLookups:
+      Number(s.search_lookups || 0) + Number(p.search_lookups || 0),
+    directoryLookups:
+      Number(s.directory_lookups || 0) + Number(p.directory_lookups || 0),
+    buckets,
+    offlineLocked,
+    offlineReason,
+    refillText: formatTimeUntilIstRefill(getEffectiveNowMs()),
+  };
+}
+
+function trackAndCheckQuota(actionType, amount = 1) {
+  const cfg = getUsagePlansConfig();
+  if (cfg.mode === "off" || !currentUserId) return { allowed: true };
+
+  const snap = getQuotaSnapshot();
+  const bucketMap = {
+    search: {
+      bucket: "lookups",
+      field: "search_lookups",
+      label: "Daily Lookups",
+    },
+    directory: {
+      bucket: "lookups",
+      field: "directory_lookups",
+      label: "Daily Lookups",
+    },
+    learn: { bucket: "learn", field: "learn_actions", label: "Learn & Quiz" },
+  };
+  const meta = bucketMap[actionType];
+  if (!meta) return { allowed: true };
+
+  const b = snap.buckets[meta.bucket];
+
+  if (cfg.mode === "hard_limit" && !snap.isExempt) {
+    if (snap.offlineLocked) {
+      if (typeof window.onQuotaBlocked === "function") {
+        window.onQuotaBlocked({
+          reason: "OFFLINE_VERIFY_REQUIRED",
+          bucket: meta.bucket,
+          message: snap.offlineReason,
+          snapshot: snap,
+        });
+      } else {
+        showToast(`📴 ${snap.offlineReason}`, "warning");
+      }
+      return { allowed: false, reason: "OFFLINE_VERIFY_REQUIRED" };
+    }
+
+    if (b.exhausted) {
+      if (typeof window.onQuotaBlocked === "function") {
+        window.onQuotaBlocked({
+          reason: "QUOTA_EXCEEDED",
+          bucket: meta.bucket,
+          label: meta.label,
+          used: b.used,
+          limit: b.limit,
+          refillText: snap.refillText,
+          snapshot: snap,
+        });
+      } else {
+        showToast(
+          `⏳ ${meta.label} quota reached (${b.used}/${b.limit}). Refills in ${snap.refillText}.`,
+          "warning"
+        );
+      }
+      return { allowed: false, reason: "QUOTA_EXCEEDED", bucket: meta.bucket };
+    }
+  }
+
+  // Record positive delta locally
+  const inc = Math.max(1, Number(amount) || 1);
+  dmUsageState.pending[meta.field] =
+    Number(dmUsageState.pending[meta.field] || 0) + inc;
+  persistUsageStateLocal();
+  window.onUsageStateUpdated?.();
+
+  // Single non-spammy 80% warning toast (only in soft_warn or hard_limit)
+  if (
+    (cfg.mode === "soft_warn" || cfg.mode === "hard_limit") &&
+    !snap.isExempt &&
+    !b.unlimited &&
+    b.limit > 0
+  ) {
+    const nextUsed = b.used + inc;
+    const nextPct = Math.round((nextUsed / b.limit) * 100);
+    const rem = Math.max(0, b.limit - nextUsed);
+    if (
+      nextPct >= cfg.warn_threshold_pct &&
+      rem > 0 &&
+      dmUsageState.warnedBuckets[meta.bucket] !== snap.date
+    ) {
+      dmUsageState.warnedBuckets[meta.bucket] = snap.date;
+      persistUsageStateLocal();
+      showToast(
+        `⚠️ ${rem} free ${meta.label.toLowerCase()} left today. Refills in ${
+          snap.refillText
+        }.`,
+        "warning"
+      );
+    }
+  }
+
+  return { allowed: true, bucket: meta.bucket };
+}
+
+function trackUsageMetric(field, amount = 1, egressKb = 0) {
+  const cfg = getUsagePlansConfig();
+  if (cfg.mode === "off" || !currentUserId) return;
+  ensureUsageDateCurrent();
+  if (field === "server_reads" || field === "db_writes") {
+    dmUsageState.pending[field] =
+      Number(dmUsageState.pending[field] || 0) +
+      Math.max(0, Number(amount) || 0);
+  }
+  if (egressKb > 0) {
+    dmUsageState.pending.est_egress_kb =
+      Number(dmUsageState.pending.est_egress_kb || 0) + Math.round(egressKb);
+  }
+  persistUsageStateLocal();
+}
+
+function flushActiveAreaTimer() {
+  if (!currentUserId || !_usageAreaTimer.startedAt) return;
+  const cfg = getUsagePlansConfig();
+  if (cfg.mode === "off") {
+    _usageAreaTimer.startedAt = 0;
+    return;
+  }
+  const elapsedSec = Math.min(
+    300,
+    Math.max(0, Math.round((Date.now() - _usageAreaTimer.startedAt) / 1000))
+  );
+  _usageAreaTimer.startedAt =
+    document.visibilityState === "visible" ? Date.now() : 0;
+
+  if (elapsedSec >= 2) {
+    ensureUsageDateCurrent();
+    const area = _usageAreaTimer.area || "search";
+    dmUsageState.pending.active_seconds =
+      Number(dmUsageState.pending.active_seconds || 0) + elapsedSec;
+    dmUsageState.pending.area_seconds[area] =
+      Number(dmUsageState.pending.area_seconds[area] || 0) + elapsedSec;
+    persistUsageStateLocal();
+  }
+}
+
+function setActiveUsageArea(viewId) {
+  flushActiveAreaTimer();
+  _usageAreaTimer.area = String(viewId || "search");
+  _usageAreaTimer.startedAt =
+    document.visibilityState === "visible" ? Date.now() : 0;
+}
+
+function hydrateUsageFromServer(payload) {
+  if (!payload || !currentUserId) return;
+  ensureUsageStateLoaded(currentUserId);
+
+  const serverDate =
+    typeof payload.server_ist_date === "string" && payload.server_ist_date
+      ? payload.server_ist_date
+      : getClientIstDateKey();
+
+  if (
+    Number.isFinite(Number(payload.server_now_ms)) &&
+    payload.server_now_ms > 0
+  ) {
+    dmUsageState.serverNowOffsetMs = Number(payload.server_now_ms) - Date.now();
+    dmUsageState.maxSeenMs = Math.max(
+      Number(dmUsageState.maxSeenMs || 0),
+      Number(payload.server_now_ms)
+    );
+  }
+
+  if (dmUsageState.date !== serverDate) {
+    dmUsageState.date = serverDate;
+    dmUsageState.pending = createEmptyUsageCounters();
+    dmUsageState.warnedBuckets = {};
+  }
+
+  const u = payload.usage_today;
+  dmUsageState.server =
+    u && typeof u === "object"
+      ? {
+          search_lookups: Number(u.search_lookups || 0),
+          directory_lookups: Number(u.directory_lookups || 0),
+          learn_actions: Number(u.learn_actions || 0),
+          ai_calls: Number(u.ai_calls || 0),
+          ref_downloads: Number(u.ref_downloads || 0),
+          server_reads: Number(u.server_reads || 0),
+          db_writes: Number(u.db_writes || 0),
+          active_seconds: Number(u.active_seconds || 0),
+          area_seconds:
+            u.area_seconds && typeof u.area_seconds === "object"
+              ? { ...u.area_seconds }
+              : {},
+          est_egress_kb: Number(u.est_egress_kb || 0),
+        }
+      : createEmptyUsageCounters();
+
+  if (payload.user_plan && typeof payload.user_plan === "object") {
+    dmUsageState.plan = { ...dmUsageState.plan, ...payload.user_plan };
+  }
+  if (payload.bonus_lookups !== undefined) {
+    dmUsageState.bonusLookups = Math.max(0, Number(payload.bonus_lookups || 0));
+  }
+
+  dmUsageState.lastOnlineMs = getEffectiveNowMs();
+  dmUsageState.offlineRefillDays = 0;
+  dmUsageState.clockTampered = false;
+  persistUsageStateLocal();
+  window.onUsageStateUpdated?.();
+}
+
+function hasPendingUsageDeltas() {
+  const p = dmUsageState.pending;
+  return Boolean(
+    p.search_lookups > 0 ||
+      p.directory_lookups > 0 ||
+      p.learn_actions > 0 ||
+      p.server_reads > 0 ||
+      p.db_writes > 0 ||
+      p.active_seconds > 0 ||
+      p.est_egress_kb > 0
+  );
+}
+
+async function flushUsageToServer(force = false) {
+  if (_usageFlushInFlight || !navigator.onLine || !currentUserId) return false;
+  if (typeof supabaseClient === "undefined" || !supabaseClient) return false;
+
+  const cfg = getUsagePlansConfig();
+  if (cfg.mode === "off") return false;
+
+  flushActiveAreaTimer();
+  ensureUsageDateCurrent();
+
+  if (!force && !hasPendingUsageDeltas()) return false;
+
+  const snapPending = {
+    search_lookups: Number(dmUsageState.pending.search_lookups || 0),
+    directory_lookups: Number(dmUsageState.pending.directory_lookups || 0),
+    learn_actions: Number(dmUsageState.pending.learn_actions || 0),
+    server_reads: Number(dmUsageState.pending.server_reads || 0),
+    db_writes: Number(dmUsageState.pending.db_writes || 0),
+    active_seconds: Number(dmUsageState.pending.active_seconds || 0),
+    area_seconds: { ...(dmUsageState.pending.area_seconds || {}) },
+    est_egress_kb: Number(dmUsageState.pending.est_egress_kb || 0),
+  };
+
+  _usageFlushInFlight = true;
+  try {
+    const { data, error } = await supabaseClient.rpc("sync_user_usage", {
+      p_deltas: snapPending,
+    });
+    if (error) throw error;
+
+    // Subtract only the flushed snapshot so in-flight actions aren't lost
+    [
+      "search_lookups",
+      "directory_lookups",
+      "learn_actions",
+      "server_reads",
+      "db_writes",
+      "active_seconds",
+      "est_egress_kb",
+    ].forEach((k) => {
+      dmUsageState.pending[k] = Math.max(
+        0,
+        Number(dmUsageState.pending[k] || 0) - Number(snapPending[k] || 0)
+      );
+    });
+    Object.keys(snapPending.area_seconds).forEach((ak) => {
+      const rem = Math.max(
+        0,
+        Number(dmUsageState.pending.area_seconds[ak] || 0) -
+          Number(snapPending.area_seconds[ak] || 0)
+      );
+      if (rem > 0) dmUsageState.pending.area_seconds[ak] = rem;
+      else delete dmUsageState.pending.area_seconds[ak];
+    });
+
+    if (data && typeof data === "object") {
+      hydrateUsageFromServer(data);
+    } else {
+      persistUsageStateLocal();
+    }
+    return true;
+  } catch (err) {
+    console.warn("Usage flush skipped:", err?.message || err);
+    return false;
+  } finally {
+    _usageFlushInFlight = false;
+  }
+}
+
+async function requestServerQuota(bucket, amount = 1, egressKb = 0) {
+  const cfg = getUsagePlansConfig();
+  if (cfg.mode === "off" || !currentUserId) return { allowed: true };
+
+  try {
+    await ensureSupabaseReady();
+    if (!supabaseClient) return { allowed: true };
+    const { data, error } = await supabaseClient.rpc("consume_server_quota", {
+      p_bucket: bucket,
+      p_amount: amount,
+      p_egress_kb: egressKb,
+    });
+    if (error) throw error;
+
+    if (data && typeof data === "object") {
+      ensureUsageDateCurrent();
+      if (bucket === "ai_calls" || bucket === "ref_downloads") {
+        dmUsageState.server[bucket] = Math.max(
+          Number(dmUsageState.server[bucket] || 0),
+          Number(data.used || 0)
+        );
+        persistUsageStateLocal();
+        window.onUsageStateUpdated?.();
+      }
+      if (data.allowed === false) {
+        const snap = getQuotaSnapshot();
+        const label =
+          bucket === "ai_calls" ? "AI Search" : "Reference File Downloads";
+        if (typeof window.onQuotaBlocked === "function") {
+          window.onQuotaBlocked({
+            reason: "QUOTA_EXCEEDED",
+            bucket,
+            label,
+            used: data.used,
+            limit: data.limit,
+            refillText: snap.refillText,
+            snapshot: snap,
+          });
+        } else {
+          showToast(
+            `⏳ Daily ${label} quota reached (${data.used}/${data.limit}). Refills in ${snap.refillText}.`,
+            "warning"
+          );
+        }
+        return { allowed: false, quota: data };
+      }
+      return { allowed: true, quota: data };
+    }
+  } catch (err) {
+    console.warn("Server quota check skipped:", err?.message || err);
+  }
+  return { allowed: true };
+}
+
+function applyServerAiQuotaResult(quotaObj) {
+  if (!quotaObj || typeof quotaObj !== "object") return;
+  ensureUsageDateCurrent();
+  if (typeof quotaObj.used === "number") {
+    dmUsageState.server.ai_calls = Math.max(
+      Number(dmUsageState.server.ai_calls || 0),
+      quotaObj.used
+    );
+    persistUsageStateLocal();
+    window.onUsageStateUpdated?.();
+  }
+}
+
+function resetUsageMemoryState() {
+  _usageAreaTimer = { area: "search", startedAt: 0 };
+  dmUsageState = createFreshUsageState(null);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    flushActiveAreaTimer();
+    const p = dmUsageState.pending;
+    const meaningful =
+      p.search_lookups + p.directory_lookups + p.learn_actions >= 3 ||
+      p.active_seconds >= 30 ||
+      p.db_writes >= 1 ||
+      p.server_reads >= 3 ||
+      p.est_egress_kb >= 50;
+    if (meaningful) flushUsageToServer(false);
+  } else if (currentUserId) {
+    _usageAreaTimer.startedAt = Date.now();
+  }
+});

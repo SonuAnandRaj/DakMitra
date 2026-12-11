@@ -58,6 +58,7 @@ const learnState = {
   fcConsecutiveTraps: 0,
   fcIsTransitioning: false,
   syncTimer: null,
+  pendingSyncChanges: 0,
   isSyncing: false,
   lastSyncedAt: null,
   cloudLoadedForUser: null,
@@ -415,16 +416,35 @@ function mergeLearnProgress(localProg, cloudProg) {
   return merged;
 }
 
-function scheduleLearnCloudSync(delayMs = 2500) {
+const LEARN_CLOUD_SYNC_BATCH_SIZE = 10;
+const LEARN_CLOUD_SYNC_IDLE_MS = 45 * 1000;
+
+function scheduleLearnCloudSync(delayMs = null) {
   clearTimeout(learnState.syncTimer);
+  learnState.pendingSyncChanges =
+    Number(learnState.pendingSyncChanges || 0) + 1;
+
   if (!navigator.onLine) {
     updateLearnSyncStatusText("📴 Saved offline — will sync online");
     return;
   }
-  updateLearnSyncStatusText("⏳ Syncing in background...");
+
+  const isExplicitFlush = typeof delayMs === "number";
+  const effectiveDelay = isExplicitFlush
+    ? delayMs
+    : learnState.pendingSyncChanges >= LEARN_CLOUD_SYNC_BATCH_SIZE
+    ? 1500
+    : LEARN_CLOUD_SYNC_IDLE_MS;
+
+  updateLearnSyncStatusText(
+    effectiveDelay <= 2000
+      ? "⏳ Syncing in background..."
+      : "💾 Saved locally — syncs in background"
+  );
+
   learnState.syncTimer = setTimeout(() => {
     pushLearningProgressToCloud();
-  }, delayMs);
+  }, effectiveDelay);
 }
 
 function updateQuizSummarySyncStatus(statusText) {
@@ -470,7 +490,16 @@ async function pushLearningProgressToCloud() {
 
     if (error) throw error;
 
+    if (typeof trackUsageMetric === "function") {
+      trackUsageMetric(
+        "db_writes",
+        1,
+        Math.max(1, Math.round(JSON.stringify(payload).length / 1024))
+      );
+    }
+
     learnState.lastSyncedAt = Date.now();
+    learnState.pendingSyncChanges = 0;
     updateLearnSyncStatusText("☁️ Cloud synced");
     updateQuizSummarySyncStatus("☁️ Synced to cloud");
     return true;
@@ -3097,6 +3126,14 @@ function rateLearnCard(rating) {
   const entry = learnState.fcHistory[learnState.fcHistoryIndex];
   let isReRating = false;
 
+  const alreadyRatedThisCard = Boolean(
+    entry && entry.recordId === idKey && entry.rating !== null
+  );
+  if (!alreadyRatedThisCard && typeof trackAndCheckQuota === "function") {
+    const qCheck = trackAndCheckQuota("learn", 1);
+    if (!qCheck.allowed) return;
+  }
+
   // Delta-safe re-rating: only reverts THIS card's prior box & XP without touching later cards
   if (entry && entry.recordId === idKey) {
     if (entry.rating !== null && entry.prevCardSnapshot && entry.lastOutcome) {
@@ -3360,6 +3397,15 @@ function pauseOrLeaveLearnView(forceAbort = false) {
     q.autoNextTimer = null;
   }
 
+  if (
+    !q.active &&
+    learnState.pendingSyncChanges > 0 &&
+    navigator.onLine &&
+    currentUserId
+  ) {
+    pushLearningProgressToCloud();
+  }
+
   if (!q.active) return;
 
   if (forceAbort) {
@@ -3395,6 +3441,14 @@ function pauseOrLeaveLearnView(forceAbort = false) {
 }
 
 document.addEventListener("visibilitychange", () => {
+  if (
+    document.visibilityState === "hidden" &&
+    learnState.pendingSyncChanges > 0 &&
+    navigator.onLine &&
+    currentUserId
+  ) {
+    pushLearningProgressToCloud();
+  }
   const learnActive = Boolean(
     document.getElementById("view-learn")?.classList.contains("active")
   );
@@ -3479,6 +3533,8 @@ function onLearnDatabaseUpdated() {
 function resetLearnMemoryState() {
   pauseOrLeaveLearnView(true);
   clearTimeout(learnState.syncTimer);
+  learnState.syncTimer = null;
+  learnState.pendingSyncChanges = 0;
   learnState.progress = null;
   learnState.loadedForUserId = null;
   learnState.cloudLoadedForUser = null;
@@ -4119,6 +4175,39 @@ function startLearnQuiz(customOptions = null) {
   const q = learnState.quiz;
   stopQuizTimers();
 
+  if (typeof getQuotaSnapshot === "function") {
+    const qSnap = getQuotaSnapshot();
+    if (
+      qSnap.mode === "hard_limit" &&
+      !qSnap.isExempt &&
+      (qSnap.offlineLocked || qSnap.buckets.learn.exhausted)
+    ) {
+      const reason = qSnap.offlineLocked
+        ? "OFFLINE_VERIFY_REQUIRED"
+        : "QUOTA_EXCEEDED";
+      if (typeof window.onQuotaBlocked === "function") {
+        window.onQuotaBlocked({
+          reason,
+          bucket: "learn",
+          label: "Learn & Quiz",
+          used: qSnap.buckets.learn.used,
+          limit: qSnap.buckets.learn.limit,
+          message: qSnap.offlineLocked ? qSnap.offlineReason : "",
+          refillText: qSnap.refillText,
+          snapshot: qSnap,
+        });
+      } else {
+        showToast(
+          qSnap.offlineLocked
+            ? `📴 ${qSnap.offlineReason}`
+            : `⏳ Daily Learn & Quiz limit reached. Refills in ${qSnap.refillText}.`,
+          "warning"
+        );
+      }
+      return;
+    }
+  }
+
   if (customOptions?.mode) q.mode = customOptions.mode;
   if (customOptions?.count) q.count = customOptions.count;
   q.customPool = Array.isArray(customOptions?.pool) ? customOptions.pool : null;
@@ -4637,6 +4726,9 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText, anchorEl = null) {
     "quiz"
   );
   q.xpEarned += outcome.xpDelta;
+  if (typeof trackAndCheckQuota === "function") {
+    trackAndCheckQuota("learn", 1);
+  }
 
   const streakPill = document.getElementById("quiz-streak-pill");
   if (streakPill) streakPill.textContent = `🔥 ${q.streak}x Streak`;
@@ -4697,9 +4789,36 @@ function advanceQuizQuestion() {
   q.index += 1;
   if (q.index >= q.questions.length) {
     finishLearnQuiz();
-  } else {
-    renderQuizQuestion();
+    return;
   }
+
+  if (typeof getQuotaSnapshot === "function") {
+    const qSnap = getQuotaSnapshot();
+    if (
+      qSnap.mode === "hard_limit" &&
+      !qSnap.isExempt &&
+      (qSnap.offlineLocked || qSnap.buckets.learn.exhausted)
+    ) {
+      finishLearnQuiz();
+      if (typeof window.onQuotaBlocked === "function") {
+        window.onQuotaBlocked({
+          reason: qSnap.offlineLocked
+            ? "OFFLINE_VERIFY_REQUIRED"
+            : "QUOTA_EXCEEDED",
+          bucket: "learn",
+          label: "Learn & Quiz",
+          used: qSnap.buckets.learn.used,
+          limit: qSnap.buckets.learn.limit,
+          message: qSnap.offlineLocked ? qSnap.offlineReason : "",
+          refillText: qSnap.refillText,
+          snapshot: qSnap,
+        });
+      }
+      return;
+    }
+  }
+
+  renderQuizQuestion();
 }
 
 function finishLearnQuiz() {
@@ -5608,7 +5727,10 @@ async function loadLearningLeaderboard(forceRefresh = false) {
 
   // Flush any pending debounced learning sync so user's latest quiz/cards appear immediately
   let flushedPendingSync = false;
-  if (learnState.syncTimer && currentUserId) {
+  if (
+    (learnState.syncTimer || learnState.pendingSyncChanges > 0) &&
+    currentUserId
+  ) {
     flushedPendingSync = await pushLearningProgressToCloud();
   }
 

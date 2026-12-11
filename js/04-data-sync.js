@@ -897,7 +897,10 @@ function hydrateAllCachedPostOffices() {
 
 const SYNC_META_CACHE_KEY = "dakmitra_sync_meta";
 const POST_OFFICE_SELECT_COLUMNS =
-  "id, Address, office_id, priority, inserted_at, address_updated_at";
+  "id, Address, office_id, priority, inserted_at, address_updated_at, row_updated_at";
+const POST_OFFICE_DELTA_SELECT_COLUMNS =
+  "id, Address, office_id, priority, is_deleted, inserted_at, address_updated_at, row_updated_at";
+const POST_OFFICE_DELTA_OVERLAP_MS = 30 * 1000;
 const DELIVERY_OFFICES_SELECT_COLUMNS =
   "id, office_name, office_key, office_type, pin, is_home_hub, pm_name, pm_contact, spm_name, spm_contact, pa_list, mts_list";
 const BRANCH_OFFICE_STAFF_SELECT_COLUMNS =
@@ -1546,13 +1549,15 @@ function removeLocalBranchOfficeStaff(rowOrPoId) {
 }
 
 // --- DATA FETCHING & STATS ---
-async function fetchAllPostOffices(forceSync = false) {
-  if (!forceSync) {
+async function fetchAllPostOffices(forceSync = false, options = {}) {
+  const fullRebuild = Boolean(options?.full);
+
+  if (!forceSync && !fullRebuild) {
     if (cachedPostOffices && cachedPostOffices.length > 0) {
       const runInBg =
         window.requestIdleCallback || ((cb) => setTimeout(cb, 300));
       runInBg(() => {
-        fetchFromServerBackground(false);
+        fetchFromServerBackground(false, false);
         if (navigator.onLine) initRealtimeSync();
       });
       return true;
@@ -1569,7 +1574,7 @@ async function fetchAllPostOffices(forceSync = false) {
         const runInBg =
           window.requestIdleCallback || ((cb) => setTimeout(cb, 300));
         runInBg(() => {
-          fetchFromServerBackground(false);
+          fetchFromServerBackground(false, false);
           if (navigator.onLine) initRealtimeSync();
         });
         return true;
@@ -1579,10 +1584,10 @@ async function fetchAllPostOffices(forceSync = false) {
     }
   }
 
-  return await fetchFromServerBackground(forceSync);
+  return await fetchFromServerBackground(forceSync || fullRebuild, fullRebuild);
 }
 
-async function fetchFromServerBackground(force = false) {
+async function fetchFromServerBackground(force = false, fullRebuild = false) {
   if (!navigator.onLine) {
     console.log("Offline mode: Skipping background sync.");
     if (!cachedPostOffices || cachedPostOffices.length === 0) {
@@ -1638,35 +1643,44 @@ async function fetchFromServerBackground(force = false) {
         localStorage.getItem(PO_DETAILS_CACHE_KEY) !== null;
 
       const needDeliveryOffices =
-        force ||
+        fullRebuild ||
         !hasLocalOfficesCache ||
         !serverMeta ||
         serverMeta.delivery_offices === undefined ||
         localMeta.delivery_offices !== serverMeta.delivery_offices;
 
+      const hardDeleteChanged =
+        Boolean(serverMeta) &&
+        serverMeta.post_offices_hard_delete !== undefined &&
+        localMeta.post_offices_hard_delete !==
+          serverMeta.post_offices_hard_delete;
+
       const needPostOffices =
         force ||
+        fullRebuild ||
+        hardDeleteChanged ||
         !hasLocalPoCache ||
+        !localMeta.po_cursor ||
         !serverMeta ||
         serverMeta.post_offices === undefined ||
         localMeta.post_offices !== serverMeta.post_offices;
 
       const needBranchStaff =
-        force ||
+        fullRebuild ||
         !hasLocalBranchStaffCache ||
         !serverMeta ||
         serverMeta.branch_office_staff === undefined ||
         localMeta.branch_office_staff !== serverMeta.branch_office_staff;
 
       const needDupRes =
-        force ||
+        fullRebuild ||
         !hasLocalDupResCache ||
         !serverMeta ||
         serverMeta.duplicate_resolutions === undefined ||
         localMeta.duplicate_resolutions !== serverMeta.duplicate_resolutions;
 
       const needRefIndex =
-        force ||
+        fullRebuild ||
         needPostOffices ||
         !hasLocalRefIndexCache ||
         !serverMeta ||
@@ -1674,14 +1688,14 @@ async function fetchFromServerBackground(force = false) {
         localMeta.upload_batches !== serverMeta.upload_batches;
 
       const needMnemonics =
-        force ||
+        fullRebuild ||
         !hasLocalMnemonicsCache ||
         !serverMeta ||
         serverMeta.office_mnemonics === undefined ||
         localMeta.office_mnemonics !== serverMeta.office_mnemonics;
 
       const needPoDetails =
-        force ||
+        fullRebuild ||
         !hasLocalPoDetailsCache ||
         !serverMeta ||
         serverMeta.post_office_details === undefined ||
@@ -1709,49 +1723,177 @@ async function fetchFromServerBackground(force = false) {
         }
       }
 
-      // 2. Sync slim post_offices rows & hydrate Office/Pin in memory
+      // 2. Sync post_offices: Incremental Delta Sync when cached, Full Sync only on first load / hard-delete / manual Sync
       if (needPostOffices) {
-        let allRows = [];
-        let from = 0;
-        const batchSize = 1000;
+        const cursorMs = localMeta.po_cursor
+          ? Date.parse(localMeta.po_cursor)
+          : NaN;
+        const canUseDeltaSync =
+          !fullRebuild &&
+          !hardDeleteChanged &&
+          hasLocalPoCache &&
+          Number.isFinite(cursorMs) &&
+          cursorMs > 0;
 
-        while (true) {
-          const { data, error } = await supabaseClient
-            .from("post_offices")
-            .select(POST_OFFICE_SELECT_COLUMNS)
-            .eq("is_deleted", false)
-            .order("id", { ascending: true })
-            .range(from, from + batchSize - 1);
+        if (canUseDeltaSync) {
+          const sinceIso = new Date(
+            Math.max(0, cursorMs - POST_OFFICE_DELTA_OVERLAP_MS)
+          ).toISOString();
+          let deltaRows = [];
+          let from = 0;
+          const batchSize = 1000;
 
-          if (error) throw error;
-          if (!data || data.length === 0) break;
+          while (true) {
+            const { data, error } = await supabaseClient
+              .from("post_offices")
+              .select(POST_OFFICE_DELTA_SELECT_COLUMNS)
+              .gte("row_updated_at", sinceIso)
+              .order("row_updated_at", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, from + batchSize - 1);
 
-          allRows = allRows.concat(data);
-          if (data.length < batchSize) break;
-          from += batchSize;
-        }
+            if (error) throw error;
+            if (!data || data.length === 0) break;
 
-        if (allRows.length === 0 && cachedPostOffices.length > 0) {
-          const { data: sessionData } = await supabaseClient.auth.getSession();
-          if (!sessionData?.session) {
-            console.warn("Skipping empty DB overwrite: no active session.");
-            return false;
+            deltaRows = deltaRows.concat(data);
+            if (data.length < batchSize) break;
+            from += batchSize;
           }
-        }
 
-        const slimRows = allRows.map(serializePostOfficeRow);
-        const newJson = JSON.stringify(slimRows);
-        const oldJson = localStorage.getItem("dakmitra_offline_db");
+          if (deltaRows.length > 0) {
+            if (typeof trackUsageMetric === "function") {
+              trackUsageMetric(
+                "server_reads",
+                1,
+                Math.max(1, Math.round(JSON.stringify(deltaRows).length / 1024))
+              );
+            }
 
-        if (newJson !== oldJson || !hasNormalizedPoCache) {
-          cachedPostOffices = slimRows;
-          hydrateAllCachedPostOffices();
-          localStorage.setItem("dakmitra_offline_db", newJson);
-          officesOrPoChanged = true;
+            const byId = new Map();
+            for (let i = 0; i < cachedPostOffices.length; i++) {
+              byId.set(String(cachedPostOffices[i].id), i);
+            }
+
+            let deltaChanged = false;
+            let maxCursorMs = cursorMs;
+            let maxCursorIso = localMeta.po_cursor;
+
+            for (let i = 0; i < deltaRows.length; i++) {
+              const raw = deltaRows[i];
+              const rowTs = Date.parse(raw.row_updated_at || "");
+              if (Number.isFinite(rowTs) && rowTs >= maxCursorMs) {
+                maxCursorMs = rowTs;
+                maxCursorIso = raw.row_updated_at;
+              }
+
+              const idKey = String(raw.id);
+              const existingIdx = byId.get(idKey);
+
+              if (raw.is_deleted === true) {
+                if (existingIdx !== undefined) {
+                  cachedPostOffices[existingIdx] = null;
+                  byId.delete(idKey);
+                  deltaChanged = true;
+                }
+                continue;
+              }
+
+              const slim = serializePostOfficeRow(raw);
+              hydratePostOfficeRow(slim);
+
+              if (existingIdx !== undefined) {
+                const prev = cachedPostOffices[existingIdx];
+                if (
+                  prev.Address !== slim.Address ||
+                  Number(prev.office_id) !== Number(slim.office_id) ||
+                  Number(prev.priority) !== Number(slim.priority) ||
+                  prev.inserted_at !== slim.inserted_at ||
+                  prev.address_updated_at !== slim.address_updated_at
+                ) {
+                  cachedPostOffices[existingIdx] = slim;
+                  deltaChanged = true;
+                }
+              } else {
+                byId.set(idKey, cachedPostOffices.length);
+                cachedPostOffices.push(slim);
+                deltaChanged = true;
+              }
+            }
+
+            if (deltaChanged) {
+              cachedPostOffices = cachedPostOffices.filter(Boolean);
+              persistPostOfficeCache();
+              officesOrPoChanged = true;
+            }
+            updatedMeta.po_cursor = maxCursorIso;
+          }
+        } else {
+          let allRows = [];
+          let from = 0;
+          const batchSize = 1000;
+
+          while (true) {
+            const { data, error } = await supabaseClient
+              .from("post_offices")
+              .select(POST_OFFICE_SELECT_COLUMNS)
+              .eq("is_deleted", false)
+              .order("id", { ascending: true })
+              .range(from, from + batchSize - 1);
+
+            if (error) throw error;
+            if (!data || data.length === 0) break;
+
+            allRows = allRows.concat(data);
+            if (data.length < batchSize) break;
+            from += batchSize;
+          }
+
+          if (allRows.length === 0 && cachedPostOffices.length > 0) {
+            const { data: sessionData } =
+              await supabaseClient.auth.getSession();
+            if (!sessionData?.session) {
+              console.warn("Skipping empty DB overwrite: no active session.");
+              return false;
+            }
+          }
+
+          let maxCursorMs = 0;
+          let maxCursorIso = null;
+          for (let i = 0; i < allRows.length; i++) {
+            const ts = Date.parse(allRows[i].row_updated_at || "");
+            if (Number.isFinite(ts) && ts >= maxCursorMs) {
+              maxCursorMs = ts;
+              maxCursorIso = allRows[i].row_updated_at;
+            }
+          }
+
+          const slimRows = allRows.map(serializePostOfficeRow);
+          const newJson = JSON.stringify(slimRows);
+          const oldJson = localStorage.getItem("dakmitra_offline_db");
+          if (typeof trackUsageMetric === "function") {
+            trackUsageMetric(
+              "server_reads",
+              1,
+              Math.max(1, Math.round(newJson.length / 1024))
+            );
+          }
+
+          if (newJson !== oldJson || !hasNormalizedPoCache) {
+            cachedPostOffices = slimRows;
+            hydrateAllCachedPostOffices();
+            localStorage.setItem("dakmitra_offline_db", newJson);
+            officesOrPoChanged = true;
+          }
+
+          updatedMeta.po_cursor = maxCursorIso || new Date().toISOString();
         }
 
         if (serverMeta && serverMeta.post_offices !== undefined) {
           updatedMeta.post_offices = serverMeta.post_offices;
+        }
+        if (serverMeta && serverMeta.post_offices_hard_delete !== undefined) {
+          updatedMeta.post_offices_hard_delete =
+            serverMeta.post_offices_hard_delete;
         }
       }
 
@@ -2835,20 +2977,6 @@ function initRealtimeSync() {
     )
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "upload_batches" },
-      () => {
-        // Refresh compact reference index & clear cached signed URLs so batch/reference updates propagate cleanly
-        if (typeof clearBatchReferenceUrlCache === "function") {
-          clearBatchReferenceUrlCache();
-        }
-        if (typeof invalidateContributionsCache === "function") {
-          invalidateContributionsCache();
-        }
-        scheduleSyncMetaCatchup("upload_batches", true);
-      }
-    )
-    .on(
-      "postgres_changes",
       { event: "*", schema: "public", table: "post_office_details" },
       (payload) => {
         if (payload?.eventType === "DELETE") {
@@ -3236,6 +3364,9 @@ async function hydrateOnlineState(attempt = 1) {
     }
 
     applyAdminUI();
+    if (bootState && typeof hydrateUsageFromServer === "function") {
+      hydrateUsageFromServer(bootState);
+    }
     if (!bootState && typeof fetchAndApplyAppConfig === "function") {
       fetchAndApplyAppConfig();
     }
@@ -3287,6 +3418,9 @@ async function hydrateOnlineState(attempt = 1) {
     }
     if (typeof syncLearningProgressInBackground === "function") {
       syncLearningProgressInBackground();
+    }
+    if (typeof flushUsageToServer === "function") {
+      flushUsageToServer(false);
     }
     if (
       document.getElementById("view-feedback")?.classList.contains("active") &&

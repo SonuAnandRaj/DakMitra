@@ -182,7 +182,7 @@ async function syncDatabase() {
 
   setButtonState(syncBtn, "loading", "Syncing...");
   const [success] = await Promise.all([
-    fetchAllPostOffices(true),
+    fetchAllPostOffices(true, { full: true }),
     fetchAndApplyAppConfig(),
   ]);
 
@@ -330,6 +330,7 @@ function applyAppConfigUI() {
   }
 
   renderSupportContactUI();
+  window.onUsageStateUpdated?.();
 }
 
 function applyRawAppSettingsMap(settingsMap, shouldApplyUI = true) {
@@ -619,7 +620,7 @@ function copySupportValue(value, label = "Contact") {
 }
 
 // --- FULL DATABASE EXCEL EXPORT ---
-async function exportFullTableToExcel(includeDeleted = true) {
+async function exportFullTableToExcel(includeDeleted = false) {
   if (navigator.onLine && supabaseClient) {
     await fetchAndApplyAppConfig();
   }
@@ -636,27 +637,53 @@ async function exportFullTableToExcel(includeDeleted = true) {
     return showToast("⚠️ Exporter still loading. Try again in a moment.");
   }
 
-  const exportCachedFallback = () => {
+  const exportFromLocalCache = (isOfflineFallback = false) => {
     if (!cachedPostOffices || cachedPostOffices.length === 0) {
       return showOfflineToast("No cached data available to export.");
     }
-    const formattedRows = cachedPostOffices.map((row) => ({
-      Address: row.Address,
-      Office: row.Office,
-      Pin: row.Pin ?? "",
-      Priority: Number(row.priority) >= 1 ? 1 : 0,
-      Verification: isUnverifiedRecord(row) ? "Unverified" : "Verified",
-      Status: "Active (Cached)",
-    }));
+    const formattedRows = cachedPostOffices
+      .map((row) => ({
+        Address: row.Address,
+        Office: row.Office,
+        Pin: row.Pin ?? "",
+        Priority: Number(row.priority) >= 1 ? 1 : 0,
+        Verification: isUnverifiedRecord(row) ? "Unverified" : "Verified",
+        Status: "Active",
+      }))
+      .sort(
+        (a, b) =>
+          String(a.Office).localeCompare(String(b.Office)) ||
+          String(a.Address).localeCompare(String(b.Address))
+      );
+
     const ws = XLSX.utils.json_to_sheet(formattedRows);
+    ws["!cols"] = [
+      { wch: 28 },
+      { wch: 22 },
+      { wch: 12 },
+      { wch: 10 },
+      { wch: 13 },
+      { wch: 12 },
+    ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Post Offices");
-    XLSX.writeFile(wb, "DakMitra_Cached_Database.xlsx");
-    return showOfflineToast("Exported cached database instead.");
+    XLSX.writeFile(wb, "DakMitra_Database.xlsx");
+
+    setButtonState(btn, "success", "Exported!");
+    setTimeout(() => setButtonState(btn, "idle"), 1600);
+    if (isOfflineFallback) {
+      return showOfflineToast("Exported cached database instead.");
+    }
+    return showToast(`📥 Exported ${formattedRows.length} rows to Excel!`);
   };
 
+  // Export directly from synced local cache (0 KB Supabase egress) unless deleted history is requested
+  if (!includeDeleted && cachedPostOffices && cachedPostOffices.length > 0) {
+    return exportFromLocalCache(false);
+  }
+
   if (!navigator.onLine) {
-    return exportCachedFallback();
+    return exportFromLocalCache(true);
   }
 
   if (!supabaseClient) {
@@ -665,7 +692,7 @@ async function exportFullTableToExcel(includeDeleted = true) {
     } catch (_) {}
   }
   if (!supabaseClient) {
-    return exportCachedFallback();
+    return exportFromLocalCache(true);
   }
 
   let exportedOk = false;
@@ -703,6 +730,14 @@ async function exportFullTableToExcel(includeDeleted = true) {
     if (allRows.length === 0) {
       showToast("No records found to export.");
       return;
+    }
+
+    if (typeof trackUsageMetric === "function") {
+      trackUsageMetric(
+        "server_reads",
+        1,
+        Math.max(1, Math.round(JSON.stringify(allRows).length / 1024))
+      );
     }
 
     const formattedRows = allRows
@@ -751,7 +786,7 @@ async function exportFullTableToExcel(includeDeleted = true) {
     setTimeout(() => setButtonState(btn, "idle"), 1800);
   } catch (err) {
     if (isNetworkError(err)) {
-      exportCachedFallback();
+      exportFromLocalCache(true);
     } else {
       alert("Excel export failed: " + err.message);
     }
@@ -876,6 +911,12 @@ function bootAppInstantly() {
     _bootedSessionUserId = currentUserId;
     authView.classList.add("hidden");
     dashboardView.classList.remove("hidden");
+    if (typeof ensureUsageStateLoaded === "function") {
+      ensureUsageStateLoaded(currentUserId);
+    }
+    if (typeof setActiveUsageArea === "function") {
+      setActiveUsageArea("search");
+    }
 
     const userEmail = localSession.user.email || "user@example.com";
     let profileData = null;
@@ -1035,6 +1076,17 @@ async function checkUserSession() {
       _bootedSessionUserId && _bootedSessionUserId === session.user.id;
     _bootedSessionUserId = null;
 
+    if (typeof ensureUsageStateLoaded === "function") {
+      ensureUsageStateLoaded(currentUserId);
+    }
+    if (!alreadyBootedSameUser && typeof setActiveUsageArea === "function") {
+      const activeViewId =
+        document
+          .querySelector(".view-section.active")
+          ?.id?.replace(/^view-/, "") || "search";
+      setActiveUsageArea(activeViewId);
+    }
+
     if (cachedProf) {
       isCurrentUserSuperadmin = Boolean(cachedProf.is_superadmin);
       isCurrentUserAdmin =
@@ -1066,6 +1118,7 @@ async function checkUserSession() {
                     : null,
                   prof: bootState.profile || null,
                   appSettings: bootState.app_settings || null,
+                  bootState,
                 };
               }
               fetchAndApplyAppConfig();
@@ -1149,6 +1202,16 @@ async function checkUserSession() {
         }
 
         applyAdminUI();
+        if (res.bootState && typeof hydrateUsageFromServer === "function") {
+          hydrateUsageFromServer(res.bootState);
+          if (
+            typeof hasPendingUsageDeltas === "function" &&
+            hasPendingUsageDeltas() &&
+            typeof flushUsageToServer === "function"
+          ) {
+            flushUsageToServer(false);
+          }
+        }
 
         let existing = {};
         try {

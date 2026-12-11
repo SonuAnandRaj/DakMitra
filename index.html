@@ -751,6 +751,15 @@
               </div>
             </div>
           </div>
+
+          <!-- Compact Daily Quota Pill (Auto-hidden in off/track_only modes) -->
+          <button
+            type="button"
+            id="sidebar-usage-pill"
+            class="sidebar-usage-pill hidden"
+            onclick="openQuotaPlanModal()"
+            title="View daily usage &amp; plan"
+          ></button>
         </div>
 
         <nav class="sidebar-nav">
@@ -1255,6 +1264,54 @@
               <div class="skeleton-line medium"></div>
               <div class="skeleton-line short" style="margin-bottom: 0"></div>
             </div>
+          </div>
+
+          <!-- Plan & Daily Usage Card (Auto-hidden in off/track_only modes) -->
+          <div
+            id="profile-usage-card"
+            class="dm-surface contrib-profile-card hidden"
+          >
+            <div
+              class="dm-header contrib-header-toggle"
+              style="margin-bottom: 14px"
+              onclick="toggleProfileUsageCard()"
+              title="Tap to show or hide daily usage breakdown"
+            >
+              <div class="dm-header-left">
+                <div class="dm-icon-badge usage-icon-badge">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.1"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M12 20V10"></path>
+                    <path d="M18 20V4"></path>
+                    <path d="M6 20v-4"></path>
+                  </svg>
+                </div>
+                <div style="min-width: 0">
+                  <h3 class="settings-card-title">Plan &amp; Daily Usage</h3>
+                  <span id="profile-usage-sub" class="settings-card-sub">
+                    Refills daily at midnight IST
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                id="profile-usage-upgrade-btn"
+                class="help-jump-btn"
+                onclick="event.stopPropagation(); openQuotaPlanModal()"
+              >
+                ⭐ Plans →
+              </button>
+            </div>
+
+            <div id="profile-usage-body"></div>
           </div>
 
           <!-- Update Profile Details Card -->
@@ -7556,6 +7613,14 @@
                 </button>
                 <button
                   type="button"
+                  id="sa-tab-usage"
+                  class="dir-filter-chip is-regular"
+                  onclick="switchSuperadminTab('usage')"
+                >
+                  📊 Usage
+                </button>
+                <button
+                  type="button"
                   id="sa-tab-database"
                   class="dir-filter-chip is-priority"
                   onclick="switchSuperadminTab('database')"
@@ -8171,6 +8236,321 @@
                 </div>
                 <div id="sa-alerts-list"></div>
               </div>
+
+              <!-- TAB 6: USAGE ANALYTICS, QUOTAS & PLANS -->
+              <div id="sa-panel-usage" class="sa-panel hidden">
+                <div class="sa-usage-topbar">
+                  <div class="dir-filter-chips" style="padding: 0">
+                    <button
+                      type="button"
+                      class="dir-filter-chip is-office"
+                      data-sa-udays="1"
+                      onclick="setSuperadminUsageDays(1)"
+                    >
+                      Today
+                    </button>
+                    <button
+                      type="button"
+                      class="dir-filter-chip is-office"
+                      data-sa-udays="7"
+                      onclick="setSuperadminUsageDays(7)"
+                    >
+                      7 Days
+                    </button>
+                    <button
+                      type="button"
+                      class="dir-filter-chip is-office active"
+                      data-sa-udays="30"
+                      onclick="setSuperadminUsageDays(30)"
+                    >
+                      30 Days
+                    </button>
+                  </div>
+
+                  <div class="sa-usage-topbar-actions">
+                    <button
+                      type="button"
+                      id="sa-usage-settings-toggle-btn"
+                      class="dm-btn dm-btn-secondary dm-btn-sm"
+                      onclick="toggleSuperadminUsageSettings()"
+                    >
+                      ⚙️ Rules
+                    </button>
+                    <button
+                      type="button"
+                      class="dm-btn dm-btn-secondary dm-btn-sm"
+                      onclick="loadSuperadminUsageAnalytics(true)"
+                      title="Refresh Usage"
+                    >
+                      🔄
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Collapsible Live Quota, Limits & UPI Settings Card -->
+                <div
+                  id="sa-usage-settings-card"
+                  class="dm-surface sa-card hidden"
+                >
+                  <h3 class="sa-card-title">⚙️ Quota Mode, Limits &amp; UPI</h3>
+
+                  <div class="input-group" style="margin-bottom: 12px">
+                    <label for="sa-usage-mode">Enforcement Mode</label>
+                    <select id="sa-usage-mode">
+                      <option value="track_only">
+                        👁️ Track Only (Shadow Mode — Hidden from users)
+                      </option>
+                      <option value="soft_warn">
+                        ⚠️ Soft Warnings (Show usage &amp; 80% warning, no
+                        block)
+                      </option>
+                      <option value="hard_limit">
+                        🔒 Hard Limits (Block at 100% &amp; show Upgrade Sheet)
+                      </option>
+                      <option value="off">⏸️ Off (Tracking paused)</option>
+                    </select>
+                  </div>
+
+                  <div class="dm-toggle-row" style="margin-bottom: 10px">
+                    <div>
+                      <strong class="sa-row-title">Exempt Global Admins</strong>
+                      <span class="sa-row-sub"
+                        >Admins get unlimited quota automatically</span
+                      >
+                    </div>
+                    <label class="dm-toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="sa-usage-exempt-admins"
+                        checked
+                      />
+                      <span class="dm-toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="dm-toggle-row" style="margin-bottom: 10px">
+                    <div>
+                      <strong class="sa-row-title">Exempt Office Admins</strong>
+                      <span class="sa-row-sub"
+                        >Verified PM / SPM get unlimited quota</span
+                      >
+                    </div>
+                    <label class="dm-toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="sa-usage-exempt-office-admins"
+                      />
+                      <span class="dm-toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="dm-toggle-row" style="margin-bottom: 14px">
+                    <div>
+                      <strong class="sa-row-title"
+                        >Contribution Bonus Lookups</strong
+                      >
+                      <span class="sa-row-sub"
+                        >Reward verifications &amp; approved edits with extra
+                        daily lookups</span
+                      >
+                    </div>
+                    <label class="dm-toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="sa-usage-bonus-enabled"
+                        checked
+                      />
+                      <span class="dm-toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  <div class="sa-cms-subhead">🆓 Daily Free Limits (IST)</div>
+                  <div class="sa-usage-num-grid">
+                    <div class="input-group">
+                      <label for="sa-usage-free-lookups">🔍 Lookups/day</label>
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-free-lookups"
+                        min="-1"
+                        max="5000"
+                        value="40"
+                      />
+                    </div>
+                    <div class="input-group">
+                      <label for="sa-usage-free-learn">🎓 Learn/day</label>
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-free-learn"
+                        min="-1"
+                        max="5000"
+                        value="30"
+                      />
+                    </div>
+                    <div class="input-group">
+                      <label for="sa-usage-free-ai">✨ AI/day</label>
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-free-ai"
+                        min="-1"
+                        max="500"
+                        value="3"
+                      />
+                    </div>
+                    <div class="input-group">
+                      <label for="sa-usage-free-refs">📎 Ref Files/day</label>
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-free-refs"
+                        min="-1"
+                        max="500"
+                        value="5"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="sa-cms-subhead">
+                    ⭐ Pro Limits &amp; Offline Guard
+                  </div>
+                  <div class="sa-usage-num-grid">
+                    <div class="input-group">
+                      <label for="sa-usage-pro-ai">✨ Pro AI/day</label>
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-pro-ai"
+                        min="-1"
+                        max="1000"
+                        value="25"
+                      />
+                    </div>
+                    <div class="input-group">
+                      <label for="sa-usage-pro-refs">📎 Pro Refs/day</label>
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-pro-refs"
+                        min="-1"
+                        max="1000"
+                        value="50"
+                      />
+                    </div>
+                    <div class="input-group">
+                      <label for="sa-usage-offline-grace"
+                        >📴 Free Grace (hrs)</label
+                      >
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-offline-grace"
+                        min="1"
+                        max="720"
+                        value="48"
+                      />
+                    </div>
+                    <div class="input-group">
+                      <label for="sa-usage-offline-refills"
+                        >🔄 Offline Refills</label
+                      >
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-offline-refills"
+                        min="0"
+                        max="30"
+                        value="1"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="sa-cms-subhead">
+                    💳 UPI &amp; Plan Pricing (₹)
+                  </div>
+                  <div class="input-group" style="margin-bottom: 10px">
+                    <label for="sa-usage-upi-id">UPI ID (VPA)</label>
+                    <input
+                      type="text"
+                      id="sa-usage-upi-id"
+                      placeholder="e.g. yourname@okicici"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="input-group" style="margin-bottom: 10px">
+                    <label for="sa-usage-upi-name">UPI Payee Name</label>
+                    <input
+                      type="text"
+                      id="sa-usage-upi-name"
+                      placeholder="DakMitra"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="sa-usage-price-grid">
+                    <div class="input-group">
+                      <label for="sa-usage-price-30">30d (₹)</label>
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-price-30"
+                        min="1"
+                        max="9999"
+                        value="49"
+                      />
+                    </div>
+                    <div class="input-group">
+                      <label for="sa-usage-price-90">90d (₹)</label>
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-price-90"
+                        min="1"
+                        max="9999"
+                        value="129"
+                      />
+                    </div>
+                    <div class="input-group">
+                      <label for="sa-usage-price-365">365d (₹)</label>
+                      <input
+                        type="number"
+                        inputmode="numeric"
+                        id="sa-usage-price-365"
+                        min="1"
+                        max="9999"
+                        value="399"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    id="sa-usage-cfg-save-btn"
+                    class="dm-btn dm-btn-primary dm-btn-full"
+                    onclick="saveSuperadminUsageConfig()"
+                  >
+                    💾 Save Usage &amp; Plan Settings
+                  </button>
+                </div>
+
+                <!-- Summary Quota Health Grid -->
+                <div id="sa-usage-summary-grid" class="sa-usage-kpi-grid"></div>
+
+                <!-- Per-User Usage Search & Breakdown -->
+                <div class="approvals-search-row" style="margin: 12px 0 10px">
+                  <div class="search-input-wrapper">
+                    <span style="margin-left: 8px">🔍</span>
+                    <input
+                      type="search"
+                      id="sa-usage-users-search"
+                      placeholder="Filter users by name, Emp ID, or plan..."
+                      oninput="renderSuperadminUsageUsersList()"
+                      autocomplete="off"
+                    />
+                  </div>
+                </div>
+                <div id="sa-usage-users-list"></div>
+              </div>
             </div>
           </template>
         </section>
@@ -8747,6 +9127,58 @@
           </div>
 
           <div id="contrib-guide-body" class="contrib-guide-body"></div>
+        </div>
+      </template>
+    </div>
+
+    <!-- DAILY QUOTA & PLAN UPGRADE MODAL -->
+    <div
+      id="quota-plan-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeQuotaPlanModal();"
+    >
+      <template>
+        <div class="modal-card quota-modal-card">
+          <div class="dm-header" style="margin-bottom: 12px; flex-shrink: 0">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge usage-icon-badge" id="quota-modal-icon">
+                ⚡
+              </div>
+              <div style="min-width: 0">
+                <h3
+                  id="quota-modal-title"
+                  class="modal-title"
+                  style="margin: 0; font-size: 18px"
+                >
+                  Your Plan &amp; Quota
+                </h3>
+                <span id="quota-modal-subtitle" class="settings-card-sub">
+                  Daily free quota refills at midnight IST
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeQuotaPlanModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div id="quota-modal-body" class="quota-modal-body"></div>
+
+          <div class="modal-actions quota-modal-footer">
+            <button
+              type="button"
+              id="quota-modal-close-btn"
+              class="dm-btn dm-btn-secondary dm-btn-full"
+              onclick="closeQuotaPlanModal()"
+            >
+              Wait for Refill
+            </button>
+          </div>
         </div>
       </template>
     </div>
