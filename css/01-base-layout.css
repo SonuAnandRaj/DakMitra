@@ -280,7 +280,7 @@ input[type="search"]::-webkit-search-results-decoration {
   margin: 0;
   font-size: 20px;
   line-height: 1.2;
-  max-width: calc(100% - 160px);
+  max-width: calc(100% - 132px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -288,6 +288,10 @@ input[type="search"]::-webkit-search-results-decoration {
   cursor: pointer;
   z-index: 1;
   transition: opacity 0.15s ease;
+}
+
+.app-bar:has(#top-alerts-btn:not(.hidden)) h1 {
+  max-width: calc(100% - 196px);
 }
 
 .app-bar h1:active {
@@ -340,9 +344,9 @@ input[type="search"]::-webkit-search-results-decoration {
     height: 36px;
   }
 
-  .app-bar .page-reset-btn {
-    width: 34px;
-    height: 34px;
+  .app-bar:has(#top-alerts-btn:not(.hidden)) h1 {
+    font-size: 18px;
+    max-width: calc(100% - 188px);
   }
 }
 
@@ -455,54 +459,6 @@ input[type="search"]::-webkit-search-results-decoration {
   100% {
     transform: translateY(0) scale(1);
     opacity: 1;
-  }
-}
-
-/* --- CONTEXTUAL PAGE RESET BUTTON (APP BAR) --- */
-.page-reset-btn {
-  width: 36px;
-  height: 36px;
-  color: var(--primary);
-  background: rgba(79, 70, 229, 0.1);
-  border: 1px solid rgba(79, 70, 229, 0.22);
-  animation: resetBtnPopIn 0.26s var(--dm-ease-spring) both;
-}
-
-[data-theme="dark"] .page-reset-btn {
-  background: rgba(129, 140, 248, 0.15);
-  border-color: rgba(129, 140, 248, 0.28);
-}
-
-.page-reset-btn svg {
-  width: 19px;
-  height: 19px;
-  transition: transform 0.36s var(--dm-ease-smooth);
-}
-
-.page-reset-btn:hover {
-  background: rgba(79, 70, 229, 0.18);
-}
-
-[data-theme="dark"] .page-reset-btn:hover {
-  background: rgba(129, 140, 248, 0.24);
-}
-
-.page-reset-btn:active {
-  transform: scale(0.88) rotate(-20deg);
-}
-
-.page-reset-btn.is-spinning svg {
-  transform: rotate(-360deg);
-}
-
-@keyframes resetBtnPopIn {
-  0% {
-    opacity: 0;
-    transform: scale(0.6) rotate(-45deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(0deg);
   }
 }
 
@@ -944,14 +900,33 @@ input[type="search"]::-webkit-search-results-decoration {
   border-color: rgba(129, 140, 248, 0.28);
 }
 
-/* --- FLOATING BOTTOM NAVIGATION --- */
-.bottom-nav {
+/* --- SPLIT FLOATING BOTTOM DOCK --- */
+.bottom-dock {
   position: fixed;
   bottom: calc(16px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 20px);
   max-width: 440px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  z-index: 900;
+  pointer-events: none;
+  transition: gap 0.32s var(--dm-ease-smooth),
+    max-width 0.32s var(--dm-ease-smooth), opacity 0.22s ease,
+    transform 0.28s var(--dm-ease-smooth);
+}
+
+.bottom-dock.has-reset {
+  gap: 8px;
+  max-width: 492px;
+}
+
+.bottom-nav {
+  flex: 1 1 auto;
+  min-width: 0;
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: 36px;
@@ -960,10 +935,15 @@ input[type="search"]::-webkit-search-results-decoration {
   align-items: center;
   padding: 7px 10px;
   gap: 2px;
-  z-index: 900;
   overflow: hidden;
+  pointer-events: auto;
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1),
     0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  transition: padding 0.28s var(--dm-ease-smooth);
+}
+
+.bottom-dock.has-reset .bottom-nav {
+  padding: 7px 6px;
 }
 
 .bottom-nav-item {
@@ -983,11 +963,21 @@ input[type="search"]::-webkit-search-results-decoration {
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+.bottom-dock.has-reset .bottom-nav-item {
+  font-size: clamp(11.5px, 3.2vw, 13.5px);
+  padding: 11px clamp(6px, 2vw, 12px);
+}
+
 .bottom-nav-item svg {
   width: clamp(22px, 5.8vw, 24px);
   height: clamp(22px, 5.8vw, 24px);
   flex-shrink: 0;
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.bottom-dock.has-reset .bottom-nav-item svg {
+  width: clamp(20px, 5.3vw, 23px);
+  height: clamp(20px, 5.3vw, 23px);
 }
 
 .bottom-nav-item span {
@@ -1015,12 +1005,82 @@ input[type="search"]::-webkit-search-results-decoration {
   margin-left: 6px;
 }
 
+.bottom-dock.has-reset .bottom-nav-item.active span {
+  max-width: 78px;
+  margin-left: 4px;
+}
+
 .bottom-nav-item.active svg {
   transform: scale(1.1);
 }
 
 .bottom-nav-item:active {
   transform: scale(0.92);
+}
+
+/* Split Circular Reset Button beside Bottom Nav */
+.dock-reset-btn {
+  flex: 0 0 auto;
+  width: 0;
+  height: 54px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0 solid var(--dm-border-tint);
+  background: var(--card-bg);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.55) rotate(-45deg);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12),
+    0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  transition: width 0.32s var(--dm-ease-spring), opacity 0.22s ease,
+    transform 0.34s var(--dm-ease-spring), border-width 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.bottom-dock.has-reset .dock-reset-btn {
+  width: 54px;
+  border-width: 1px;
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1) rotate(0deg);
+}
+
+.dock-reset-btn svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  transition: transform 0.36s var(--dm-ease-smooth);
+}
+
+[data-theme="dark"] .dock-reset-btn {
+  background: var(--card-bg);
+  border-color: var(--dm-border-tint);
+  box-shadow: 0 12px 26px -6px rgba(0, 0, 0, 0.55);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bottom-dock.has-reset .dock-reset-btn:hover {
+    background: rgba(79, 70, 229, 0.1);
+    border-color: var(--primary);
+  }
+
+  [data-theme="dark"] .bottom-dock.has-reset .dock-reset-btn:hover {
+    background: rgba(129, 140, 248, 0.16);
+  }
+}
+
+.bottom-dock.has-reset .dock-reset-btn:active {
+  transform: scale(0.9) rotate(-18deg);
+}
+
+.dock-reset-btn.is-spinning svg {
+  transform: rotate(-360deg);
 }
 
 /* --- MAIN CONTENT CONTAINER & VIEWS --- */
@@ -1168,7 +1228,7 @@ body.dm-scroll-locked {
 }
 
 /* --- KEYBOARD-OPEN SHELL & MODAL PROTECTION --- */
-body.keyboard-open .bottom-nav {
+body.keyboard-open .bottom-dock {
   opacity: 0;
   pointer-events: none;
   transform: translateX(-50%) translateY(100px);

@@ -611,27 +611,6 @@
         <div style="display: flex; gap: 4px; align-items: center">
           <button
             type="button"
-            id="top-reset-page-btn"
-            class="theme-toggle-btn page-reset-btn hidden"
-            onclick="resetCurrentView()"
-            title="Reset Page to Default"
-            aria-label="Reset current page to default state"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.1"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M3 12a9 9 0 1 0 9-9c-2.52 0-4.93 1-6.74 2.74L3 8"></path>
-              <polyline points="3 3 3 8 8 8"></polyline>
-            </svg>
-          </button>
-
-          <button
-            type="button"
             id="top-alerts-btn"
             class="theme-toggle-btn sa-bell-btn hidden"
             onclick="openSuperadminAlerts()"
@@ -5749,9 +5728,10 @@
                         <strong>Settings</strong>; jump straight to
                         <strong>Learn</strong> from the bottom bar; drag right
                         from your avatar to open the sidebar and swipe left to
-                        close it; tap <strong>↺</strong> in the top bar to reset
-                        filters; swipe firmly left/right to switch bottom tabs;
-                        press Android Back to close bottom sheets cleanly.
+                        close it; tap <strong>↺</strong> beside the bottom bar
+                        to reset or scroll back to top; swipe firmly left/right
+                        to switch bottom tabs; press Android Back to close
+                        bottom sheets cleanly.
                       </p>
                     </div>
                   </div>
@@ -8195,108 +8175,133 @@
           </template>
         </section>
 
-        <!-- BOTTOM NAVIGATION BAR -->
-        <nav class="bottom-nav">
-          <button
-            class="bottom-nav-item"
-            id="bottom-nav-learn"
-            onclick="switchDashboardView('learn')"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
+        <!-- SPLIT FLOATING BOTTOM DOCK -->
+        <div id="bottom-dock" class="bottom-dock">
+          <nav class="bottom-nav">
+            <button
+              class="bottom-nav-item"
+              id="bottom-nav-learn"
+              onclick="switchDashboardView('learn')"
             >
-              <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
-              <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"></path>
-            </svg>
-            <span>Learn</span>
-          </button>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+                <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"></path>
+              </svg>
+              <span>Learn</span>
+            </button>
+
+            <button
+              class="bottom-nav-item"
+              id="bottom-nav-directory"
+              onclick="switchDashboardView('directory')"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+                ></path>
+              </svg>
+              <span>Directory</span>
+            </button>
+
+            <button
+              class="bottom-nav-item active"
+              id="bottom-nav-search"
+              onclick="handleBottomNavSearchTap()"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <span>Search</span>
+            </button>
+            <button
+              class="bottom-nav-item"
+              id="bottom-nav-approvals"
+              onclick="switchDashboardView('approvals')"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+                ></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+                <polyline points="10 9 9 9 8 9"></polyline>
+              </svg>
+              <span>Approvals</span>
+            </button>
+            <button
+              class="bottom-nav-item"
+              id="bottom-nav-upload"
+              onclick="switchDashboardView('upload')"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span>Upload</span>
+            </button>
+          </nav>
 
           <button
-            class="bottom-nav-item"
-            id="bottom-nav-directory"
-            onclick="switchDashboardView('directory')"
+            type="button"
+            id="dock-reset-page-btn"
+            class="dock-reset-btn"
+            onclick="resetCurrentView()"
+            title="Reset Page to Default"
+            aria-label="Reset current page to default state"
+            aria-hidden="true"
+            tabindex="-1"
           >
             <svg
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              stroke-width="2"
+              stroke-width="2.2"
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-              <path
-                d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
-              ></path>
+              <path d="M3 12a9 9 0 1 0 9-9c-2.52 0-4.93 1-6.74 2.74L3 8"></path>
+              <polyline points="3 3 3 8 8 8"></polyline>
             </svg>
-            <span>Directory</span>
           </button>
-
-          <button
-            class="bottom-nav-item active"
-            id="bottom-nav-search"
-            onclick="handleBottomNavSearchTap()"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <span>Search</span>
-          </button>
-          <button
-            class="bottom-nav-item"
-            id="bottom-nav-approvals"
-            onclick="switchDashboardView('approvals')"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path
-                d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
-              ></path>
-              <polyline points="14 2 14 8 20 8"></polyline>
-              <line x1="16" y1="13" x2="8" y2="13"></line>
-              <line x1="16" y1="17" x2="8" y2="17"></line>
-              <polyline points="10 9 9 9 8 9"></polyline>
-            </svg>
-            <span>Approvals</span>
-          </button>
-          <button
-            class="bottom-nav-item"
-            id="bottom-nav-upload"
-            onclick="switchDashboardView('upload')"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="17 8 12 3 7 8"></polyline>
-              <line x1="12" y1="3" x2="12" y2="15"></line>
-            </svg>
-            <span>Upload</span>
-          </button>
-        </nav>
+        </div>
       </main>
       <!-- This is your existing closing main tag -->
     </div>

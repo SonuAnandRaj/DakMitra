@@ -4706,20 +4706,46 @@ const VIEW_RESETTERS = {
   },
 };
 
-function syncPageResetButton() {
-  const btn = document.getElementById("top-reset-page-btn");
-  if (!btn) return;
-  const viewId = getActiveResetViewId();
-  const handler = VIEW_RESETTERS[viewId];
-  let dirty = false;
-  if (handler && typeof handler.isDirty === "function") {
-    try {
-      dirty = Boolean(handler.isDirty());
-    } catch (_) {
-      dirty = false;
+function isActiveViewScrolled(viewId) {
+  const selectors = VIEW_SCROLL_CONTAINERS[viewId] || [];
+  for (let i = 0; i < selectors.length; i++) {
+    const el = document.querySelector(selectors[i]);
+    if (el && el.offsetParent !== null && el.scrollTop > 40) {
+      return true;
     }
   }
-  btn.classList.toggle("hidden", !dirty);
+  const activeHero = getActiveHeroController();
+  return Boolean(activeHero && activeHero.isCollapsed());
+}
+
+function getActiveViewDirtyFlag(viewId) {
+  const handler = VIEW_RESETTERS[viewId];
+  if (!handler || typeof handler.isDirty !== "function") return false;
+  try {
+    return Boolean(handler.isDirty());
+  } catch (_) {
+    return false;
+  }
+}
+
+function syncPageResetButton() {
+  const dock = document.getElementById("bottom-dock");
+  const btn = document.getElementById("dock-reset-page-btn");
+  if (!dock || !btn) return;
+
+  const viewId = getActiveResetViewId();
+  const dirty = getActiveViewDirtyFlag(viewId);
+  const scrolled = isActiveViewScrolled(viewId);
+  const show = dirty || scrolled;
+
+  dock.classList.toggle("has-reset", show);
+  btn.setAttribute("aria-hidden", show ? "false" : "true");
+  btn.tabIndex = show ? 0 : -1;
+  btn.title = dirty ? "Reset Page to Default" : "Back to Top";
+  btn.setAttribute(
+    "aria-label",
+    dirty ? "Reset current page to default state" : "Scroll back to top"
+  );
 }
 
 function scheduleSyncPageResetButton() {
@@ -4733,12 +4759,15 @@ function scheduleSyncPageResetButton() {
 window.syncPageResetButton = syncPageResetButton;
 window.scheduleSyncPageResetButton = scheduleSyncPageResetButton;
 
-function finalizeViewReset(viewId) {
+function finalizeViewReset(viewId, scrollOnly = false) {
   delete viewScrollMemory[viewId];
   const selectors = VIEW_SCROLL_CONTAINERS[viewId] || [];
   selectors.forEach((sel) => {
     const el = document.querySelector(sel);
-    if (el) {
+    if (!el) return;
+    if (scrollOnly && typeof el.scrollTo === "function") {
+      el.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+    } else {
       el.scrollTop = 0;
       el.scrollLeft = 0;
     }
@@ -4748,24 +4777,37 @@ function finalizeViewReset(viewId) {
   activeHero?.setCollapsed(false, false, { fast: true });
   activeHero?.syncScrollPosition?.();
 
-  const btn = document.getElementById("top-reset-page-btn");
+  const btn = document.getElementById("dock-reset-page-btn");
   if (btn) {
     btn.classList.add("is-spinning");
-    setTimeout(() => {
-      btn.classList.remove("is-spinning");
-      syncPageResetButton();
-    }, 260);
+    setTimeout(
+      () => {
+        btn.classList.remove("is-spinning");
+        syncPageResetButton();
+      },
+      scrollOnly ? 340 : 260
+    );
   } else {
     syncPageResetButton();
   }
 
   if (navigator.vibrate) navigator.vibrate(18);
-  showToast("↺ Page reset to default", "info");
+  if (!scrollOnly) {
+    showToast("↺ Page reset to default", "info");
+  }
 }
 
 function resetCurrentView() {
   const viewId = getActiveResetViewId();
   const handler = VIEW_RESETTERS[viewId];
+  const dirty = getActiveViewDirtyFlag(viewId);
+  const scrolled = isActiveViewScrolled(viewId);
+
+  if (!dirty) {
+    if (scrolled) finalizeViewReset(viewId, true);
+    return;
+  }
+
   if (!handler || typeof handler.reset !== "function") return;
 
   const runReset = () => {
@@ -4789,7 +4831,7 @@ function resetCurrentView() {
 
     const res = handler.reset();
     if (res === "DEFERRED") return;
-    finalizeViewReset(viewId);
+    finalizeViewReset(viewId, false);
   };
 
   if (typeof handler.needsConfirm === "function" && handler.needsConfirm()) {
@@ -4816,6 +4858,16 @@ function resetCurrentView() {
   document.addEventListener("input", onInteraction, true);
   document.addEventListener("change", onInteraction, true);
   document.addEventListener("click", onInteraction, false);
+  document.addEventListener(
+    "scroll",
+    (e) => {
+      if (!dashboardEl || dashboardEl.classList.contains("hidden")) return;
+      if (e.target instanceof Element && dashboardEl.contains(e.target)) {
+        scheduleSyncPageResetButton();
+      }
+    },
+    { capture: true, passive: true }
+  );
 })();
 
 // --- NATIVE ANDROID OVERSCROLL STRETCH (MAIN APP VIEWS) ---
