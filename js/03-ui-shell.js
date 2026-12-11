@@ -1459,6 +1459,7 @@ function renderDirectoryLink(
     "office-details-modal-overlay": "closeOfficeDetailsModal",
     "history-modal-overlay": "closeHistoryModal",
     "user-profile-modal-overlay": "closeUserProfileModal",
+    "contrib-guide-modal-overlay": "closeContribGuideModal",
     "mnemonic-recall-modal-overlay": "closeMnemonicRecallModal",
     "mnemonic-editor-modal-overlay": "closeMnemonicEditorModal",
     "sa-db-modal-overlay": "closeSuperadminDbModal",

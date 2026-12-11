@@ -4546,6 +4546,13 @@ async function loadMyProfileContributions(force = false, cacheOnly = false) {
         );
       } catch (_) {}
       renderMyProfileContributionsCard(row, false);
+      if (
+        document
+          .getElementById("contrib-guide-modal-overlay")
+          ?.classList.contains("show")
+      ) {
+        renderContribGuideBody();
+      }
     }
   } catch (err) {
     console.warn("Could not load user contributions:", err?.message || err);
@@ -4780,9 +4787,26 @@ function renderContributorsLeaderboardRows(rows, isOffline = false) {
 
   const list = Array.isArray(rows) ? rows : [];
   const howBoxHtml = `
-    <div class="contrib-how-box">
-      <strong>How Contribution Points Work</strong>
-      ➕ Add (+10) • ✏️ Edit (+8) • 🗑️ Delete / 👯 Duplicate Audit (+5) • ✅ Verify (+3) • 🗳️ Vote (+2) • 📎 Proof File (+15) • 📊 Excel Batch (+25) • 🐛 Resolved Report (+20). Reverted changes don't count.
+    <div
+      class="contrib-guide-cta"
+      role="button"
+      tabindex="0"
+      onclick="openContribGuideModal('points')"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openContribGuideModal('points');}"
+    >
+      <div class="contrib-guide-cta-top">
+        <div class="contrib-guide-cta-icon" aria-hidden="true">🏆</div>
+        <div class="contrib-guide-cta-text">
+          <strong>Points, Badges &amp; Levels Guide</strong>
+          <span>See how every contribution earns points &amp; upgrades your crest</span>
+        </div>
+        <span class="contrib-guide-cta-arrow" aria-hidden="true">›</span>
+      </div>
+      <div class="contrib-guide-cta-pills">
+        <button type="button" class="contrib-guide-pill" onclick="event.stopPropagation(); openContribGuideModal('points')">⭐ Points</button>
+        <button type="button" class="contrib-guide-pill" onclick="event.stopPropagation(); openContribGuideModal('badges')">🏅 7 Badges</button>
+        <button type="button" class="contrib-guide-pill" onclick="event.stopPropagation(); openContribGuideModal('levels')">🛡️ 10 Levels</button>
+      </div>
     </div>`;
 
   if (list.length === 0) {
@@ -4944,5 +4968,282 @@ async function loadContributorsLeaderboard(forceRefresh = false) {
       refreshBtn.classList.remove("is-spinning");
       refreshBtn.disabled = false;
     }
+  }
+}
+
+// --- CONTRIBUTION POINTS, BADGES & LEVELS GUIDE MODAL ---
+const CONTRIB_POINT_RULES_CORE = [
+  {
+    icon: "➕",
+    title: "Add New Address",
+    desc: "Submit a new village, locality, or BO once approved",
+    pts: "+10",
+  },
+  {
+    icon: "✏️",
+    title: "Edit & Fix Record",
+    desc: "Correct spelling, office, or PIN (max 1 per record/day)",
+    pts: "+8",
+  },
+  {
+    icon: "🗑️",
+    title: "Remove Outdated Entry",
+    desc: "Approved deletion of wrong or obsolete addresses",
+    pts: "+5",
+  },
+  {
+    icon: "✅",
+    title: "Verify Unverified Address",
+    desc: "Confirm unverified bulk entries via 1-tap or Bulk Verify",
+    pts: "+3",
+  },
+  {
+    icon: "🗳️",
+    title: "Vote on Approvals",
+    desc: "Review & vote on colleagues' pending change requests",
+    pts: "+2",
+  },
+];
+
+const CONTRIB_POINT_RULES_BONUS = [
+  {
+    icon: "📊",
+    title: "Excel Bulk Upload Batch",
+    desc: "Flat bonus per approved Admin Excel batch (fair to all staff)",
+    pts: "+25",
+  },
+  {
+    icon: "🐛",
+    title: "Resolved Bug / Feature",
+    desc: "Report a bug that gets fixed or suggest a shipped feature",
+    pts: "+20",
+  },
+  {
+    icon: "📎",
+    title: "Attach Reference Proof File",
+    desc: "Attach PDF, Excel, or image proof to an approved batch",
+    pts: "+15",
+  },
+  {
+    icon: "👯",
+    title: "Cross-Office Duplicate Audit",
+    desc: "Admin review confirming homonyms or clearing duplicates",
+    pts: "+5",
+  },
+];
+
+let contribGuideActiveTab = "points";
+
+function getContribLevelCrestMeta(level) {
+  const lv = Number(level) || 1;
+  if (lv <= 2) return "Indigo Coin";
+  if (lv <= 4) return "Emerald Shield";
+  if (lv <= 6) return "Ocean Hexagon";
+  if (lv <= 8) return "Gold Starburst";
+  if (lv === 9) return "Violet Seal";
+  return "Royal Crest";
+}
+
+function getCachedMyContribSnapshot() {
+  if (myProfileContribState.data) return myProfileContribState.data;
+  try {
+    const saved = JSON.parse(localStorage.getItem(getMyContribStorageKey()));
+    if (saved && saved.data) return saved.data;
+  } catch (_) {}
+  return null;
+}
+
+function openContribGuideModal(tab = "points") {
+  window.ensureModalMounted?.("contrib-guide-modal-overlay");
+  switchContribGuideTab(tab, true);
+  document.getElementById("contrib-guide-modal-overlay")?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(14);
+  if (typeof loadMyProfileContributions === "function") {
+    loadMyProfileContributions(false, false);
+  }
+}
+
+function closeContribGuideModal() {
+  document
+    .getElementById("contrib-guide-modal-overlay")
+    ?.classList.remove("show");
+}
+
+function switchContribGuideTab(tab, silent = false) {
+  const next = ["points", "badges", "levels"].includes(tab) ? tab : "points";
+  contribGuideActiveTab = next;
+
+  const tabsEl = document.getElementById("contrib-guide-tabs");
+  if (tabsEl) {
+    tabsEl.classList.toggle("is-tab-1", next === "badges");
+    tabsEl.classList.toggle("is-tab-2", next === "levels");
+  }
+
+  ["points", "badges", "levels"].forEach((key) => {
+    const btn = document.getElementById(`cguide-tab-${key}`);
+    if (btn) {
+      const isAct = key === next;
+      btn.classList.toggle("active", isAct);
+      btn.setAttribute("aria-selected", isAct ? "true" : "false");
+    }
+  });
+
+  if (!silent && navigator.vibrate) navigator.vibrate(14);
+  renderContribGuideBody();
+
+  const bodyEl = document.getElementById("contrib-guide-body");
+  if (bodyEl) bodyEl.scrollTop = 0;
+}
+
+function renderContribGuidePointsTabHTML() {
+  const renderRows = (rules) =>
+    rules
+      .map(
+        (r) => `
+      <div class="cguide-point-row">
+        <span class="cguide-point-ico" aria-hidden="true">${r.icon}</span>
+        <div class="cguide-point-info">
+          <strong>${escapeHTML(r.title)}</strong>
+          <span>${escapeHTML(r.desc)}</span>
+        </div>
+        <span class="cguide-point-pill">${escapeHTML(r.pts)} pts</span>
+      </div>`
+      )
+      .join("");
+
+  return `
+    <div class="cguide-intro-box">
+      Every approved action that improves DakMitra's postal accuracy earns points toward your <b>Level Crest</b>, <b>Specialist Badges</b>, and the <b>Contributors Board</b>.
+    </div>
+
+    <div class="cguide-section-label">Core Postal Actions</div>
+    <div class="cguide-card-list">${renderRows(CONTRIB_POINT_RULES_CORE)}</div>
+
+    <div class="cguide-section-label">Bonus &amp; Quality Contributions</div>
+    <div class="cguide-card-list">${renderRows(CONTRIB_POINT_RULES_BONUS)}</div>
+
+    <div class="cguide-rules-box">
+      <strong>⚖️ Fair Play &amp; Accuracy Rules</strong>
+      <ul>
+        <li>Only <b>approved &amp; active</b> changes count — undone or reverted changes are deducted automatically.</li>
+        <li><b>Edits</b> count once per address per day so repeated tweaks can't inflate scores.</li>
+        <li><b>Verifications</b> count once per verified address — toggling verify/unverify won't farm points.</li>
+        <li><b>Self-votes</b> and Admin direct self-approvals do not earn vote points.</li>
+        <li><b>This Month</b> resets on the 1st of every month; your <b>Level &amp; Badges</b> track All-Time progress.</li>
+      </ul>
+    </div>`;
+}
+
+function renderContribGuideBadgesTabHTML(myStats) {
+  const evaluated = evaluateContributorBadges(myStats || {});
+  const tierNames = ["Novice ★", "Expert ★★", "Master ★★★"];
+
+  const rowsHtml = evaluated
+    .map((b) => {
+      const tiersHtml = b.thresholds
+        .map((target, idx) => {
+          const done = Boolean(myStats) && b.value >= target;
+          return `<span class="contrib-badge-tier-chip ${
+            done ? "is-done" : ""
+          }">${done ? "✓ " : ""}${tierNames[idx]} • ${target}</span>`;
+        })
+        .join("");
+
+      const statusBadge = myStats
+        ? `<span class="cguide-badge-val">${b.value} ${escapeHTML(
+            b.unit
+          )}</span>`
+        : "";
+
+      return `
+        <div class="cguide-badge-row">
+          <div class="contrib-badge-tile is-${b.tierKey} is-static">
+            <span class="contrib-badge-circle">
+              <span class="contrib-badge-ico" aria-hidden="true">${
+                b.icon
+              }</span>
+              ${
+                b.tierIndex > 0
+                  ? `<span class="contrib-badge-stars" aria-hidden="true">${"★".repeat(
+                      b.tierIndex
+                    )}</span>`
+                  : ""
+              }
+            </span>
+          </div>
+          <div class="cguide-badge-info">
+            <div class="cguide-badge-head">
+              <strong>${escapeHTML(b.name)}</strong>
+              ${statusBadge}
+            </div>
+            <p>${escapeHTML(b.desc)}</p>
+            <div class="contrib-badge-tiers-row">${tiersHtml}</div>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  return `
+    <div class="cguide-intro-box">
+      Unlock <b>7 Specialist Badges</b> across 3 tiers — <b>Novice (★ Bronze)</b>, <b>Expert (★★ Silver)</b>, and <b>Master (★★★ Gold)</b>. Earned badges appear on your Profile and public colleague card.
+    </div>
+    <div class="cguide-badge-list">${rowsHtml}</div>`;
+}
+
+function renderContribGuideLevelsTabHTML(myStats) {
+  const myLv = myStats ? getContributorLevelInfo(myStats.total_points) : null;
+
+  const rowsHtml = CONTRIB_LEVELS.map((item) => {
+    const isCurrent = Boolean(myLv && myLv.level === item.level);
+    const isReached = Boolean(myLv && myLv.level > item.level);
+    const crestShape = getContribLevelCrestMeta(item.level);
+    const ptsText =
+      item.minPts === 0
+        ? "Start"
+        : `${item.minPts.toLocaleString("en-IN")} pts`;
+
+    return `
+      <div class="cguide-level-row ${isCurrent ? "is-current" : ""} ${
+      isReached ? "is-reached" : ""
+    }">
+        <div class="cguide-level-crest" aria-hidden="true">${buildLevelCrestSVG(
+          item.level,
+          "cg"
+        )}</div>
+        <div class="cguide-level-info">
+          <div class="cguide-level-title-row">
+            <strong>Lv ${item.level} • ${escapeHTML(item.title)}</strong>
+            ${
+              isCurrent
+                ? `<span class="member-you-badge">Current</span>`
+                : isReached
+                ? `<span class="cguide-reached-check" aria-label="Reached">✓</span>`
+                : ""
+            }
+          </div>
+          <span>${escapeHTML(crestShape)}</span>
+        </div>
+        <span class="cguide-level-pts">${escapeHTML(ptsText)}</span>
+      </div>`;
+  }).join("");
+
+  return `
+    <div class="cguide-intro-box">
+      Your <b>Level Crest</b> evolves in shape and color as you climb from <b>Level 1 to Level 10</b>, and displays right on your Sidebar avatar and Profile.
+    </div>
+    <div class="cguide-level-list">${rowsHtml}</div>`;
+}
+
+function renderContribGuideBody() {
+  const bodyEl = document.getElementById("contrib-guide-body");
+  if (!bodyEl) return;
+
+  const myStats = getCachedMyContribSnapshot();
+  if (contribGuideActiveTab === "badges") {
+    bodyEl.innerHTML = renderContribGuideBadgesTabHTML(myStats);
+  } else if (contribGuideActiveTab === "levels") {
+    bodyEl.innerHTML = renderContribGuideLevelsTabHTML(myStats);
+  } else {
+    bodyEl.innerHTML = renderContribGuidePointsTabHTML();
   }
 }

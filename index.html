@@ -1760,6 +1760,27 @@
               </div>
               <button
                 type="button"
+                class="contrib-refresh-btn"
+                onclick="openContribGuideModal('points')"
+                title="Points, Badges &amp; Levels Guide"
+                aria-label="Open Contribution Guide"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                  <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+              </button>
+              <button
+                type="button"
                 id="contrib-lb-refresh-btn"
                 class="contrib-refresh-btn"
                 onclick="loadContributorsLeaderboard(true)"
@@ -5617,7 +5638,7 @@
               <div
                 class="dm-surface settings-card help-card"
                 data-help-cat="account"
-                data-help-keywords="offline cache sync realtime employees colleagues profile photo cropper office assignment mobile privacy passkey device lock forgot password otp change password eye toggle theme dark light swipe back gesture bottom nav learn settings reset install pwa"
+                data-help-keywords="offline cache sync realtime employees colleagues profile photo cropper office assignment mobile privacy contributions points badges levels crest leaderboard passkey device lock forgot password otp change password eye toggle theme dark light swipe back gesture bottom nav learn settings reset install pwa"
               >
                 <div class="dm-header" style="margin-bottom: 14px">
                   <div class="dm-header-left">
@@ -5682,6 +5703,26 @@
                         <strong>Profile</strong>, set your Designation &amp;
                         Office, crop your photo, and toggle
                         <strong>Show Mobile to Colleagues</strong>.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="help-feature-item">
+                    <span class="help-item-badge">🏆</span>
+                    <div class="help-item-body">
+                      <strong>Contributions, Points &amp; Badges</strong>
+                      <p>
+                        Earn points for approved adds, edits, verifications,
+                        votes, proof files, and bug fixes to unlock 7 tiered
+                        badges and evolve your level crest from Lv 1 to Lv 10.
+                        <button
+                          type="button"
+                          class="help-jump-btn"
+                          style="margin-left: 6px"
+                          onclick="openContribGuideModal('points')"
+                        >
+                          Open Guide →
+                        </button>
                       </p>
                     </div>
                   </div>
@@ -8737,6 +8778,94 @@
           </button>
         </div>
       </div>
+    </div>
+
+    <!-- CONTRIBUTION POINTS, BADGES & LEVELS GUIDE MODAL -->
+    <div
+      id="contrib-guide-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeContribGuideModal();"
+    >
+      <template>
+        <div class="modal-card contrib-guide-modal-card">
+          <div class="dm-header" style="margin-bottom: 12px; flex-shrink: 0">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge contrib-icon-badge">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="12" cy="8" r="6"></circle>
+                  <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
+                </svg>
+              </div>
+              <div style="min-width: 0">
+                <h3 class="modal-title" style="margin: 0; font-size: 18px">
+                  Contribution Guide
+                </h3>
+                <span class="settings-card-sub">
+                  Points, specialist badges &amp; evolving levels
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeContribGuideModal()"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div
+            class="auth-segmented-tabs settings-theme-tabs contrib-guide-tabs"
+            id="contrib-guide-tabs"
+            role="tablist"
+            aria-label="Contribution guide sections"
+          >
+            <div class="auth-tab-slider" aria-hidden="true"></div>
+            <button
+              type="button"
+              class="tab-btn active"
+              id="cguide-tab-points"
+              role="tab"
+              aria-selected="true"
+              onclick="switchContribGuideTab('points')"
+            >
+              Points
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              id="cguide-tab-badges"
+              role="tab"
+              aria-selected="false"
+              onclick="switchContribGuideTab('badges')"
+            >
+              Badges
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              id="cguide-tab-levels"
+              role="tab"
+              aria-selected="false"
+              onclick="switchContribGuideTab('levels')"
+            >
+              Levels
+            </button>
+          </div>
+
+          <div id="contrib-guide-body" class="contrib-guide-body"></div>
+        </div>
+      </template>
     </div>
 
     <!-- IN-PLACE EDIT RECORD MODAL -->

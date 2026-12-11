@@ -8682,6 +8682,467 @@ mark.refv-mark.is-active {
   margin-bottom: 4px;
 }
 
+/* Tappable Guide Banner (Bottom of Contributors Board) */
+.contrib-guide-cta {
+  margin-top: 14px;
+  padding: 13px 13px 11px;
+  border-radius: 18px;
+  background: linear-gradient(
+    135deg,
+    rgba(79, 70, 229, 0.08) 0%,
+    rgba(245, 158, 11, 0.08) 100%
+  );
+  border: 1px solid var(--dm-border-tint);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.16s var(--dm-ease-spring), border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+[data-theme="dark"] .contrib-guide-cta {
+  background: linear-gradient(
+    135deg,
+    rgba(129, 140, 248, 0.12) 0%,
+    rgba(251, 191, 36, 0.08) 100%
+  );
+}
+
+.contrib-guide-cta:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .contrib-guide-cta:hover {
+    border-color: var(--primary);
+    box-shadow: var(--shadow-sm);
+  }
+}
+
+.contrib-guide-cta-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.contrib-guide-cta-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--dm-border-tint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+  box-shadow: var(--shadow-sm);
+}
+
+.contrib-guide-cta-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.contrib-guide-cta-text strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.contrib-guide-cta-text span {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-light);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.contrib-guide-cta-arrow {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.contrib-guide-cta-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.contrib-guide-pill {
+  height: 34px;
+  padding: 0 6px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: transform 0.14s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.contrib-guide-pill:active {
+  transform: scale(0.95);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .contrib-guide-pill:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+}
+
+/* Contribution Guide Modal (Points | Badges | Levels) */
+.modal-card.contrib-guide-modal-card {
+  max-width: 480px;
+  width: 94%;
+  max-height: 85dvh;
+  padding: 20px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  overflow: hidden;
+}
+
+.contrib-guide-tabs {
+  flex-shrink: 0;
+  margin-bottom: 12px;
+}
+
+.contrib-guide-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+}
+
+.cguide-intro-box {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(79, 70, 229, 0.06);
+  border: 1px dashed rgba(79, 70, 229, 0.28);
+  font-size: 12.2px;
+  line-height: 1.48;
+  color: var(--text-light);
+}
+
+.cguide-intro-box b {
+  color: var(--text);
+}
+
+[data-theme="dark"] .cguide-intro-box {
+  background: rgba(129, 140, 248, 0.11);
+  border-color: rgba(129, 140, 248, 0.3);
+}
+
+.cguide-section-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.55px;
+  color: var(--text-light);
+  padding: 2px 2px 0;
+}
+
+/* Tab 1: Points List */
+.cguide-card-list {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  overflow: hidden;
+}
+
+.cguide-point-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.cguide-point-row + .cguide-point-row {
+  border-top: 1px dashed var(--border);
+}
+
+.cguide-point-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.cguide-point-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.cguide-point-info strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.cguide-point-info span {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-light);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.cguide-point-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+  background: rgba(79, 70, 229, 0.11);
+  border: 1px solid rgba(79, 70, 229, 0.24);
+}
+
+[data-theme="dark"] .cguide-point-pill {
+  color: var(--primary-hover);
+  background: rgba(129, 140, 248, 0.16);
+  border-color: rgba(129, 140, 248, 0.3);
+}
+
+.cguide-rules-box {
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-light);
+  line-height: 1.48;
+}
+
+.cguide-rules-box strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.cguide-rules-box ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cguide-rules-box li b {
+  color: var(--text);
+}
+
+/* Tab 2: Specialist Badges List */
+.cguide-badge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cguide-badge-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 15px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.contrib-badge-tile.is-static {
+  padding: 0;
+  cursor: default;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.cguide-badge-row .contrib-badge-circle {
+  width: 46px;
+  height: 46px;
+}
+
+.cguide-badge-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.cguide-badge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+
+.cguide-badge-head strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.cguide-badge-val {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cguide-badge-info p {
+  margin: 0;
+  font-size: 11.8px;
+  line-height: 1.42;
+  color: var(--text-light);
+}
+
+/* Tab 3: Evolving Levels List */
+.cguide-level-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cguide-level-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+}
+
+.cguide-level-row.is-current {
+  border-color: var(--primary);
+  background: rgba(79, 70, 229, 0.08);
+  box-shadow: 0 4px 12px -6px rgba(79, 70, 229, 0.35);
+}
+
+[data-theme="dark"] .cguide-level-row.is-current {
+  background: rgba(129, 140, 248, 0.14);
+}
+
+.cguide-level-row.is-reached {
+  border-color: rgba(16, 185, 129, 0.34);
+}
+
+.cguide-level-crest {
+  --crest-cutout: var(--bg);
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.2));
+}
+
+.cguide-level-crest svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+[data-theme="dark"] .cguide-level-crest {
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.6));
+}
+
+.cguide-level-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.cguide-level-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cguide-level-title-row strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.cguide-level-info > span {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-light);
+  margin-top: 2px;
+}
+
+.cguide-reached-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 10.5px;
+  font-weight: 900;
+  background: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid var(--success-border);
+}
+
+.cguide-level-pts {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: var(--card-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.cguide-level-row.is-current .cguide-level-pts {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
 @media (max-width: 480px) {
   .contrib-profile-card {
     padding: 16px 14px;
