@@ -1435,7 +1435,7 @@ body.keyboard-open .quick-delete-selected-chips.is-expanded {
   z-index: 50;
 }
 
-#view-profile.active:has(.autocomplete-dropdown.show) {
+body:not(.keyboard-open) #view-profile.active:has(.autocomplete-dropdown.show) {
   padding-bottom: 240px;
 }
 
@@ -2189,7 +2189,7 @@ body.keyboard-open
 body.keyboard-open
   .search-hero-collapse-wrap:not(.collapsed):has(.autocomplete-dropdown.show)
   .search-hero-collapse-inner {
-  padding-bottom: 180px;
+  padding-bottom: 110px;
 }
 
 body.keyboard-open .approvals-filters-panel {
@@ -3893,7 +3893,9 @@ table.data-table.dir-table tbody tr.dir-table-row.selected-chip td {
 }
 
 /* Prevent bottom-row autocomplete dropdown from clipping inside Upload scroll container */
-#view-upload #upload-display-area:has(.autocomplete-dropdown.show) {
+body:not(.keyboard-open)
+  #view-upload
+  #upload-display-area:has(.autocomplete-dropdown.show) {
   padding-bottom: 220px;
 }
 

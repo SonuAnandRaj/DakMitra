@@ -721,8 +721,9 @@ td .dm-inline-ico,
   border: 1px solid var(--dm-border-tint);
   border-radius: 18px;
   padding: 6px;
-  max-height: 240px;
+  max-height: var(--dm-ac-max-h, 240px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   z-index: 1000;
   box-shadow: var(--dm-shadow-modal);
@@ -2302,7 +2303,7 @@ body:has(#past-batches-modal-overlay.show)
   #edit-record-modal-overlay .autocomplete-dropdown {
     top: auto;
     bottom: calc(100% + 8px);
-    max-height: 210px;
+    max-height: var(--dm-ac-max-h, 210px);
     transform-origin: bottom center;
   }
 

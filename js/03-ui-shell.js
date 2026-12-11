@@ -1894,6 +1894,7 @@ function renderDirectoryLink(
   let blurTimer = null;
   let baselineTimer = null;
   let syncRafId = null;
+  let dropdownRafId = null;
 
   function isEditableElement(el) {
     if (!el) return false;
@@ -1921,6 +1922,49 @@ function renderDirectoryLink(
     return false;
   }
 
+  function syncOpenDropdownMaxHeight() {
+    const dropdown = document.querySelector(".autocomplete-dropdown.show");
+    if (!dropdown) return;
+
+    const wrapper = dropdown.closest(".autocomplete-wrapper");
+    if (!wrapper) return;
+
+    const vvTop = vv ? vv.offsetTop : 0;
+    const vvHeight = vv ? vv.height : window.innerHeight;
+    const isKeyboardOpen = document.body.classList.contains("keyboard-open");
+    const isMobile = window.innerWidth <= 600;
+    const isUpward =
+      isMobile && Boolean(dropdown.closest("#edit-record-modal-overlay"));
+
+    const wrapRect = wrapper.getBoundingClientRect();
+    let available = 240;
+
+    if (isUpward) {
+      available = wrapRect.top - (vvTop + 16) - 10;
+    } else {
+      const bottomLimit = isKeyboardOpen
+        ? vvTop + vvHeight - 10
+        : isMobile
+        ? vvTop + vvHeight - 92
+        : vvTop + vvHeight - 24;
+      available = bottomLimit - (wrapRect.bottom + 8);
+    }
+
+    const maxCap = isKeyboardOpen ? 420 : isMobile ? 300 : 280;
+    const clamped = Math.max(140, Math.min(maxCap, Math.floor(available)));
+    dropdown.style.setProperty("--dm-ac-max-h", `${clamped}px`);
+  }
+
+  function scheduleDropdownHeightSync() {
+    if (dropdownRafId !== null) return;
+    dropdownRafId = requestAnimationFrame(() => {
+      dropdownRafId = null;
+      syncOpenDropdownMaxHeight();
+    });
+  }
+
+  window.syncOpenDropdownMaxHeight = scheduleDropdownHeightSync;
+
   function ensureFocusedInputVisible(el) {
     if (!isEditableElement(el)) return;
     if (!document.body.classList.contains("keyboard-open")) return;
@@ -1940,30 +1984,38 @@ function renderDirectoryLink(
     if (scrollParent) {
       const parentRect = scrollParent.getBoundingClientRect();
       const safeTop = Math.max(
-        insideModal ? vvTop + 20 : vvTop + 76,
+        insideModal ? vvTop + 14 : vvTop + 72,
         parentRect.top + 8
       );
-      const safeBottom = Math.min(
-        vvTop + vvHeight - 20,
-        parentRect.bottom - 12
-      );
+      const safeBottom = Math.min(vvTop + vvHeight - 12, parentRect.bottom - 8);
+
+      const fieldGroup = el.closest(".input-group");
+      const anchorTop = fieldGroup
+        ? Math.max(rect.top - 36, fieldGroup.getBoundingClientRect().top)
+        : rect.top;
 
       const activeDropdown = el
         .closest(".autocomplete-wrapper")
         ?.querySelector(".autocomplete-dropdown.show");
       const dropdownReserve = activeDropdown
-        ? Math.min(180, Math.max(0, safeBottom - safeTop - rect.height - 16))
+        ? Math.min(200, Math.max(0, safeBottom - safeTop - rect.height - 28))
         : 0;
 
-      if (rect.top >= safeTop && rect.bottom + dropdownReserve <= safeBottom) {
+      if (anchorTop >= safeTop && rect.bottom + dropdownReserve <= safeBottom) {
+        if (activeDropdown) scheduleDropdownHeightSync();
         return;
       }
 
-      const targetTop = rect.top - parentRect.top + scrollParent.scrollTop - 16;
+      const targetTop =
+        anchorTop - parentRect.top + scrollParent.scrollTop - 10;
       scrollParent.scrollTo({
         top: Math.max(0, targetTop),
         behavior: "smooth",
       });
+      if (activeDropdown) {
+        scheduleDropdownHeightSync();
+        setTimeout(scheduleDropdownHeightSync, 260);
+      }
     } else {
       const safeTop = vvTop + 76;
       const safeBottom = vvTop + vvHeight - 72;
@@ -1989,22 +2041,27 @@ function renderDirectoryLink(
 
     const activeEl = document.activeElement;
     const activeIsEditable = isEditableElement(activeEl);
+    const hasOpenDropdown = Boolean(
+      document.querySelector(".autocomplete-dropdown.show")
+    );
+    const hasOpenModal = Boolean(document.querySelector(".modal-overlay.show"));
 
-    if (!activeIsEditable) {
-      if (vvHeight >= baselineHeight) {
-        clearTimeout(baselineTimer);
-        baselineHeight = Math.max(window.innerHeight, vvHeight);
-      } else {
-        // Recalibrate after vertical split-screen resize once keyboard is settled
-        clearTimeout(baselineTimer);
-        baselineTimer = setTimeout(() => {
-          if (!isEditableElement(document.activeElement)) {
-            const settledH = vv ? vv.height : window.innerHeight;
-            baselineHeight = Math.max(window.innerHeight, settledH);
-            syncKeyboardState();
-          }
-        }, 450);
-      }
+    if (vvHeight >= baselineHeight) {
+      clearTimeout(baselineTimer);
+      baselineHeight = Math.max(window.innerHeight, vvHeight);
+    } else if (!activeIsEditable && !hasOpenDropdown) {
+      // Recalibrate after vertical split-screen resize once keyboard & dropdowns settle
+      clearTimeout(baselineTimer);
+      baselineTimer = setTimeout(() => {
+        if (
+          !isEditableElement(document.activeElement) &&
+          !document.querySelector(".autocomplete-dropdown.show")
+        ) {
+          const settledH = vv ? vv.height : window.innerHeight;
+          baselineHeight = Math.max(window.innerHeight, settledH);
+          syncKeyboardState();
+        }
+      }, 650);
     } else {
       clearTimeout(baselineTimer);
     }
@@ -2014,7 +2071,8 @@ function renderDirectoryLink(
       0,
       Math.round(window.innerHeight - vvHeight - vvTop)
     );
-    const isKeyboardOpen = activeIsEditable && kbHeight > 110;
+    const isKeyboardOpen =
+      kbHeight > 110 && (activeIsEditable || hasOpenDropdown || hasOpenModal);
 
     root.style.setProperty("--vvh", `${Math.round(vvHeight)}px`);
     root.style.setProperty("--vv-top", `${Math.round(vvTop)}px`);
@@ -2032,7 +2090,12 @@ function renderDirectoryLink(
     }
 
     if (isKeyboardOpen) {
-      requestAnimationFrame(() => ensureFocusedInputVisible(activeEl));
+      requestAnimationFrame(() => {
+        ensureFocusedInputVisible(activeEl);
+        syncOpenDropdownMaxHeight();
+      });
+    } else if (hasOpenDropdown) {
+      scheduleDropdownHeightSync();
     }
   }
 
@@ -2053,18 +2116,58 @@ function renderDirectoryLink(
 
   document.addEventListener("focusin", (e) => {
     clearTimeout(blurTimer);
-    if (!isEditableElement(e.target)) return;
+    if (!isEditableElement(e.target)) {
+      scheduleDropdownHeightSync();
+      return;
+    }
     syncKeyboardState();
     setTimeout(() => {
       syncKeyboardState();
       ensureFocusedInputVisible(e.target);
     }, 180);
-    setTimeout(() => ensureFocusedInputVisible(e.target), 360);
+    setTimeout(() => {
+      syncKeyboardState();
+      ensureFocusedInputVisible(e.target);
+    }, 360);
   });
 
   document.addEventListener("focusout", () => {
     clearTimeout(blurTimer);
-    blurTimer = setTimeout(syncKeyboardState, 120);
+    blurTimer = setTimeout(syncKeyboardState, 160);
+  });
+
+  document.addEventListener(
+    "scroll",
+    (e) => {
+      if (
+        e.target instanceof Element &&
+        e.target.classList.contains("autocomplete-dropdown")
+      ) {
+        return;
+      }
+      if (document.querySelector(".autocomplete-dropdown.show")) {
+        scheduleDropdownHeightSync();
+      }
+    },
+    { capture: true, passive: true }
+  );
+
+  document.addEventListener("click", (e) => {
+    if (
+      e.target instanceof Element &&
+      e.target.closest(".autocomplete-wrapper")
+    ) {
+      scheduleDropdownHeightSync();
+    }
+  });
+
+  document.addEventListener("transitionend", (e) => {
+    if (
+      e.propertyName === "grid-template-rows" &&
+      document.querySelector(".autocomplete-dropdown.show")
+    ) {
+      scheduleDropdownHeightSync();
+    }
   });
 })();
 
