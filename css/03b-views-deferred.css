@@ -8831,7 +8831,11 @@ mark.refv-mark.is-active {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-right: 2px;
+  padding: 0 2px 6px 0;
+}
+
+.contrib-guide-body > * {
+  flex-shrink: 0;
 }
 
 .cguide-intro-box {
