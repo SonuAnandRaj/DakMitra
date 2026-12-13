@@ -101,7 +101,7 @@ html {
 body {
   background-color: var(--bg);
   color: var(--text);
-  height: var(--vvh, 100dvh);
+  height: var(--body-vvh, 100%);
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1128,10 +1128,13 @@ body.keyboard-open #dashboard-view main.container {
   margin-bottom: 20px;
   transition: grid-template-rows 0.55s cubic-bezier(0.4, 0, 0.2, 1),
     margin-bottom 0.55s cubic-bezier(0.4, 0, 0.2, 1);
-  will-change: grid-template-rows;
   position: relative;
   z-index: 20;
   flex-shrink: 0;
+}
+
+.search-hero-collapse-wrap.is-animating {
+  will-change: grid-template-rows;
 }
 
 .search-hero-collapse-inner {
@@ -1149,6 +1152,9 @@ body.keyboard-open #dashboard-view main.container {
   margin-bottom: 0;
   transition: opacity 0.42s ease, transform 0.55s cubic-bezier(0.4, 0, 0.2, 1);
   transform-origin: top center;
+}
+
+.search-hero-collapse-wrap.is-animating .search-hero {
   will-change: transform, opacity;
 }
 

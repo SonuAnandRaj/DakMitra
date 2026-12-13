@@ -219,7 +219,7 @@
             </div>
 
             <div class="input-group">
-              <label>Employee ID</label>
+              <label for="signup-empid">Employee Code</label>
               <div class="profile-input-wrapper">
                 <svg
                   class="field-icon"
@@ -237,7 +237,13 @@
                 <input
                   type="text"
                   id="signup-empid"
-                  placeholder="e.g. EMP12345"
+                  inputmode="numeric"
+                  maxlength="8"
+                  pattern="\d{8}"
+                  autocomplete="off"
+                  required
+                  placeholder="8-digit employee code (e.g. 12345678)"
+                  oninput="this.value = this.value.replace(/\D/g, '').slice(0, 8)"
                 />
               </div>
             </div>

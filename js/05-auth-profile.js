@@ -1585,7 +1585,11 @@ async function handleAuth() {
 
   if (currentMode === "signup") {
     const name = document.getElementById("signup-name").value.trim();
-    const employeeId = document.getElementById("signup-empid").value.trim();
+    const empIdInput = document.getElementById("signup-empid");
+    const employeeId = (empIdInput?.value || "").replace(/\D/g, "").slice(0, 8);
+    if (empIdInput && empIdInput.value !== employeeId) {
+      empIdInput.value = employeeId;
+    }
     const mobile = document.getElementById("signup-mobile").value.trim();
     const designation = document
       .getElementById("signup-designation")
@@ -1594,6 +1598,12 @@ async function handleAuth() {
     if (!name || !employeeId || !mobile || !designation) {
       splashScreen.classList.add("hidden-splash");
       return showAlert("Please complete all profile fields.");
+    }
+
+    if (!/^\d{8}$/.test(employeeId)) {
+      splashScreen.classList.add("hidden-splash");
+      empIdInput?.focus();
+      return showAlert("Please enter a valid 8-digit employee code.");
     }
 
     if (!/^\d{10}$/.test(mobile)) {

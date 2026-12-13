@@ -933,7 +933,13 @@ function scheduleFitAppBarTitle() {
 }
 
 window.fitAppBarTitle = fitAppBarTitle;
-window.addEventListener("resize", scheduleFitAppBarTitle);
+let _lastAppBarFitWidth = window.innerWidth;
+window.addEventListener("resize", () => {
+  const w = window.innerWidth;
+  if (Math.abs(w - _lastAppBarFitWidth) < 2) return;
+  _lastAppBarFitWidth = w;
+  scheduleFitAppBarTitle();
+});
 if (document.fonts && document.fonts.ready) {
   document.fonts.ready.then(scheduleFitAppBarTitle);
 }
@@ -1998,8 +2004,22 @@ function renderDirectoryLink(
   let lastWidth = vv ? vv.width : window.innerWidth;
   let blurTimer = null;
   let baselineTimer = null;
+  let kbResizeTimer = null;
   let syncRafId = null;
   let dropdownRafId = null;
+  let lastVvHeight = vv ? Math.round(vv.height) : window.innerHeight;
+  let lastAppliedBodyVvh = "";
+  let lastAppliedVvh = "";
+  let lastAppliedVvTop = "";
+  let lastAppliedFixedOffset = "";
+  let lastKeyboardOpen = false;
+
+  function syncRootProp(prop, nextVal, prevVal) {
+    if (nextVal === prevVal) return prevVal;
+    if (nextVal) root.style.setProperty(prop, nextVal);
+    else root.style.removeProperty(prop);
+    return nextVal;
+  }
 
   function isEditableElement(el) {
     if (!el) return false;
@@ -2184,6 +2204,17 @@ function renderDirectoryLink(
       clearTimeout(baselineTimer);
     }
 
+    const roundedVvH = Math.round(vvHeight);
+    if (Math.abs(roundedVvH - lastVvHeight) > 2) {
+      lastVvHeight = roundedVvH;
+      document.body.classList.add("dm-kb-resizing");
+      clearTimeout(kbResizeTimer);
+      kbResizeTimer = setTimeout(() => {
+        kbResizeTimer = null;
+        document.body.classList.remove("dm-kb-resizing");
+      }, 180);
+    }
+
     const kbHeight = Math.max(0, Math.round(baselineHeight - vvHeight));
     const fixedOffset = Math.max(
       0,
@@ -2192,15 +2223,36 @@ function renderDirectoryLink(
     const isKeyboardOpen =
       kbHeight > 110 && (activeIsEditable || hasOpenDropdown || hasOpenModal);
 
-    root.style.setProperty("--vvh", `${Math.round(vvHeight)}px`);
-    root.style.setProperty("--vv-top", `${Math.round(vvTop)}px`);
-    root.style.setProperty("--kb-height", `${isKeyboardOpen ? kbHeight : 0}px`);
-    root.style.setProperty(
+    // When Android Chrome / TWA handles interactive-widget=resizes-content natively,
+    // avoid writing :root CSS vars on every keyboard animation frame (prevents GPU tile tears).
+    const nativeResizesContent =
+      Math.abs(window.innerHeight - vvHeight) <= 2 && Math.abs(vvTop) <= 1;
+
+    lastAppliedBodyVvh = syncRootProp(
+      "--body-vvh",
+      nativeResizesContent ? "" : `${roundedVvH}px`,
+      lastAppliedBodyVvh
+    );
+    lastAppliedVvh = syncRootProp(
+      "--vvh",
+      nativeResizesContent ? "" : `${roundedVvH}px`,
+      lastAppliedVvh
+    );
+    lastAppliedVvTop = syncRootProp(
+      "--vv-top",
+      nativeResizesContent ? "" : `${Math.round(vvTop)}px`,
+      lastAppliedVvTop
+    );
+    lastAppliedFixedOffset = syncRootProp(
       "--kb-fixed-offset",
-      `${isKeyboardOpen ? fixedOffset : 0}px`
+      isKeyboardOpen && fixedOffset > 0 ? `${fixedOffset}px` : "",
+      lastAppliedFixedOffset
     );
 
-    document.body.classList.toggle("keyboard-open", isKeyboardOpen);
+    if (isKeyboardOpen !== lastKeyboardOpen) {
+      lastKeyboardOpen = isKeyboardOpen;
+      document.body.classList.toggle("keyboard-open", isKeyboardOpen);
+    }
 
     // Prevent Chrome from shifting the locked outer viewport above the keyboard
     if (window.scrollY > 0) {
