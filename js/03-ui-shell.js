@@ -840,6 +840,104 @@ const APP_BAR_VIEW_TITLES = {
   superadmin: "Superadmin",
 };
 
+let _appBarFitRafId = null;
+
+function fitAppBarTitle() {
+  const header = document.querySelector(".app-bar");
+  const titleEl =
+    document.getElementById("app-bar-title") || header?.querySelector("h1");
+  if (!header || !titleEl) return;
+
+  const barRect = header.getBoundingClientRect();
+  if (barRect.width <= 0) return;
+
+  const leftGroup = header.firstElementChild;
+  const rightGroup = header.lastElementChild;
+  const leftRect =
+    leftGroup && leftGroup !== titleEl
+      ? leftGroup.getBoundingClientRect()
+      : null;
+  const rightRect =
+    rightGroup && rightGroup !== titleEl
+      ? rightGroup.getBoundingClientRect()
+      : null;
+
+  const GAP = 10;
+  const leftBound = leftRect
+    ? Math.max(0, leftRect.right - barRect.left) + GAP
+    : 16;
+  const rightBound = rightRect
+    ? Math.min(barRect.width, rightRect.left - barRect.left) - GAP
+    : barRect.width - 16;
+  const totalAvail = Math.max(60, Math.floor(rightBound - leftBound));
+
+  const centerX = barRect.width / 2;
+  const centerAvail = Math.max(
+    0,
+    Math.floor(Math.min(centerX - leftBound, rightBound - centerX) * 2)
+  );
+
+  // Reset inline overrides to measure natural width at CSS --app-bar-title-size
+  titleEl.style.fontSize = "";
+  titleEl.style.left = "";
+  titleEl.style.maxWidth = "none";
+
+  const cs = getComputedStyle(titleEl);
+  const baseSize = parseFloat(cs.fontSize) || 24;
+  const minSize =
+    parseFloat(cs.getPropertyValue("--app-bar-title-min-size")) || 15;
+  const naturalWidth = Math.ceil(titleEl.getBoundingClientRect().width);
+
+  if (naturalWidth <= centerAvail) {
+    // Fits dead-center at full base font size
+    titleEl.style.maxWidth = `${centerAvail}px`;
+    return;
+  }
+
+  if (naturalWidth <= totalAvail) {
+    // Shift gently toward the freer side while keeping full base font size
+    const halfW = naturalWidth / 2;
+    const clampedCenter = Math.max(
+      leftBound + halfW,
+      Math.min(centerX, rightBound - halfW)
+    );
+    titleEl.style.left = `${clampedCenter}px`;
+    titleEl.style.maxWidth = `${totalAvail}px`;
+    return;
+  }
+
+  // Still wider than total gap: center in the free gap & scale down only as much as needed
+  let fittedSize = Math.max(
+    minSize,
+    Math.floor(((baseSize * totalAvail) / naturalWidth) * 2) / 2
+  );
+  titleEl.style.fontSize = `${fittedSize}px`;
+
+  let fittedWidth = Math.ceil(titleEl.getBoundingClientRect().width);
+  while (fittedWidth > totalAvail && fittedSize > minSize) {
+    fittedSize = Math.max(minSize, fittedSize - 0.5);
+    titleEl.style.fontSize = `${fittedSize}px`;
+    fittedWidth = Math.ceil(titleEl.getBoundingClientRect().width);
+  }
+
+  titleEl.style.left = `${(leftBound + rightBound) / 2}px`;
+  titleEl.style.maxWidth = `${totalAvail}px`;
+}
+
+function scheduleFitAppBarTitle() {
+  if (_appBarFitRafId !== null) return;
+  _appBarFitRafId = requestAnimationFrame(() => {
+    _appBarFitRafId = null;
+    fitAppBarTitle();
+  });
+}
+
+window.fitAppBarTitle = fitAppBarTitle;
+window.addEventListener("resize", scheduleFitAppBarTitle);
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(scheduleFitAppBarTitle);
+}
+
 function updateAppBarHeader(viewId = null) {
   const activeId =
     viewId ||
@@ -886,6 +984,8 @@ function updateAppBarHeader(viewId = null) {
   document
     .getElementById("top-settings-btn")
     ?.classList.toggle("active", activeId === "settings");
+
+  fitAppBarTitle();
 }
 window.updateAppBarHeader = updateAppBarHeader;
 

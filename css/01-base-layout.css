@@ -273,13 +273,16 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .app-bar h1 {
+  --app-bar-title-size: 24px;
+  --app-bar-title-min-size: 15px;
   position: absolute;
   left: 50%;
   top: calc(50% + (env(safe-area-inset-top, 0px) - 2px) / 2);
   transform: translate(-50%, -50%);
   margin: 0;
-  font-size: 20px;
-  line-height: 1.2;
+  padding: 1px 0;
+  font-size: var(--app-bar-title-size);
+  line-height: 1.25;
   max-width: calc(100% - 132px);
   white-space: nowrap;
   overflow: hidden;
@@ -345,7 +348,6 @@ input[type="search"]::-webkit-search-results-decoration {
   }
 
   .app-bar:has(#top-alerts-btn:not(.hidden)) h1 {
-    font-size: 18px;
     max-width: calc(100% - 188px);
   }
 }
