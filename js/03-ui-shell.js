@@ -1391,6 +1391,7 @@ function registerLazyAction(fnName, scriptPath, viewToMount = null) {
 [
   ["openDirectoryChipActions", "js/07-directory-staff.js"],
   ["openPoInfoModal", "js/07-directory-staff.js"],
+  ["openOfficeActivityModal", "js/07-directory-staff.js"],
   ["goToDirectoryOffice", "js/07-directory-staff.js"],
   ["toggleRecordPriority", "js/07-directory-staff.js"],
   ["verifySingleRecord", "js/07-directory-staff.js"],
@@ -1561,6 +1562,7 @@ function renderDirectoryLink(
     "user-profile-modal-overlay": "closeUserProfileModal",
     "contrib-guide-modal-overlay": "closeContribGuideModal",
     "quota-plan-modal-overlay": "closeQuotaPlanModal",
+    "office-activity-modal-overlay": "closeOfficeActivityModal",
     "mnemonic-recall-modal-overlay": "closeMnemonicRecallModal",
     "mnemonic-editor-modal-overlay": "closeMnemonicEditorModal",
     "sa-db-modal-overlay": "closeSuperadminDbModal",

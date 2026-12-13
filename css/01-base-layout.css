@@ -293,8 +293,35 @@ input[type="search"]::-webkit-search-results-decoration {
   transition: opacity 0.15s ease;
 }
 
-.app-bar:has(#top-alerts-btn:not(.hidden)) h1 {
+.app-bar:has(#top-alerts-btn:not(.hidden)) h1,
+.app-bar:has(#top-office-alerts-btn:not(.hidden)) h1 {
   max-width: calc(100% - 196px);
+}
+
+.oa-bell-btn {
+  position: relative;
+}
+
+.oa-bell-btn.has-unread {
+  color: var(--primary);
+}
+
+.oa-bell-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  border: 2px solid var(--bg);
+  pointer-events: none;
 }
 
 .app-bar h1:active {
@@ -347,7 +374,8 @@ input[type="search"]::-webkit-search-results-decoration {
     height: 36px;
   }
 
-  .app-bar:has(#top-alerts-btn:not(.hidden)) h1 {
+  .app-bar:has(#top-alerts-btn:not(.hidden)) h1,
+  .app-bar:has(#top-office-alerts-btn:not(.hidden)) h1 {
     max-width: calc(100% - 188px);
   }
 }
@@ -949,6 +977,7 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .bottom-nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1018,6 +1047,24 @@ input[type="search"]::-webkit-search-results-decoration {
 
 .bottom-nav-item:active {
   transform: scale(0.92);
+}
+
+.bottom-nav-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+  border: 1.5px solid var(--card-bg);
+  pointer-events: none;
 }
 
 /* Split Circular Reset Button beside Bottom Nav */

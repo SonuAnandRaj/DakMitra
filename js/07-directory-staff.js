@@ -7063,3 +7063,498 @@ async function executeUnresolveDuplicateGroup(matchKey) {
     alert("Failed to undo review: " + err.message);
   }
 }
+
+// =========================================================
+// OFFICE ADMIN ACTIVITY MODAL (MY OFFICE BELL)
+// =========================================================
+const officeActivityModalState = {
+  activeTab: "pending",
+  officeId: null,
+  officeName: "",
+  seenAtBeforeOpen: "",
+  pending: [],
+  changes: [],
+  loaded: false,
+};
+
+function closeOfficeActivityModal() {
+  document
+    .getElementById("office-activity-modal-overlay")
+    ?.classList.remove("show");
+}
+
+function switchOfficeActivityTab(tab) {
+  const next = tab === "changes" ? "changes" : "pending";
+  officeActivityModalState.activeTab = next;
+
+  const isChanges = next === "changes";
+  document
+    .getElementById("oa-segmented-tabs")
+    ?.classList.toggle("is-signup", isChanges);
+
+  const pBtn = document.getElementById("oa-tab-pending");
+  const cBtn = document.getElementById("oa-tab-changes");
+  pBtn?.classList.toggle("active", !isChanges);
+  pBtn?.setAttribute("aria-selected", !isChanges ? "true" : "false");
+  cBtn?.classList.toggle("active", isChanges);
+  cBtn?.setAttribute("aria-selected", isChanges ? "true" : "false");
+
+  renderOfficeActivityBody();
+  const bodyEl = document.getElementById("oa-modal-body");
+  if (bodyEl) bodyEl.scrollTop = 0;
+}
+
+function openMyOfficeApprovalsFromModal() {
+  closeOfficeActivityModal();
+  const runOpen = () => {
+    const myOffName =
+      typeof getMyApprovalsOfficeName === "function"
+        ? getMyApprovalsOfficeName()
+        : officeActivityModalState.officeName;
+    if (typeof resetApprovalsFiltersStateOnly === "function") {
+      resetApprovalsFiltersStateOnly();
+    }
+    if (myOffName && typeof selectApprovalsOffice === "function") {
+      selectApprovalsOffice(myOffName);
+    } else if (typeof switchApprovalTab === "function") {
+      switchApprovalTab("pending", true);
+    }
+  };
+
+  if (typeof switchApprovalTab === "function") {
+    switchDashboardView("approvals");
+    runOpen();
+  } else if (typeof ensureFeatureScript === "function") {
+    ensureFeatureScript("js/09-approvals-favs.js").then((ok) => {
+      if (ok) {
+        switchDashboardView("approvals");
+        runOpen();
+      }
+    });
+  }
+}
+
+function openOfficeChangeHistory(postOfficeId) {
+  if (!postOfficeId) return;
+  closeOfficeActivityModal();
+  if (typeof viewHistory === "function") {
+    viewHistory(postOfficeId);
+  }
+}
+
+function formatOfficeActivityTime(isoStr) {
+  if (!isoStr) return "";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function describeOfficeHistoryChange(item, myOffId) {
+  const newD = item.new_data || {};
+  const oldD = item.old_data || {};
+  const addr = String(newD.Address || oldD.Address || "Address").trim();
+  const newOffId =
+    newD.office_id !== undefined && newD.office_id !== null
+      ? Number(newD.office_id)
+      : null;
+  const oldOffId =
+    oldD.office_id !== undefined && oldD.office_id !== null
+      ? Number(oldD.office_id)
+      : null;
+  const oldDel = Boolean(oldD.is_deleted);
+  const newDel = Boolean(newD.is_deleted);
+
+  if (newD.is_revert) {
+    const revMap = {
+      UNDO_ADD: {
+        badge: "↩️ Undone Add",
+        cls: "dm-revert-pill",
+        detail: "Added address removed",
+      },
+      UNDO_EDIT: {
+        badge: "↩️ Undone Edit",
+        cls: "dm-revert-pill",
+        detail: "Reverted to earlier details",
+      },
+      UNDO_DELETE: {
+        badge: "♻️ Restored",
+        cls: "fb-status-RESOLVED",
+        detail: "Deleted address restored",
+      },
+      UNDO_BATCH: {
+        badge: "📦 Batch Undone",
+        cls: "dm-revert-pill",
+        detail: "Upload batch reverted",
+      },
+      UNDO_VERIFY: {
+        badge: "↩️ Unverified",
+        cls: "dm-revert-pill",
+        detail: "Verification reverted",
+      },
+      UNDO_UNVERIFY: {
+        badge: "✓ Re-Verified",
+        cls: "fb-status-RESOLVED",
+        detail: "Restored to verified",
+      },
+    };
+    const m = revMap[newD.revert_action] || {
+      badge: "↩️ Reverted",
+      cls: "dm-revert-pill",
+      detail: "Change reverted",
+    };
+    return { addr, ...m };
+  }
+
+  if (item.action === "INSERT") {
+    const isPrio = Number(newD.priority) >= 1;
+    return {
+      addr,
+      badge: isPrio ? "⚡ Added (Priority)" : "➕ Added",
+      cls: "fb-status-RESOLVED",
+      detail: newD.Office ? `in ${newD.Office}` : "New address added",
+    };
+  }
+
+  if (item.action === "DELETE" || (!oldDel && newDel)) {
+    return {
+      addr,
+      badge: "🗑️ Deleted",
+      cls: "fb-pill-bug",
+      detail: "Removed from active directory",
+    };
+  }
+
+  if (oldDel && !newDel) {
+    return {
+      addr,
+      badge: "♻️ Restored",
+      cls: "fb-status-RESOLVED",
+      detail: "Restored to active directory",
+    };
+  }
+
+  if (newD.is_verification_event) {
+    const vType = String(newD.verification_event_type || "");
+    if (vType === "MANUAL_UNVERIFY") {
+      return {
+        addr,
+        badge: "↩️ Unverified",
+        cls: "dm-revert-pill",
+        detail: "Marked unverified",
+      };
+    }
+    const isPrio = Number(newD.priority) >= 1;
+    return {
+      addr,
+      badge: isPrio ? "⚡ Verified & Priority" : "✓ Verified",
+      cls: "fb-status-RESOLVED",
+      detail:
+        newD.uploaded_address &&
+        String(newD.uploaded_address).toLowerCase() !== addr.toLowerCase()
+          ? `Matched "${newD.uploaded_address}"`
+          : "Address verified",
+    };
+  }
+
+  if (
+    myOffId &&
+    oldOffId !== null &&
+    newOffId !== null &&
+    oldOffId !== newOffId
+  ) {
+    if (newOffId === myOffId) {
+      return {
+        addr,
+        badge: "📥 Moved In",
+        cls: "fb-status-REVIEWING",
+        detail: `From ${oldD.Office || "another office"}`,
+      };
+    }
+    if (oldOffId === myOffId) {
+      return {
+        addr,
+        badge: "📤 Moved Out",
+        cls: "fb-pill-feature",
+        detail: `To ${newD.Office || "another office"}`,
+      };
+    }
+  }
+
+  const parts = [];
+  if (oldD.Address && newD.Address && oldD.Address !== newD.Address) {
+    parts.push(`${oldD.Address} → ${newD.Address}`);
+  }
+  if (oldD.Office && newD.Office && oldD.Office !== newD.Office) {
+    parts.push(`${oldD.Office} → ${newD.Office}`);
+  }
+  if (oldD.Pin && newD.Pin && String(oldD.Pin) !== String(newD.Pin)) {
+    parts.push(`PIN ${oldD.Pin} → ${newD.Pin}`);
+  }
+
+  return {
+    addr,
+    badge: "✏️ Updated",
+    cls: "fb-pill-feature",
+    detail: parts.join(" • ") || "Address details updated",
+  };
+}
+
+function renderOfficeActivityBody() {
+  const bodyEl = document.getElementById("oa-modal-body");
+  if (!bodyEl) return;
+
+  const pCntEl = document.getElementById("oa-pending-tab-count");
+  const cCntEl = document.getElementById("oa-changes-tab-count");
+  if (pCntEl)
+    pCntEl.textContent = String(officeActivityModalState.pending.length);
+  if (cCntEl)
+    cCntEl.textContent = String(officeActivityModalState.changes.length);
+
+  if (officeActivityModalState.activeTab === "pending") {
+    const list = officeActivityModalState.pending;
+    if (list.length === 0) {
+      bodyEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 26px 14px;">🎉 No pending staff requests for ${escapeHTML(
+        officeActivityModalState.officeName || "your office"
+      )}.</div>`;
+      return;
+    }
+
+    const actionLabels = {
+      ADD: "➕ Add",
+      EDIT: "✏️ Edit",
+      DELETE: "🗑️ Delete",
+    };
+
+    bodyEl.innerHTML = list
+      .map((req) => {
+        const actLabel = actionLabels[req.action_type] || req.action_type;
+        const actCls =
+          req.action_type === "DELETE"
+            ? "fb-pill-bug"
+            : req.action_type === "EDIT"
+            ? "fb-pill-feature"
+            : "fb-status-RESOLVED";
+        const subLine =
+          req.action_type === "EDIT" &&
+          req.old_address &&
+          req.old_address !== req.address
+            ? `${req.old_address} → ${req.address}`
+            : req.office_name || "";
+
+        return `
+          <div class="oa-item-card" onclick="openMyOfficeApprovalsFromModal()" title="Tap to review in Approvals">
+            <div class="oa-item-top">
+              <div class="oa-item-badges">
+                <span class="fb-pill ${actCls}">${escapeHTML(actLabel)}</span>
+                <span class="fb-pill fb-pill-cat">🗳️ ${Number(
+                  req.vote_count || 0
+                )} votes</span>
+              </div>
+              <span class="oa-item-time">${escapeHTML(
+                formatOfficeActivityTime(req.created_at)
+              )}</span>
+            </div>
+            <div class="oa-item-title">${escapeHTML(req.address)}</div>
+            ${
+              subLine
+                ? `<div class="oa-item-sub">${escapeHTML(subLine)}</div>`
+                : ""
+            }
+            <div class="oa-item-meta">
+              <span>👤 ${escapeHTML(req.requester_name)}${
+          req.requester_emp_id && req.requester_emp_id !== "No ID"
+            ? ` (${escapeHTML(req.requester_emp_id)})`
+            : ""
+        }</span>
+              <span style="color: var(--primary); font-weight: 700;">Review →</span>
+            </div>
+          </div>`;
+      })
+      .join("");
+    return;
+  }
+
+  const changes = officeActivityModalState.changes;
+  if (changes.length === 0) {
+    bodyEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 26px 14px;">No recent address changes recorded for ${escapeHTML(
+      officeActivityModalState.officeName || "your office"
+    )}.</div>`;
+    return;
+  }
+
+  const seenBeforeMs = officeActivityModalState.seenAtBeforeOpen
+    ? Date.parse(officeActivityModalState.seenAtBeforeOpen)
+    : 0;
+  const myOffId = Number(
+    officeActivityModalState.officeId || currentUserOfficeAdminId || 0
+  );
+
+  bodyEl.innerHTML = changes
+    .map((ch) => {
+      const desc = describeOfficeHistoryChange(ch, myOffId);
+      const chMs = ch.changed_at ? Date.parse(ch.changed_at) : 0;
+      const isUnread = Boolean(
+        !ch.is_self && seenBeforeMs > 0 && chMs > seenBeforeMs
+      );
+      const sourceTag = ch.is_self
+        ? "You"
+        : ch.approver_is_admin
+        ? "🛡️ Admin"
+        : ch.approver_is_office_admin
+        ? "🏢 Office Admin"
+        : ch.actor_name || "Staff";
+
+      return `
+        <div class="oa-item-card ${
+          isUnread ? "is-unread" : ""
+        }" onclick="openOfficeChangeHistory('${escapeForOnclick(
+        ch.post_office_id
+      )}')" title="Tap to open Record History">
+          <div class="oa-item-top">
+            <div class="oa-item-badges">
+              ${
+                isUnread
+                  ? `<span class="oa-unread-dot" title="New since last check"></span>`
+                  : ""
+              }
+              <span class="fb-pill ${escapeHTML(desc.cls)}">${escapeHTML(
+        desc.badge
+      )}</span>
+            </div>
+            <span class="oa-item-time">${escapeHTML(
+              formatOfficeActivityTime(ch.changed_at)
+            )}</span>
+          </div>
+          <div class="oa-item-title">${escapeHTML(desc.addr)}</div>
+          <div class="oa-item-sub">${escapeHTML(desc.detail)}</div>
+          <div class="oa-item-meta">
+            <span>👤 ${escapeHTML(sourceTag)}</span>
+            <span style="color: var(--primary); font-weight: 700;">History →</span>
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
+async function loadOfficeActivityModal(force = false) {
+  const bodyEl = document.getElementById("oa-modal-body");
+  const refreshBtn = document.getElementById("oa-refresh-btn");
+  if (!bodyEl) return;
+
+  if (!force && officeActivityModalState.loaded) {
+    renderOfficeActivityBody();
+    return;
+  }
+
+  if (!(await ensureOnline("Connect to internet to load office activity."))) {
+    if (!officeActivityModalState.loaded) {
+      bodyEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 24px 14px;">📴 Connect to internet to view office activity.</div>`;
+    }
+    return;
+  }
+
+  if (!officeActivityModalState.loaded) {
+    bodyEl.innerHTML = `<div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>`;
+  }
+  if (refreshBtn) {
+    refreshBtn.classList.add("is-spinning");
+    refreshBtn.disabled = true;
+  }
+
+  try {
+    await ensureSupabaseReady();
+    const { data, error } = await supabaseClient.rpc(
+      "get_office_admin_activity",
+      { p_limit: 40 }
+    );
+    if (error) throw error;
+
+    const payload = data && typeof data === "object" ? data : {};
+    officeActivityModalState.officeId =
+      payload.office_id || currentUserOfficeAdminId;
+    officeActivityModalState.officeName =
+      payload.office_name ||
+      getDeliveryOfficeById(currentUserOfficeAdminId)?.office_name ||
+      "My Office";
+    officeActivityModalState.pending = Array.isArray(payload.pending)
+      ? payload.pending
+      : [];
+    officeActivityModalState.changes = Array.isArray(payload.changes)
+      ? payload.changes
+      : [];
+    officeActivityModalState.loaded = true;
+
+    const titleEl = document.getElementById("oa-modal-title");
+    const subEl = document.getElementById("oa-modal-subtitle");
+    if (titleEl)
+      titleEl.textContent = `${officeActivityModalState.officeName} Activity`;
+    if (subEl) {
+      subEl.textContent = `${officeActivityModalState.pending.length} pending • ${officeActivityModalState.changes.length} recent changes`;
+    }
+
+    if (typeof setOfficeActivitySeenAt === "function") {
+      setOfficeActivitySeenAt(payload.server_now || new Date().toISOString());
+    }
+    if (typeof officeAdminNotifState !== "undefined") {
+      officeAdminNotifState.pendingCount =
+        officeActivityModalState.pending.length;
+      officeAdminNotifState.unreadChangesCount = 0;
+      if (typeof updateOfficeAdminNotifBadges === "function") {
+        updateOfficeAdminNotifBadges();
+      }
+    }
+
+    renderOfficeActivityBody();
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 24px 14px; color: #ef4444;">${escapeHTML(
+      err?.message || "Could not load office activity."
+    )}</div>`;
+  } finally {
+    if (refreshBtn) {
+      refreshBtn.classList.remove("is-spinning");
+      refreshBtn.disabled = false;
+    }
+  }
+}
+
+async function openOfficeActivityModal() {
+  if (typeof closeSidebar === "function") closeSidebar();
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+
+  if (isCurrentUserSuperadmin) {
+    if (typeof openSuperadminAlerts === "function") openSuperadminAlerts();
+    return;
+  }
+
+  if (!currentUserOfficeAdminId) {
+    return showToast(
+      "ℹ️ Office Admin bell is for verified Office Admins.",
+      "info"
+    );
+  }
+
+  window.ensureModalMounted?.("office-activity-modal-overlay");
+  officeActivityModalState.seenAtBeforeOpen =
+    typeof getOfficeActivitySeenAt === "function"
+      ? getOfficeActivitySeenAt() || ""
+      : "";
+  officeActivityModalState.activeTab =
+    typeof officeAdminNotifState !== "undefined" &&
+    officeAdminNotifState.pendingCount === 0 &&
+    officeAdminNotifState.unreadChangesCount > 0
+      ? "changes"
+      : "pending";
+  switchOfficeActivityTab(officeActivityModalState.activeTab);
+
+  document
+    .getElementById("office-activity-modal-overlay")
+    ?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(15);
+
+  await loadOfficeActivityModal(true);
+}

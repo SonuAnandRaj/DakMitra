@@ -240,6 +240,10 @@ function applyAdminUI() {
     topAlertsBtn.classList.toggle("hidden", !isCurrentUserSuperadmin);
   }
 
+  if (typeof updateOfficeAdminNotifBadges === "function") {
+    updateOfficeAdminNotifBadges();
+  }
+
   applyAppConfigUI();
 }
 
@@ -1202,6 +1206,9 @@ async function checkUserSession() {
         }
 
         applyAdminUI();
+        if (res.bootState && typeof applyOfficeAdminBootCounts === "function") {
+          applyOfficeAdminBootCounts(res.bootState);
+        }
         if (res.bootState && typeof hydrateUsageFromServer === "function") {
           hydrateUsageFromServer(res.bootState);
           if (

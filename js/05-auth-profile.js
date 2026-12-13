@@ -2017,6 +2017,9 @@ function clearSessionCachesAndState() {
   if (typeof closeRefViewerModal === "function") closeRefViewerModal();
   if (typeof resetLearnMemoryState === "function") resetLearnMemoryState();
   if (typeof resetSuperadminState === "function") resetSuperadminState();
+  if (typeof resetOfficeAdminNotifState === "function") {
+    resetOfficeAdminNotifState();
+  }
   if (typeof resetUsageMemoryState === "function") resetUsageMemoryState();
   if (typeof renderUsagePlanUI === "function") renderUsagePlanUI();
 
