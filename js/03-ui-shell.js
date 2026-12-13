@@ -2072,6 +2072,10 @@ function renderDirectoryLink(
 
   function ensureFocusedInputVisible(el) {
     if (!isEditableElement(el)) return;
+    if (el.closest(".learn-office-panel:not(.hidden)")) {
+      window.positionLearnOfficePanel?.();
+      return;
+    }
     if (!document.body.classList.contains("keyboard-open")) return;
 
     const vvTop = vv ? vv.offsetTop : 0;
@@ -2152,7 +2156,9 @@ function renderDirectoryLink(
     const activeEl = document.activeElement;
     const activeIsEditable = isEditableElement(activeEl);
     const hasOpenDropdown = Boolean(
-      document.querySelector(".autocomplete-dropdown.show")
+      document.querySelector(
+        ".autocomplete-dropdown.show, .learn-office-panel:not(.hidden)"
+      )
     );
     const hasOpenModal = Boolean(document.querySelector(".modal-overlay.show"));
 
@@ -2165,7 +2171,9 @@ function renderDirectoryLink(
       baselineTimer = setTimeout(() => {
         if (
           !isEditableElement(document.activeElement) &&
-          !document.querySelector(".autocomplete-dropdown.show")
+          !document.querySelector(
+            ".autocomplete-dropdown.show, .learn-office-panel:not(.hidden)"
+          )
         ) {
           const settledH = vv ? vv.height : window.innerHeight;
           baselineHeight = Math.max(window.innerHeight, settledH);
@@ -2200,11 +2208,13 @@ function renderDirectoryLink(
     }
 
     if (isKeyboardOpen) {
+      window.positionLearnOfficePanel?.();
       requestAnimationFrame(() => {
         ensureFocusedInputVisible(activeEl);
         syncOpenDropdownMaxHeight();
       });
     } else if (hasOpenDropdown) {
+      window.positionLearnOfficePanel?.();
       scheduleDropdownHeightSync();
     }
   }
@@ -5161,7 +5171,7 @@ function resetCurrentView() {
       if (!(e.target instanceof Element)) return;
       if (
         e.target.closest(
-          'input[type="range"], select, .autocomplete-dropdown.show, #crop-stage, #lightbox-stage, #refv-viewport, .sa-bulk-action-bar'
+          'input[type="range"], select, .autocomplete-dropdown.show, .learn-office-panel, #crop-stage, #lightbox-stage, #refv-viewport, .sa-bulk-action-bar'
         )
       ) {
         return;

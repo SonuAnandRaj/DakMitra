@@ -2204,23 +2204,25 @@ body.keyboard-open #view-learn #learn-display-area {
   box-shadow: var(--shadow-sm);
 }
 
-.learn-office-panel {
-  margin-top: 2px;
-  margin-bottom: 2px;
+.dup-office-panel.learn-office-panel {
+  position: fixed;
+  z-index: 980;
+  margin: 0;
+  padding: 10px;
+  border-radius: 18px;
   background: var(--card-bg);
-  box-shadow: var(--shadow-sm);
-}
-
-.quiz-setup-section .learn-office-panel {
-  margin-top: 8px;
-  background: var(--bg);
-  box-shadow: none;
+  border: 1.5px solid var(--dm-border-tint);
+  box-shadow: var(--dm-shadow-modal);
+  overflow: hidden;
+  animation: none;
+  transition: top 0.18s var(--dm-ease-smooth);
 }
 
 .learn-office-panel-top {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .learn-office-panel-top .dup-office-panel-search {
@@ -2259,12 +2261,15 @@ body.keyboard-open #view-learn #learn-display-area {
   transform: scale(0.94);
 }
 
-.learn-office-list {
-  max-height: 230px;
+.learn-office-panel .learn-office-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
 }
 
-body.keyboard-open .learn-office-list {
-  max-height: 155px;
+.learn-office-panel .dup-office-option {
+  padding: 7px 10px;
+  background: var(--bg);
 }
 
 .learn-office-option-info {

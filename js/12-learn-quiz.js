@@ -962,8 +962,6 @@ function syncLearnOfficePickerUI(catalogOverride = null) {
     pickerBtn?.classList.toggle("is-open", isOpen);
     triggerBtn?.setAttribute("aria-expanded", isOpen ? "true" : "false");
     clearBtn?.classList.toggle("hidden", !isSingle);
-    panelEl?.classList.toggle("hidden", !isOpen);
-
     if (sortBtn) {
       sortBtn.textContent = isMasterySort ? "↕ Mastery" : "↕ A–Z";
       sortBtn.classList.toggle("is-mastery", isMasterySort);
@@ -971,9 +969,86 @@ function syncLearnOfficePickerUI(catalogOverride = null) {
 
     if (isOpen) {
       renderLearnOfficeList(scope, catalog);
+      positionLearnOfficePanel(scope);
+      panelEl?.classList.remove("hidden");
+    } else if (panelEl) {
+      panelEl.classList.add("hidden");
+      panelEl.style.top = "";
+      panelEl.style.left = "";
+      panelEl.style.width = "";
+      panelEl.style.maxHeight = "";
     }
   });
 }
+
+function positionLearnOfficePanel(scopeOverride = null) {
+  const scope = scopeOverride || learnState.officePickerOpenScope;
+  if (!scope) return;
+
+  const panelEl = document.getElementById(`${scope}-office-panel`);
+  const pickerBtn = document.getElementById(`${scope}-office-picker-btn`);
+  if (!panelEl || !pickerBtn) return;
+
+  const btnRect = pickerBtn.getBoundingClientRect();
+  if (btnRect.width <= 0) return;
+
+  const vv = window.visualViewport;
+  const vvTop = vv ? vv.offsetTop : 0;
+  const vvHeight = vv ? vv.height : window.innerHeight;
+  const vvBottom = vvTop + vvHeight;
+  const isKeyboardOpen = document.body.classList.contains("keyboard-open");
+
+  const header = document.querySelector(".app-bar");
+  const headerBottom = header ? header.getBoundingClientRect().bottom : 64;
+  const minTop = Math.max(vvTop + 8, Math.round(headerBottom) + 8);
+
+  const bottomDock = document.getElementById("bottom-dock");
+  const dockRect =
+    !isKeyboardOpen && bottomDock && bottomDock.offsetParent !== null
+      ? bottomDock.getBoundingClientRect()
+      : null;
+  const bottomLimit = isKeyboardOpen
+    ? vvBottom - 10
+    : dockRect && dockRect.top > minTop + 120
+    ? Math.min(vvBottom - 12, dockRect.top - 10)
+    : vvBottom - 16;
+
+  const margin = 12;
+  const width = Math.min(
+    Math.max(260, Math.round(btnRect.width)),
+    window.innerWidth - margin * 2
+  );
+  const left = Math.max(
+    margin,
+    Math.min(Math.round(btnRect.left), window.innerWidth - width - margin)
+  );
+
+  const desiredTop = Math.round(btnRect.bottom) + 6;
+  const spaceBelow = bottomLimit - desiredTop;
+
+  let top = desiredTop;
+  let maxHeight;
+
+  if (isKeyboardOpen) {
+    // Shift cleanly under the top app bar when Gboard opens
+    top = spaceBelow < 260 ? minTop : Math.max(minTop, desiredTop);
+    maxHeight = Math.max(150, Math.floor(bottomLimit - top));
+  } else {
+    const preferredHeight = 360;
+    if (spaceBelow >= 220) {
+      top = Math.max(minTop, desiredTop);
+    } else {
+      top = Math.max(minTop, Math.floor(bottomLimit - preferredHeight));
+    }
+    maxHeight = Math.min(preferredHeight, Math.floor(bottomLimit - top));
+  }
+
+  panelEl.style.left = `${left}px`;
+  panelEl.style.width = `${width}px`;
+  panelEl.style.top = `${Math.round(top)}px`;
+  panelEl.style.maxHeight = `${Math.max(150, Math.round(maxHeight))}px`;
+}
+window.positionLearnOfficePanel = positionLearnOfficePanel;
 
 function toggleLearnOfficePanel(scope) {
   const nextScope = learnState.officePickerOpenScope === scope ? null : scope;
@@ -992,42 +1067,11 @@ function toggleLearnOfficePanel(scope) {
   if (navigator.vibrate) navigator.vibrate(14);
   syncLearnOfficePickerUI();
 
-  if (nextScope) {
-    const scrollArea = document.getElementById("learn-display-area");
-    const panelEl = document.getElementById(`${nextScope}-office-panel`);
-    const pickerBtn = document.getElementById(`${nextScope}-office-picker-btn`);
-
-    if (scrollArea && panelEl) {
-      requestAnimationFrame(() => {
-        const areaRect = scrollArea.getBoundingClientRect();
-        const panelRect = panelEl.getBoundingClientRect();
-        const btnRect = pickerBtn
-          ? pickerBtn.getBoundingClientRect()
-          : panelRect;
-        const bottomReserve = 36;
-        if (panelRect.bottom > areaRect.bottom - bottomReserve) {
-          const neededDown =
-            panelRect.bottom - (areaRect.bottom - bottomReserve);
-          const maxSafeDown = Math.max(0, btnRect.top - areaRect.top - 8);
-          const delta = Math.min(neededDown, maxSafeDown);
-          if (delta > 4) {
-            scrollArea.scrollBy({ top: delta, behavior: "smooth" });
-          }
-        }
-      });
-    }
-
-    const isTouchPhone =
-      window.matchMedia("(pointer: coarse)").matches ||
-      window.innerWidth <= 600;
-    if (!isTouchPhone && filterInput) {
-      setTimeout(() => {
-        try {
-          filterInput.focus({ preventScroll: true });
-        } catch (_) {
-          filterInput.focus();
-        }
-      }, 60);
+  if (nextScope && filterInput) {
+    try {
+      filterInput.focus({ preventScroll: true });
+    } catch (_) {
+      filterInput.focus();
     }
   }
 }
@@ -1038,12 +1082,52 @@ function closeLearnOfficePanels() {
   ["learn-office-filter", "quiz-office-filter"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
+      el.blur();
       el.value = "";
       window.syncInputClearButton?.(el);
     }
   });
   if (wasOpen) syncLearnOfficePickerUI();
 }
+
+(function initLearnOfficePanelOverlayListeners() {
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      const scope = learnState.officePickerOpenScope;
+      if (!scope || !(e.target instanceof Element)) return;
+      if (
+        e.target.closest(`#${scope}-office-panel`) ||
+        e.target.closest(`#${scope}-office-picker-btn`)
+      ) {
+        return;
+      }
+      closeLearnOfficePanels();
+    },
+    true
+  );
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && learnState.officePickerOpenScope) {
+      e.preventDefault();
+      closeLearnOfficePanels();
+    }
+  });
+
+  document.addEventListener(
+    "scroll",
+    (e) => {
+      if (
+        learnState.officePickerOpenScope &&
+        e.target instanceof Element &&
+        e.target.id === "learn-display-area"
+      ) {
+        positionLearnOfficePanel();
+      }
+    },
+    { capture: true, passive: true }
+  );
+})();
 
 function handleLearnOfficeFilterInput(scope) {
   renderLearnOfficeList(scope);
@@ -1157,6 +1241,7 @@ function setLearnOfficeScope(newOffice) {
   ["learn-office-filter", "quiz-office-filter"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
+      el.blur();
       el.value = "";
       window.syncInputClearButton?.(el);
     }
