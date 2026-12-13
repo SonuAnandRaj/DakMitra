@@ -3,12 +3,43 @@
 // =========================================================
 
 // --- CENTRAL APP VERSION CONTROL ---
-const APP_VERSION = "1.2.0"; // <-- Change ONLY this when releasing a new version
-const APP_BUILD_CODE = "105"; // <-- Increment for each build (e.g., 101, 102)
+const APP_VERSION = "1.3.0"; // <-- Change ONLY this when releasing a new version
+const APP_BUILD_CODE = "106"; // <-- Increment for each build (e.g., 101, 102)
 const CHANGELOG_SEEN_KEY = "dakmitra_last_seen_changelog";
 
 // Add newest release at the top whenever APP_VERSION is bumped
 const APP_CHANGELOG = [
+  {
+    version: "1.3.0",
+    date: "14 Dec 2026",
+    title: "Incremental Delta Sync, Daily Usage & Compact Floating Bar",
+    items: [
+      {
+        type: "new",
+        text: "Added Incremental Delta Sync so background refreshes download only recently updated postal records instead of the full directory, speeding up sync and saving mobile data.",
+      },
+      {
+        type: "new",
+        text: "Added Plan & Daily Usage support with midnight IST refills, a collapsible usage breakdown in Profile, UPI upgrade options, and automatic bonus daily lookups earned by verifying addresses or getting edits approved.",
+      },
+      {
+        type: "new",
+        text: "Added an optional collapsible Description & Google Maps drawer inside Edit Record and Manual Upload rows to save beat landmarks directly to Address Info.",
+      },
+      {
+        type: "improved",
+        text: "Streamlined the address Floating Action Bar into a thumb-friendly 5-button row (Info, History, Edit, Delete, More ⋮) with an expanding second row for Staff, Verify, Priority, Trick, and Save.",
+      },
+      {
+        type: "improved",
+        text: "Added instant Search and Directory refresh right after unlocking quota, faster contribution bonus updates after verification, and local pre-checks before running online AI Search.",
+      },
+      {
+        type: "fixed",
+        text: "Fixed live quota status syncing and ensured page resets cleanly clear active filters and collapsible panels.",
+      },
+    ],
+  },
   {
     version: "1.2.0",
     date: "10 Dec 2026",

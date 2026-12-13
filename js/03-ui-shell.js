@@ -4823,8 +4823,11 @@ const VIEW_RESETTERS = {
           saState.expandedUserId !== null ||
           saState.userFilter !== "all" ||
           saState.alertFilter !== "open" ||
+          saState.usageDays !== 30 ||
+          saState.usageSettingsOpen ||
           saState.dbPage > 0 ||
           document.getElementById("sa-users-search")?.value.trim() ||
+          document.getElementById("sa-usage-users-search")?.value.trim() ||
           document.getElementById("sa-db-search")?.value.trim() ||
           hasUnsavedSuperadminCmsDraft()
       );
@@ -4840,15 +4843,30 @@ const VIEW_RESETTERS = {
       saState.expandedUserId = null;
       saState.userFilter = "all";
       saState.alertFilter = "open";
+      saState.usageDays = 30;
+      saState.usageSettingsOpen = false;
       saState.dbPage = 0;
 
-      ["sa-users-search", "sa-db-search"].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) {
-          el.value = "";
-          window.syncInputClearButton?.(el);
+      ["sa-users-search", "sa-usage-users-search", "sa-db-search"].forEach(
+        (id) => {
+          const el = document.getElementById(id);
+          if (el) {
+            el.value = "";
+            window.syncInputClearButton?.(el);
+          }
         }
-      });
+      );
+
+      document
+        .getElementById("sa-usage-settings-card")
+        ?.classList.add("hidden");
+      const usageRulesBtn = document.getElementById(
+        "sa-usage-settings-toggle-btn"
+      );
+      if (usageRulesBtn) {
+        usageRulesBtn.classList.remove("dm-btn-primary");
+        usageRulesBtn.classList.add("dm-btn-secondary");
+      }
 
       document.querySelectorAll("[data-sa-ufilter]").forEach((btn) => {
         btn.classList.toggle(
@@ -4862,9 +4880,18 @@ const VIEW_RESETTERS = {
           btn.getAttribute("data-sa-afilter") === "open"
         );
       });
+      document.querySelectorAll("[data-sa-udays]").forEach((btn) => {
+        btn.classList.toggle(
+          "active",
+          btn.getAttribute("data-sa-udays") === "30"
+        );
+      });
 
       if (typeof syncSuperadminControlsUI === "function") {
         syncSuperadminControlsUI();
+      }
+      if (typeof syncSuperadminUsageSettingsUI === "function") {
+        syncSuperadminUsageSettingsUI();
       }
       if (
         saState.activeTab !== "controls" &&

@@ -1,4 +1,4 @@
-# DakMitra — Architecture & AI Context Guide (v1.2.0)
+# DakMitra — Architecture & AI Context Guide (v1.3.0)
 
 > **Purpose of this document:** Provide any AI coding assistant or developer with a complete, accurate mental model of the **DakMitra** PWA so edits can be made safely without breaking global dependencies, CSS cascade order, offline caching, role permissions, or user/admin/superadmin workflows.
 
@@ -29,7 +29,7 @@
 ```text
 dakmitra/
 ├── index.html                  # App shell, active views, deferred <template> views/modals & 2 inline 0ms pre-paint scripts
-├── manifest.json               # PWA manifest (v1.2.0)
+├── manifest.json               # PWA manifest (v1.3.0)
 ├── sw.js                       # Service Worker (po-directory-* app shell + dakmitra-batch-refs-v1 + dakmitra-vendor-cdn-v3)
 ├── icon-192.png                # PWA icon (192x192)
 ├── icon-512.png                # PWA icon (512x512)
@@ -48,7 +48,7 @@ dakmitra/
 │   ├── 04-learn.css            # Non-blocking Learn & Quiz (3-way tabs, mastery ring, 3D flashcards, quiz modes, analytics, leaderboard)
 │   └── 05-superadmin.css       # Non-blocking Superadmin Console, scrollable tab bar, announcement banner, user cards, bulk bar, auth alerts & DB explorer
 └── js/
-    ├── 01-config.js            # Version (1.2.0 / #105), APP_CHANGELOG, Supabase/Fuse loaders, live appConfig, shared state (incl. cachedOfficeMnemonics)
+    ├── 01-config.js            # Version (1.3.0 / #106), APP_CHANGELOG, Supabase/Fuse loaders, live appConfig (incl. usage_plans_config), shared state (incl. cachedOfficeMnemonics)
     ├── 02-utils.js             # Escaping, Lie-Fi probe, ensureOnline(), toasts, button states, rich confirm dialogs, phonetic key, batch reference helpers & pre-upload analyzer
     ├── 03-ui-shell.js          # Splash, theme, SW updates & 1-tap update banner, Changelog modal, Help search, dynamic app bar, unified Escape/Back modal closer, keyboard & scroll-lock, collapsible heroes, swipe/Enter nav, auto-clear inputs & password eye toggles
     ├── 04-data-sync.js         # sync_meta-gated sync for post_offices, delivery_offices, branch_office_staff, duplicate_resolutions, office_mnemonics & ref index; Realtime sync & offline-to-online hydration
@@ -87,7 +87,7 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ### `js/01-config.js` — Configuration, Live CMS Flags & Global State
 
-- **Version:** `APP_VERSION` (`"1.2.0"`), `APP_BUILD_CODE` (`"105"`), `APP_CHANGELOG`.
+- **Version:** `APP_VERSION` (`"1.3.0"`), `APP_BUILD_CODE` (`"106"`), `APP_CHANGELOG`.
 - **Supabase & SDK Loaders:** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `supabaseClient`, `initSupabaseClient()`, deduplicated `ensureSupabaseReady()`.
 - **Live App Config (`appConfig`):** Synced with `app_settings` (`dakmitra_app_config`). Exposes `canExportCSV()`, `canCopyResults()`, `canExportExcel()`, `getCommunityVoteThreshold()`, and `getSupportContactConfig()`.
 - **Shared State:** Normalized caches (`cachedPostOffices`, `cachedDeliveryOffices`, `deliveryOfficeByIdMap`, `deliveryOfficeByKeyMap`, `cachedBranchOfficeStaff`, `branchOfficeStaffByPoIdMap`, `cachedDuplicateResolutions`, `duplicateResolutionByKeyMap`, `cachedOfficeMnemonics`, `officeMnemonicByOfficeIdMap`), `approvalsCache`, and role flags.
@@ -98,6 +98,7 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 - **Network & Guards:** `checkActualInternet()`, `isNetworkError()`, `showOfflineToast()`, `ensureOnline()`.
 - **Feedback & Rich Dialogs:** `showToast()`, `setButtonState()`, `showCustomConfirm()` (with `danger` / `primary` / `priority` / `verify` tones and rich summary bodies), `renderConfirmDiffLine()`, `buildConfirmAddressChipsSection()`, `wireConfirmSkipDupsToggle()`, `confirmBulkSameOfficeUpload()`.
 - **Postal & Batch Helpers:** `postalPhoneticKey()`, `detectOfficeType()`, `isSelfParentOfficeRow()`, `stripPostalSuffixes()`, `isUnverifiedRecord()`, `getEffectivePriority()`, `getVerifiedBadgeHTML()`, `analyzeUploadEntries()`, and `batch-references` Storage/SHA-256 deduplication helpers.
+- **Usage & Quota Engine:** Daily IST quota & telemetry engine (`dmUsageState`, IndexedDB `dakmitra_quota_vault` mirror), `trackAndCheckQuota()`, `trackUsageMetric()`, `setActiveUsageArea()`, `flushUsageToServer()`, `requestServerQuota()`, `getQuotaSnapshot()`, live role exemptions, contribution bonus lookups, and offline grace/clock-tamper guards.
 
 ### `js/03-ui-shell.js` — App Shell, Navigation & Native-Feel UX
 
@@ -109,13 +110,13 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 - **Normalized Caches:** `delivery_offices` (parent HO/SO/NSH/ICH + `is_home_hub` + PIN + staff), `branch_office_staff` (sparse BO/SO/HO contacts), `post_office_details` (sparse beat descriptions & custom Google Maps pins), `duplicate_resolutions`, `office_mnemonics` (shared Hindi/Hinglish memory tricks synced via `sync_meta`), compact `upload_batches` reference-file index (`get_post_office_ref_index`, warmed in idle slices), and slim `post_offices` rows hydrated in memory with `Office`/`Pin`.
 - **Boot & Session Protection:** Single-RPC `fetchBootState()` (`get_boot_state`) + `hasActiveSupabaseSession()` guard + `resolveProfileOfficeNames()` helper.
-- **Sync & Indexes:** `sync_meta`-gated `fetchFromServerBackground()`, `buildPinSuffixIndex()`, `parseSmartSearchQuery()`, cached `Fuse` pool, `searchIndexMap` warmed in background chunks, and registered-staff matching for Office Staff cards.
+- **Sync & Indexes:** `sync_meta`-gated `fetchFromServerBackground()` (using `row_updated_at` incremental delta sync for `post_offices`, with full-rebuild fallback when `post_offices_hard_delete` bumps), `buildPinSuffixIndex()`, `parseSmartSearchQuery()`, cached `Fuse` pool, `searchIndexMap` warmed in background chunks, and registered-staff matching for Office Staff cards.
 - **Realtime & Reconnect:** Subscribes to `post_offices`, `delivery_offices`, `branch_office_staff`, `duplicate_resolutions`, `edit_requests`, `request_approvals`, `feedback_items`, `feedback_votes`, `app_settings`, `admins`, `profiles` (live-syncing Office Assignment & Office Admin status), and Superadmin `auth_alerts`.
 
 ### `js/05-auth-profile.js` — Auth, Password Recovery, Office Assignment, Avatars, Employees & Contributions
 
 - **Auth & Password Flows:** `handleAuth()` (with `check_login_account_exists` differentiation), cascading Designation → Office Type → Office (+ BO / Non-Delivery SO) picker (`get_signup_offices` / `get_signup_branch_offices`), 6-digit OTP `Forgot Password` modal, logged-in `Change Password` modal, `signInWithDevice()` (Passkey), strict `device_id` enforcement, `reportAuthAlert()`, `pingUserLastSeen()`, `clearSessionCachesAndState()`.
-- **Profile, Media Studios, Employees & Contributions:** `renderUserProfileUI()`, `saveProfileDetails()` (with Office Admin safe-pause warning on office/designation edits), Storage `avatars` (`512×512` WebP/JPEG), pinch-to-zoom Cropper with live dual preview, swipe-down Lightbox, `renderMembersDirectory()`, `openUserProfileModal()`, and Contributions, Levels, Badges & Top Contributors leaderboard (`get_user_contributions` / `get_contributors_leaderboard`).
+- **Profile, Media Studios, Employees, Contributions & Usage UI:** `renderUserProfileUI()`, `saveProfileDetails()` (with Office Admin safe-pause warning on office/designation edits), Storage `avatars` (`512×512` WebP/JPEG), pinch-to-zoom Cropper with live dual preview, swipe-down Lightbox, `renderMembersDirectory()`, `openUserProfileModal()`, Contributions, Levels, Badges & Top Contributors leaderboard (`get_user_contributions` / `get_contributors_leaderboard`), and Usage & Plan UI (`renderUsagePlanUI()`, `#sidebar-usage-pill`, `#profile-usage-card`, `#quota-plan-modal-overlay` with UPI payment links & live unlock refresh).
 
 ### `js/06-search-ai.js` — 5-Pool Search Engine, Delivery Office Cards, Voice & AI
 
@@ -149,7 +150,7 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ### `js/13-superadmin.js` — Superadmin Console
 
-- Access/export toggles, diffed CMS + support channels, user approvals/roles/device reset/bulk actions/directory visibility (`superadmin-auth-ops` & `superadmin_bulk_user_action`), Auth & Lockout Alerts, paginated Visual DB Explorer (with Postgres array literal formatting), and Audit Logs.
+- Access/export toggles, diffed CMS + support channels, user approvals/roles/device reset/bulk actions/directory visibility (`superadmin-auth-ops` & `superadmin_bulk_user_action`), Auth & Lockout Alerts, Usage Analytics / live `usage_plans_config` rules / per-user Plan Grant & Quota Reset (`superadmin_get_usage_analytics`, `superadmin_set_user_plan`, `superadmin_reset_user_usage`), paginated Visual DB Explorer (with Postgres array literal formatting), and Audit Logs.
 
 ### `js/14-ref-viewer.js` — Offline-Cached Reference File Viewer
 
@@ -163,11 +164,11 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 
 ## 5. Backend Contract (Supabase)
 
-### Database Tables (20)
+### Database Tables (22)
 
 | Table                    | Purpose & Key Columns                                                                                                                                                                                                                                                                                                                                                 |
 | :----------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `post_offices`           | Master directory (`id`, `Address`, `office_id`, `priority` [`-1`/`0`/`1`], `is_deleted`, `user_id`, `last_modified_by`, `last_approved_by`, `upload_method`, `batch_id`, `inserted_at`, `address_updated_at`)                                                                                                                                                         |
+| `post_offices`           | Master directory (`id`, `Address`, `office_id`, `priority` [`-1`/`0`/`1`], `is_deleted`, `user_id`, `last_modified_by`, `last_approved_by`, `upload_method`, `batch_id`, `inserted_at`, `address_updated_at`, `row_updated_at`)                                                                                                                                       |
 | `post_office_details`    | Sparse per-address beat notes & custom Google Maps links (`post_office_id`, `description`, `maps_url`, `updated_by`, `updated_at`)                                                                                                                                                                                                                                    |
 | `post_offices_history`   | Audit log (`id`, `post_office_id`, `action`, `old_data`, `new_data`, `changed_by`, `approved_by`, `changed_at`, `reverted_at`, `reverted_by`, `revert_reason`)                                                                                                                                                                                                        |
 | `delivery_offices`       | Parent Delivery Office & Home Hub (`HO`/`SO`/`NSH`/`ICH`) directory & staff (`id`, `office_name`, `office_key`, `office_type`, `pin`, `is_home_hub`, `pm_*`, `spm_*`, `pa_list`, `mts_list`)                                                                                                                                                                          |
@@ -186,6 +187,8 @@ Core boot scripts load with `defer` in dependency order: `01-config.js` → `02-
 | `feedback_items`         | Bug reports & feature ideas (`id`, `user_id`, `type`, `category`, `severity`, `title`, `description`, `status`, `attachment_path`, `device_meta`, `admin_response`, `reviewed_by`, `resolved_in_version`)                                                                                                                                                             |
 | `feedback_votes`         | Upvotes / "Me Too" votes (`feedback_id`, `user_id`)                                                                                                                                                                                                                                                                                                                   |
 | `user_learning_progress` | Cloud-synced Leitner state & leaderboard aggregates (`user_id`, `progress_json`, `mastered_count`, `streak_days`, `accuracy_pct`, `xp`, `leaderboard_opt_in`)                                                                                                                                                                                                         |
+| `user_plans`             | Per-user subscription tier & overrides (`user_id`, `plan_code` [`free`/`pro`/`unlimited`], `starts_at`, `expires_at`, `custom_limits`, `payment_ref`, `granted_by`, `updated_at`)                                                                                                                                                                                     |
+| `user_usage_daily`       | Per-user daily IST usage & egress telemetry (`user_id`, `usage_date`, `search_lookups`, `directory_lookups`, `learn_actions`, `ai_calls`, `ref_downloads`, `server_reads`, `db_writes`, `active_seconds`, `area_seconds`, `est_egress_kb`, `updated_at`)                                                                                                              |
 | `superadmin_audit_logs`  | Immutable Superadmin action trail (`actor_id`, `action`, `target_table`, `target_id`, `old_data`, `new_data`, `created_at`)                                                                                                                                                                                                                                           |
 
 ### Storage Buckets (3)

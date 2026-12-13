@@ -114,17 +114,6 @@ body.theme-transitions-ready {
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-.status-bar-cover {
-  position: fixed;
-  top: -2px;
-  left: 0;
-  right: 0;
-  height: calc(env(safe-area-inset-top, 0px) + 2px);
-  background-color: var(--bg);
-  z-index: 101;
-  pointer-events: none;
-}
-
 .splash-logo-badge.dm-round-badge {
   width: 92px;
   height: 92px;

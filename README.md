@@ -1,4 +1,4 @@
-# 📬 DakMitra — Offline-First Postal Directory PWA (v1.2.0)
+# 📬 DakMitra — Offline-First Postal Directory PWA (v1.3.0)
 
 **DakMitra** is a fast, mobile-first, offline-capable Progressive Web Application (PWA) built for India Post staff (Mirzapur & Sonbhadra divisions, PIN `231xxx`) to search, crowd-verify, audit, manage, and practice postal routing records and post office staff contacts.
 

@@ -3299,7 +3299,7 @@ function isUsageRoleExempt() {
   ) {
     return true;
   }
-  return Boolean(dmUsageState.plan?.is_exempt);
+  return false;
 }
 
 function ensureUsageDateCurrent() {
@@ -3356,7 +3356,7 @@ function ensureUsageDateCurrent() {
 function getEffectiveClientPlanCode() {
   if (isUsageRoleExempt()) return "unlimited";
   const p = dmUsageState.plan || {};
-  const code = String(p.effective_plan || p.plan_code || "free").toLowerCase();
+  const code = String(p.plan_code || "free").toLowerCase();
   if (code === "pro" || code === "unlimited") {
     if (p.expires_at) {
       const expMs = Date.parse(p.expires_at);

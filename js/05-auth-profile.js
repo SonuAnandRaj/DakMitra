@@ -5612,6 +5612,29 @@ function requestPlanActivationContact() {
   }
 }
 
+function refreshActiveViewAfterQuotaUnlock() {
+  const snap =
+    typeof getQuotaSnapshot === "function" ? getQuotaSnapshot() : null;
+  const stillLookupLocked = Boolean(
+    snap &&
+      snap.mode === "hard_limit" &&
+      !snap.isExempt &&
+      (snap.offlineLocked || snap.buckets?.lookups?.exhausted)
+  );
+
+  if (
+    document.getElementById("view-search")?.classList.contains("active") &&
+    typeof refreshSearchInPlace === "function"
+  ) {
+    refreshSearchInPlace(stillLookupLocked);
+  } else if (
+    document.getElementById("view-directory")?.classList.contains("active") &&
+    typeof applyDirectoryFilters === "function"
+  ) {
+    applyDirectoryFilters({ preserveScroll: stillLookupLocked, minPages: 1 });
+  }
+}
+
 async function retryOfflineQuotaSyncFromModal() {
   if (!(await ensureOnline("Connect to internet to refresh your quota."))) {
     return;
@@ -5625,6 +5648,7 @@ async function retryOfflineQuotaSyncFromModal() {
   if (ok) {
     showToast("✅ Quota refreshed!", "success");
     closeQuotaPlanModal();
+    refreshActiveViewAfterQuotaUnlock();
   } else {
     showToast("⚠️ Could not refresh right now. Please retry.", "warning");
   }
@@ -5667,11 +5691,13 @@ async function checkPlanStatusFromModal(btnEl = null) {
   if (wasBlocked && !stillBlocked) {
     showToast("✅ Access unlocked! Plan & quota updated.", "success");
     closeQuotaPlanModal();
+    refreshActiveViewAfterQuotaUnlock();
   } else if (nextSnap.effectivePlan !== prevPlan) {
     showToast(
       `🎉 ${formatPlanDisplayLabel(nextSnap)} is now active!`,
       "success"
     );
+    refreshActiveViewAfterQuotaUnlock();
   } else {
     showToast("✅ Plan & quota are up to date.", "info");
   }

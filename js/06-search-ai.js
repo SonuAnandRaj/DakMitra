@@ -3198,6 +3198,50 @@ async function executeAiOfficeEstimation(query) {
     return;
   }
 
+  if (typeof getQuotaSnapshot === "function") {
+    const preSnap = getQuotaSnapshot();
+    if (
+      preSnap.mode === "hard_limit" &&
+      !preSnap.isExempt &&
+      preSnap.buckets?.ai_calls?.exhausted
+    ) {
+      if (aiBtn) aiBtn.classList.remove("loading");
+      const used = preSnap.buckets.ai_calls.used ?? 0;
+      const limit = preSnap.buckets.ai_calls.limit ?? 0;
+      const refillText = preSnap.refillText || "midnight IST";
+
+      if (typeof window.onQuotaBlocked === "function") {
+        window.onQuotaBlocked({
+          reason: "QUOTA_EXCEEDED",
+          bucket: "ai_calls",
+          label: "AI Search",
+          used,
+          limit,
+          refillText,
+          snapshot: preSnap,
+        });
+      } else {
+        showToast(
+          `⏳ Daily AI Search quota reached (${used}/${limit}). Refills in ${refillText}.`,
+          "warning"
+        );
+      }
+
+      container.innerHTML = `
+        <ul class="list-container">
+          <li class="list-empty" style="margin-top:0; gap:10px;">
+            <span>⏳ Daily AI Search limit reached (${escapeHTML(
+              String(used)
+            )}/${escapeHTML(String(limit))}). Refills in ${escapeHTML(
+        refillText
+      )}.</span>
+            <button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="openSearchQuotaSheet('ai_calls', 'AI Search')">⭐ View Plan &amp; Quota</button>
+          </li>
+        </ul>`;
+      return;
+    }
+  }
+
   const thisRequestId = ++aiLatestRequestId;
   aiActiveAbortController = new AbortController();
 

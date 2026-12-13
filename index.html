@@ -83,9 +83,6 @@
     />
   </head>
   <body>
-    <!-- Seamless top notch backdrop -->
-    <div class="status-bar-cover" aria-hidden="true"></div>
-
     <!-- SPLASH SCREEN (Visible immediately on boot, fades out smoothly once app is ready) -->
     <div id="splash-screen" class="splash-screen hidden-splash">
       <div id="splash-content" class="splash-content">
@@ -5146,7 +5143,7 @@
               <div
                 class="dm-surface settings-card help-card"
                 data-help-cat="search"
-                data-help-keywords="search phonetic spelling pin 3 digit voice mic tts ai estimation gemini filter options table list copy csv reference file paperclip floating bar"
+                data-help-keywords="search phonetic spelling pin 3 digit voice mic tts ai estimation gemini filter options table list copy csv reference file paperclip floating bar more info landmark google maps"
               >
                 <div class="dm-header" style="margin-bottom: 14px">
                   <div class="dm-header-left">
@@ -5238,11 +5235,13 @@
                       <strong>Floating Bar, Views &amp; Export</strong>
                       <p>
                         Tap any address (on Search, Directory, Favorites, or
-                        Learn) to open the Floating Action Bar (Info, Trick,
-                        Verify, Priority, History, Save, Edit, Delete).
-                        Double-tap any Office badge to jump to Directory, or
-                        double-tap any PIN to open Google Maps (saved custom map
-                        pins appear in green). Switch
+                        Learn) to open the Floating Action Bar
+                        (<strong>Info</strong>, <strong>History</strong>,
+                        <strong>Edit</strong>, <strong>Delete</strong>, and
+                        <strong>More ⋮</strong> for Staff, Verify, Priority,
+                        Trick &amp; Save). Double-tap any Office badge to jump
+                        to Directory, or double-tap any PIN to open Google Maps
+                        (saved custom map pins appear in green). Switch
                         <strong>List / Table</strong> or use
                         <strong>Copy / CSV</strong> inside
                         <strong>Search Options</strong>.
@@ -5455,7 +5454,7 @@
               <div
                 class="dm-surface settings-card help-card"
                 data-help-cat="approvals"
-                data-help-keywords="upload manual rows bulk same office excel edit delete approval vote pending resolved history audit batch id withdraw reference file pdf viewer background retry restore undo office admin"
+                data-help-keywords="upload manual rows bulk same office excel edit delete approval vote pending resolved history audit batch id withdraw reference file pdf viewer background retry restore undo office admin description landmark google maps info"
               >
                 <div class="dm-header" style="margin-bottom: 14px">
                   <div class="dm-header-left">
@@ -5517,11 +5516,15 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">✏️</span>
                     <div class="help-item-body">
-                      <strong>In-Place Editing &amp; Deletion</strong>
+                      <strong>In-Place Editing &amp; Address Info</strong>
                       <p>
                         Tap any address → <strong>Edit</strong> to fix spelling,
-                        office, or PIN using live autocomplete, or tap
-                        <strong>Delete</strong> to remove an outdated entry.
+                        office, or PIN using live autocomplete, or expand the
+                        optional <strong>Description / Map</strong> drawer (also
+                        available in <strong>Manual Rows</strong>) to save beat
+                        landmarks and Google Maps links directly to Address
+                        Info. Tap <strong>Delete</strong> to remove an outdated
+                        entry.
                       </p>
                     </div>
                   </div>
@@ -5680,7 +5683,7 @@
               <div
                 class="dm-surface settings-card help-card"
                 data-help-cat="account"
-                data-help-keywords="offline cache sync realtime employees colleagues profile photo cropper office assignment mobile privacy contributions points badges levels crest leaderboard passkey device lock forgot password otp change password eye toggle theme dark light swipe back gesture bottom nav learn settings reset install pwa"
+                data-help-keywords="offline cache delta sync realtime plan quota usage daily limit pro upi refill midnight bonus employees colleagues profile photo cropper office assignment mobile privacy contributions points badges levels crest leaderboard passkey device lock forgot password otp change password eye toggle theme dark light swipe back gesture bottom nav learn settings reset install pwa"
               >
                 <div class="dm-header" style="margin-bottom: 14px">
                   <div class="dm-header-left">
@@ -5706,7 +5709,7 @@
                         Offline Mode, Account &amp; Gestures
                       </h3>
                       <span class="settings-card-sub"
-                        >Sync, office assignment, passwords, passkeys &amp;
+                        >Delta sync, quota, office assignment, security &amp;
                         mobile tips</span
                       >
                     </div>
@@ -5724,13 +5727,15 @@
                   <div class="help-feature-item">
                     <span class="help-item-badge">📶</span>
                     <div class="help-item-body">
-                      <strong>Offline-First &amp; Live Sync</strong>
+                      <strong>Offline-First &amp; Delta Sync</strong>
                       <p>
                         DakMitra boots in 0ms from local cache so Search,
                         Directory, Favorites, cached Reference Files, and Learn
-                        &amp; Quiz work offline. Tap the top-right
-                        <strong>Settings</strong> gear anytime to sync or manage
-                        offline storage.
+                        &amp; Quiz work offline. Background
+                        <strong>Delta Sync</strong> downloads only recently
+                        updated records to save mobile data, and you can tap
+                        top-right <strong>Settings</strong> anytime for a full
+                        sync.
                       </p>
                     </div>
                   </div>
@@ -5765,6 +5770,22 @@
                         >
                           Open Guide →
                         </button>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="help-feature-item">
+                    <span class="help-item-badge">📊</span>
+                    <div class="help-item-body">
+                      <strong>Plan &amp; Daily Usage</strong>
+                      <p>
+                        When daily limits are active, check your remaining
+                        Lookups, Learn, AI, and Reference File downloads from
+                        the Sidebar pill or <strong>Profile</strong> card. Free
+                        limits refill at midnight IST, verifying addresses or
+                        approved edits earn bonus lookups, and
+                        <strong>Upload, Verify &amp; Approvals</strong> always
+                        stay free.
                       </p>
                     </div>
                   </div>

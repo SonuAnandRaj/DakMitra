@@ -4369,6 +4369,26 @@ async function executeQuickDeleteModal() {
   });
 }
 
+function refreshContributionBonusQuotaIfNeeded() {
+  if (
+    typeof getUsagePlansConfig !== "function" ||
+    typeof getQuotaSnapshot !== "function" ||
+    typeof flushUsageToServer !== "function"
+  ) {
+    return;
+  }
+  const uCfg = getUsagePlansConfig();
+  if (
+    (uCfg.mode !== "soft_warn" && uCfg.mode !== "hard_limit") ||
+    uCfg.contribution_bonus?.enabled === false
+  ) {
+    return;
+  }
+  const uSnap = getQuotaSnapshot();
+  if (uSnap.isExempt || uSnap.buckets?.lookups?.unlimited) return;
+  flushUsageToServer(true);
+}
+
 // --- 1-TAP SILENT VERIFY (OPTIMISTIC UI + ROLLBACK) ---
 async function verifySingleRecord(recordId) {
   if (!navigator.onLine) {
@@ -4410,6 +4430,7 @@ async function verifySingleRecord(recordId) {
     if (typeof invalidateContributionsCache === "function") {
       invalidateContributionsCache();
     }
+    refreshContributionBonusQuotaIfNeeded();
   } catch (err) {
     const rollbackRow = cachedPostOffices.find(
       (r) => String(r.id) === String(recordId)
@@ -5558,6 +5579,9 @@ async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
       }
       if (typeof invalidateContributionsCache === "function") {
         invalidateContributionsCache();
+      }
+      if (verifySnap.length > 0) {
+        refreshContributionBonusQuotaIfNeeded();
       }
 
       if (typeof updatedCount === "number" && updatedCount !== totalChanges) {

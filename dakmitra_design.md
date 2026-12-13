@@ -1,4 +1,4 @@
-# DakMitra — Unified Design System, Theme & Animation Guide (v1.2.0)
+# DakMitra — Unified Design System, Theme & Animation Guide (v1.3.0)
 
 > **Current Status:** Reflects the live, deduplicated 6-file DakMitra stylesheet architecture (`css/01-base-layout.css` through `css/05-superadmin.css`, with `03b`, `04`, and `05` loaded non-blocking via `media="print"`) and `js/02-utils.js`. Pair this file with `architecture.md` for full system context.
 
@@ -60,6 +60,7 @@
 | In-App Reference File Viewer (PDF / Excel / CSV / Image)                        | `#ref-viewer-modal-overlay`                                        |   `3300`   |
 | Full-Screen Photo & Screenshot Lightbox                                         | `#avatar-lightbox-overlay`                                         |   `3400`   |
 | Full-Screen Photo Cropper Studio                                                | `#crop-modal-overlay`                                              |   `3500`   |
+| Daily Quota & Plan Upgrade Sheet                                                | `#quota-plan-modal-overlay`                                        |   `3600`   |
 | Confirm & System Alert Modals                                                   | `#confirm-modal-overlay`, `#alert-modal-overlay`                   |   `4000`   |
 | Maintenance Mode Lock                                                           | `#maintenance-overlay`                                             |   `4500`   |
 | Semantic Toast Notification                                                     | `.toast`                                                           |   `5000`   |
