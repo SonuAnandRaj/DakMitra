@@ -969,7 +969,7 @@ function syncLearnOfficePickerUI(catalogOverride = null) {
 
     if (isOpen) {
       renderLearnOfficeList(scope, catalog);
-      positionLearnOfficePanel(scope);
+      positionLearnOfficePanel(scope, true);
       panelEl?.classList.remove("hidden");
     } else if (panelEl) {
       panelEl.classList.add("hidden");
@@ -981,7 +981,10 @@ function syncLearnOfficePickerUI(catalogOverride = null) {
   });
 }
 
-function positionLearnOfficePanel(scopeOverride = null) {
+function positionLearnOfficePanel(
+  scopeOverride = null,
+  alignPickerToTop = false
+) {
   const scope = scopeOverride || learnState.officePickerOpenScope;
   if (!scope) return;
 
@@ -989,14 +992,49 @@ function positionLearnOfficePanel(scopeOverride = null) {
   const pickerBtn = document.getElementById(`${scope}-office-picker-btn`);
   if (!panelEl || !pickerBtn) return;
 
-  const btnRect = pickerBtn.getBoundingClientRect();
-  if (btnRect.width <= 0) return;
-
   const vv = window.visualViewport;
   const vvTop = vv ? vv.offsetTop : 0;
   const vvHeight = vv ? vv.height : window.innerHeight;
   const vvBottom = vvTop + vvHeight;
   const isKeyboardOpen = document.body.classList.contains("keyboard-open");
+
+  // Snap hero collapsed with zero transition & bring the picker button to the top of #learn-display-area
+  if (alignPickerToTop || isKeyboardOpen) {
+    const heroWrap = document.getElementById("learn-hero-collapse-wrap");
+    if (
+      heroWrap &&
+      !heroWrap.classList.contains("collapsed") &&
+      typeof learnHeroController !== "undefined"
+    ) {
+      const handleEl = heroWrap.nextElementSibling?.classList.contains(
+        "hero-expand-handle"
+      )
+        ? heroWrap.nextElementSibling
+        : null;
+      heroWrap.style.transition = "none";
+      if (handleEl) handleEl.style.transition = "none";
+      learnHeroController.setCollapsed(true, true);
+      void heroWrap.offsetHeight;
+      heroWrap.style.transition = "";
+      if (handleEl) handleEl.style.transition = "";
+    }
+
+    const scrollArea = document.getElementById("learn-display-area");
+    if (scrollArea) {
+      const areaRect = scrollArea.getBoundingClientRect();
+      const curBtnRect = pickerBtn.getBoundingClientRect();
+      const delta = Math.round(curBtnRect.top - (areaRect.top + 6));
+      if (delta > 4) {
+        scrollArea.scrollTop = Math.max(0, scrollArea.scrollTop + delta);
+        if (typeof learnHeroController !== "undefined") {
+          learnHeroController.syncScrollPosition?.();
+        }
+      }
+    }
+  }
+
+  const btnRect = pickerBtn.getBoundingClientRect();
+  if (btnRect.width <= 0) return;
 
   const header = document.querySelector(".app-bar");
   const headerBottom = header ? header.getBoundingClientRect().bottom : 64;
@@ -1023,30 +1061,24 @@ function positionLearnOfficePanel(scopeOverride = null) {
     Math.min(Math.round(btnRect.left), window.innerWidth - width - margin)
   );
 
-  const desiredTop = Math.round(btnRect.bottom) + 6;
-  const spaceBelow = bottomLimit - desiredTop;
+  // Always keep the dropdown directly below the All Offices button
+  const desiredTop = Math.max(minTop, Math.round(btnRect.bottom) + 6);
+  const spaceBelow = Math.floor(bottomLimit - desiredTop);
 
   let top = desiredTop;
   let maxHeight;
 
-  if (isKeyboardOpen) {
-    // Shift cleanly under the top app bar when Gboard opens
-    top = spaceBelow < 260 ? minTop : Math.max(minTop, desiredTop);
-    maxHeight = Math.max(150, Math.floor(bottomLimit - top));
+  if (spaceBelow >= 140) {
+    maxHeight = isKeyboardOpen ? spaceBelow : Math.min(380, spaceBelow);
   } else {
-    const preferredHeight = 360;
-    if (spaceBelow >= 220) {
-      top = Math.max(minTop, desiredTop);
-    } else {
-      top = Math.max(minTop, Math.floor(bottomLimit - preferredHeight));
-    }
-    maxHeight = Math.min(preferredHeight, Math.floor(bottomLimit - top));
+    top = Math.max(minTop, Math.floor(bottomLimit - 160));
+    maxHeight = Math.max(140, Math.floor(bottomLimit - top));
   }
 
   panelEl.style.left = `${left}px`;
   panelEl.style.width = `${width}px`;
   panelEl.style.top = `${Math.round(top)}px`;
-  panelEl.style.maxHeight = `${Math.max(150, Math.round(maxHeight))}px`;
+  panelEl.style.maxHeight = `${Math.round(maxHeight)}px`;
 }
 window.positionLearnOfficePanel = positionLearnOfficePanel;
 

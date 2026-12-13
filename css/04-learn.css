@@ -2215,7 +2215,6 @@ body.keyboard-open #view-learn #learn-display-area {
   box-shadow: var(--dm-shadow-modal);
   overflow: hidden;
   animation: none;
-  transition: top 0.18s var(--dm-ease-smooth);
 }
 
 .learn-office-panel-top {
@@ -2261,7 +2260,8 @@ body.keyboard-open #view-learn #learn-display-area {
   transform: scale(0.94);
 }
 
-.learn-office-panel .learn-office-list {
+.learn-office-panel .dup-office-list.learn-office-list,
+body.keyboard-open .learn-office-panel .dup-office-list.learn-office-list {
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
