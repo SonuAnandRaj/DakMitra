@@ -2743,9 +2743,12 @@ function createCollapsibleHero(
 
     const shouldIgnoreFlickTarget = (target) => {
       if (!(target instanceof Element)) return true;
+      if (wrapEl.querySelector(".advanced-filters-panel:not(.hidden)")) {
+        return true;
+      }
       if (
         target.closest(
-          ".autocomplete-dropdown.show, textarea, select, input[type='range']"
+          ".autocomplete-dropdown.show, .advanced-filters-panel, textarea, select, input[type='range']"
         )
       ) {
         return true;
@@ -2755,8 +2758,7 @@ function createCollapsibleHero(
         const st = getComputedStyle(el);
         if (
           (st.overflowY === "auto" || st.overflowY === "scroll") &&
-          el.scrollHeight > el.clientHeight + 2 &&
-          el.scrollTop + el.clientHeight < el.scrollHeight - 2
+          el.scrollHeight > el.clientHeight + 2
         ) {
           return true;
         }
