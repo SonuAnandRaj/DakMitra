@@ -273,7 +273,7 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .app-bar h1 {
-  --app-bar-title-size: 24px;
+  --app-bar-title-size: 22px;
   --app-bar-title-min-size: 15px;
   position: absolute;
   left: 50%;
