@@ -922,8 +922,8 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .bottom-dock.has-reset {
-  gap: 8px;
-  max-width: 492px;
+  gap: 6px;
+  max-width: 486px;
 }
 
 .bottom-nav {
@@ -1024,7 +1024,7 @@ input[type="search"]::-webkit-search-results-decoration {
 .dock-reset-btn {
   flex: 0 0 auto;
   width: 0;
-  height: 54px;
+  height: 40px;
   padding: 0;
   border-radius: 50%;
   border: 0 solid var(--dm-border-tint);
@@ -1046,7 +1046,7 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .bottom-dock.has-reset .dock-reset-btn {
-  width: 54px;
+  width: 40px;
   border-width: 1px;
   opacity: 1;
   pointer-events: auto;
@@ -1054,8 +1054,8 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .dock-reset-btn svg {
-  width: 22px;
-  height: 22px;
+  width: 17px;
+  height: 17px;
   flex-shrink: 0;
   transition: transform 0.36s var(--dm-ease-smooth);
 }

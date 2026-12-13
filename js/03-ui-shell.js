@@ -4923,7 +4923,7 @@ function finalizeViewReset(viewId, scrollOnly = false) {
 
   if (navigator.vibrate) navigator.vibrate(18);
   if (!scrollOnly) {
-    showToast("↺ Page reset to default", "info");
+    showToast("Page reset to default", "info");
   }
 }
 
