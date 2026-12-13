@@ -101,7 +101,7 @@ html {
 body {
   background-color: var(--bg);
   color: var(--text);
-  height: var(--body-vvh, 100%);
+  height: var(--vvh, 100dvh);
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -112,6 +112,17 @@ body {
 
 body.theme-transitions-ready {
   transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.status-bar-cover {
+  position: fixed;
+  top: -2px;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top, 0px) + 2px);
+  background-color: var(--bg);
+  z-index: 101;
+  pointer-events: none;
 }
 
 .splash-logo-badge.dm-round-badge {
@@ -1117,13 +1128,10 @@ body.keyboard-open #dashboard-view main.container {
   margin-bottom: 20px;
   transition: grid-template-rows 0.55s cubic-bezier(0.4, 0, 0.2, 1),
     margin-bottom 0.55s cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: grid-template-rows;
   position: relative;
   z-index: 20;
   flex-shrink: 0;
-}
-
-.search-hero-collapse-wrap.is-animating {
-  will-change: grid-template-rows;
 }
 
 .search-hero-collapse-inner {
@@ -1141,9 +1149,6 @@ body.keyboard-open #dashboard-view main.container {
   margin-bottom: 0;
   transition: opacity 0.42s ease, transform 0.55s cubic-bezier(0.4, 0, 0.2, 1);
   transform-origin: top center;
-}
-
-.search-hero-collapse-wrap.is-animating .search-hero {
   will-change: transform, opacity;
 }
 

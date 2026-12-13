@@ -1045,35 +1045,37 @@ table.data-table tr.list-item.selected-chip td {
 
 #view-search::before {
   content: "";
-  position: absolute;
-  top: -20px;
-  left: -20px;
-  right: -20px;
-  height: 280px;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 320px;
   background: radial-gradient(
-      ellipse 65% 75% at 18% 12%,
+      circle at 18% 12%,
       rgba(79, 70, 229, 0.13) 0%,
-      transparent 72%
+      transparent 55%
     ),
     radial-gradient(
-      ellipse 65% 75% at 86% 18%,
+      circle at 86% 18%,
       rgba(245, 158, 11, 0.12) 0%,
-      transparent 70%
+      transparent 52%
     );
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
   pointer-events: none;
   z-index: 0;
 }
 
 [data-theme="dark"] #view-search::before {
   background: radial-gradient(
-      ellipse 65% 75% at 18% 12%,
+      circle at 18% 12%,
       rgba(129, 140, 248, 0.16) 0%,
-      transparent 72%
+      transparent 55%
     ),
     radial-gradient(
-      ellipse 65% 75% at 86% 18%,
+      circle at 86% 18%,
       rgba(251, 191, 36, 0.11) 0%,
-      transparent 70%
+      transparent 52%
     );
 }
 
@@ -1144,6 +1146,8 @@ table.data-table td.pin-map-cell.has-custom-map {
 #view-favorites li.list-item {
   padding-left: 22px;
   border-color: var(--dm-border-tint);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 92px;
 }
 
 #view-search li.list-item::before,
@@ -2207,14 +2211,6 @@ table.data-table td.pin-map-cell.has-custom-map {
   min-width: 0;
   -webkit-mask-image: linear-gradient(to right, #000 90%, transparent 100%);
   mask-image: linear-gradient(to right, #000 90%, transparent 100%);
-}
-
-body.keyboard-open #search-universal-filters .dir-filter-chips,
-body.keyboard-open #directory-universal-filters .dir-filter-chips,
-body.dm-kb-resizing #search-universal-filters .dir-filter-chips,
-body.dm-kb-resizing #directory-universal-filters .dir-filter-chips {
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 
 #search-universal-filters .dir-filter-chips {
