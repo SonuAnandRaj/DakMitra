@@ -780,13 +780,7 @@ function ensureViewMounted(viewId) {
     learnHeroController = createCollapsibleHero(
       "learn-display-area",
       "learn-hero-collapse-wrap",
-      () => {
-        document.getElementById("learn-office-filter")?.blur();
-        document.getElementById("quiz-office-filter")?.blur();
-        if (typeof closeLearnOfficePanels === "function") {
-          closeLearnOfficePanels();
-        }
-      },
+      null,
       { collapseAccum: 110, minScrollTop: 70 }
     );
   } else if (viewId === "settings") {
@@ -2008,9 +2002,14 @@ function renderDirectoryLink(
       const activeDropdown = el
         .closest(".autocomplete-wrapper")
         ?.querySelector(".autocomplete-dropdown.show");
-      const dropdownReserve = activeDropdown
-        ? Math.min(200, Math.max(0, safeBottom - safeTop - rect.height - 28))
-        : 0;
+      const activeOfficePanel = el.closest(".learn-office-panel:not(.hidden)");
+      const dropdownReserve =
+        activeDropdown || activeOfficePanel
+          ? Math.min(
+              activeOfficePanel ? 165 : 200,
+              Math.max(0, safeBottom - safeTop - rect.height - 28)
+            )
+          : 0;
 
       if (anchorTop >= safeTop && rect.bottom + dropdownReserve <= safeBottom) {
         if (activeDropdown) scheduleDropdownHeightSync();

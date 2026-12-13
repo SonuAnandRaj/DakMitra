@@ -979,20 +979,56 @@ function toggleLearnOfficePanel(scope) {
   const nextScope = learnState.officePickerOpenScope === scope ? null : scope;
   learnState.officePickerOpenScope = nextScope;
 
-  if (nextScope) {
-    const filterInput = document.getElementById(`${nextScope}-office-filter`);
-    if (filterInput) {
-      filterInput.value = "";
-      window.syncInputClearButton?.(filterInput);
-    }
+  const filterInput = document.getElementById(
+    `${nextScope || scope}-office-filter`
+  );
+  if (nextScope && filterInput) {
+    filterInput.value = "";
+    window.syncInputClearButton?.(filterInput);
+  } else if (!nextScope && filterInput) {
+    filterInput.blur();
   }
 
   if (navigator.vibrate) navigator.vibrate(14);
   syncLearnOfficePickerUI();
 
   if (nextScope) {
-    const filterInput = document.getElementById(`${nextScope}-office-filter`);
-    if (filterInput) setTimeout(() => filterInput.focus(), 60);
+    const scrollArea = document.getElementById("learn-display-area");
+    const panelEl = document.getElementById(`${nextScope}-office-panel`);
+    const pickerBtn = document.getElementById(`${nextScope}-office-picker-btn`);
+
+    if (scrollArea && panelEl) {
+      requestAnimationFrame(() => {
+        const areaRect = scrollArea.getBoundingClientRect();
+        const panelRect = panelEl.getBoundingClientRect();
+        const btnRect = pickerBtn
+          ? pickerBtn.getBoundingClientRect()
+          : panelRect;
+        const bottomReserve = 36;
+        if (panelRect.bottom > areaRect.bottom - bottomReserve) {
+          const neededDown =
+            panelRect.bottom - (areaRect.bottom - bottomReserve);
+          const maxSafeDown = Math.max(0, btnRect.top - areaRect.top - 8);
+          const delta = Math.min(neededDown, maxSafeDown);
+          if (delta > 4) {
+            scrollArea.scrollBy({ top: delta, behavior: "smooth" });
+          }
+        }
+      });
+    }
+
+    const isTouchPhone =
+      window.matchMedia("(pointer: coarse)").matches ||
+      window.innerWidth <= 600;
+    if (!isTouchPhone && filterInput) {
+      setTimeout(() => {
+        try {
+          filterInput.focus({ preventScroll: true });
+        } catch (_) {
+          filterInput.focus();
+        }
+      }, 60);
+    }
   }
 }
 
