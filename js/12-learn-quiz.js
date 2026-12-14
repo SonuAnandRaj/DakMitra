@@ -439,7 +439,7 @@ function scheduleLearnCloudSync(delayMs = null) {
   updateLearnSyncStatusText(
     effectiveDelay <= 2000
       ? "⏳ Syncing in background..."
-      : "💾 Saved locally — syncs in background"
+      : "✓ Saved locally — syncs in background"
   );
 
   learnState.syncTimer = setTimeout(() => {
@@ -6764,7 +6764,11 @@ function openMnemonicEditorModal(officeId, autoRunMode = null) {
   const saveBtn = document.getElementById("mn-editor-save-btn");
   if (saveBtn) {
     delete saveBtn.dataset.originalHtml;
-    setButtonState(saveBtn, "idle", "💾 Save Tricks Live");
+    setButtonState(
+      saveBtn,
+      "idle",
+      `${DM_ICONS.save}<span>Save Tricks Live</span>`
+    );
   }
   const genFullBtn = document.getElementById("mn-ai-gen-full-btn");
   if (genFullBtn) {
@@ -7614,11 +7618,19 @@ async function saveOfficeMnemonicFromEditor() {
 
     setTimeout(() => {
       closeMnemonicEditorModal(true);
-      setButtonState(saveBtn, "idle", "💾 Save Tricks Live");
+      setButtonState(
+        saveBtn,
+        "idle",
+        `${DM_ICONS.save}<span>Save Tricks Live</span>`
+      );
     }, 550);
   } catch (err) {
     mnemonicEditorState.isBusy = false;
-    setButtonState(saveBtn, "idle", "💾 Save Tricks Live");
+    setButtonState(
+      saveBtn,
+      "idle",
+      `${DM_ICONS.save}<span>Save Tricks Live</span>`
+    );
     showToast("❌ " + (err?.message || "Failed to save tricks."), "error");
   }
 }

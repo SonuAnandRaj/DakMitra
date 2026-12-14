@@ -1053,13 +1053,31 @@ async function checkUserSession() {
   }
 
   let session = null;
-  if (supabaseClient) {
+  let usedLocalFallback = false;
+  let retryableSessionError = false;
+  if (typeof resolveActiveSupabaseSession === "function") {
+    const resolved = await resolveActiveSupabaseSession(supabaseClient);
+    session = resolved.session;
+    usedLocalFallback = Boolean(resolved.fromLocalFallback);
+    retryableSessionError = Boolean(resolved.retryable);
+    if (session && (usedLocalFallback || !supabaseClient)) {
+      wasOffline = true;
+    }
+  } else if (supabaseClient) {
     const { data } = await supabaseClient.auth.getSession();
     session =
       data?.session || (!navigator.onLine ? getInstantLocalSession() : null);
+    if (!data?.session && session) {
+      usedLocalFallback = true;
+      wasOffline = true;
+    }
   } else {
     session = getInstantLocalSession();
-    if (session) wasOffline = true;
+    if (session) {
+      usedLocalFallback = true;
+      retryableSessionError = true;
+      wasOffline = true;
+    }
   }
 
   const authView = document.getElementById("auth-view");
@@ -1112,7 +1130,7 @@ async function checkUserSession() {
       applyAppConfigUI();
     }
 
-    if (navigator.onLine && supabaseClient) {
+    if (navigator.onLine && supabaseClient && !usedLocalFallback) {
       const resolveBootPromise =
         typeof fetchBootState === "function"
           ? fetchBootState().then(async (bootState) => {
@@ -1278,6 +1296,14 @@ async function checkUserSession() {
           syncLearningProgressInBackground();
         }
       });
+    } else if (
+      retryableSessionError &&
+      navigator.onLine &&
+      typeof hydrateOnlineState === "function"
+    ) {
+      setTimeout(() => {
+        if (navigator.onLine) hydrateOnlineState(1);
+      }, 2000);
     }
 
     if (cachedPostOffices.length === 0) {

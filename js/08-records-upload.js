@@ -187,11 +187,7 @@ function getInlineSaveBtnDefaultHTML() {
       : "Submit Edit";
   }
   return `
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
-      <polyline points="17 21 17 13 7 13 7 21"></polyline>
-      <polyline points="7 3 7 8 15 8"></polyline>
-    </svg>
+    ${DM_ICONS.save}
     <span>${label}</span>
   `;
 }
@@ -1101,7 +1097,7 @@ async function viewHistory(postOfficeId) {
 
       const verMethodLabel =
         verBatchId && verUploadMethod === "excel_bulk"
-          ? "📊 Matched via Excel Bulk Upload"
+          ? `${DM_ICONS.excel} Matched via Excel Bulk Upload`
           : verBatchId && verUploadMethod === "quick_add"
           ? "⚡ Matched via Directory Quick-Add"
           : verBatchId
@@ -1139,7 +1135,9 @@ async function viewHistory(postOfficeId) {
               </div>`
         : isBulkExcelUpload
         ? `<div style="font-size: 12px; color: var(--success-text); margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--border);">
-             <div>📊 <b>Added via Excel Bulk Upload</b>${batchPillHtml}</div>
+                   <div>${
+                     DM_ICONS.excel
+                   } <b>Added via Excel Bulk Upload</b>${batchPillHtml}</div>
              <div style="color: var(--text-light); margin-top: 3px;">By Admin ${requesterLink} (${escapeHTML(
             requesterId
           )})</div>
@@ -4421,7 +4419,7 @@ function renderPastBatchesList() {
   }
 
   const typeLabelMap = {
-    excel_bulk: "📊 Excel",
+    excel_bulk: `${DM_ICONS.excel} Excel`,
     quick_add: "⚡ Quick-Add",
     bulk_same_office: "⚡ Bulk",
   };
@@ -4701,11 +4699,12 @@ function renderBatchSummaryMeta() {
 
   const items = batchSummaryState.items;
   const typeLabelMap = {
-    excel_bulk: "📊 Excel Upload",
+    excel_bulk: `${DM_ICONS.excel} Excel Upload`,
     quick_add: "⚡ Quick-Add",
     bulk_same_office: "⚡ Bulk Same-Office",
   };
-  const typeLabel = typeLabelMap[b.upload_type] || b.upload_type;
+  const typeLabelHtml =
+    typeLabelMap[b.upload_type] || escapeHTML(b.upload_type || "");
   const dtStr = b.created_at
     ? new Date(b.created_at).toLocaleString("en-IN", {
         dateStyle: "medium",
@@ -4748,7 +4747,7 @@ function renderBatchSummaryMeta() {
 
   if (subEl) {
     const offCount = officeSet.size || (b.target_office ? 1 : 0);
-    subEl.textContent = `${typeLabel} • ${items.length} active/pending${
+    subEl.innerHTML = `${typeLabelHtml} • ${items.length} active/pending${
       offCount > 0
         ? ` • ${offCount} ${offCount === 1 ? "office" : "offices"}`
         : ""

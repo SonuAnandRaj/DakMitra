@@ -3529,7 +3529,117 @@ window.addEventListener("offline", () => {
   showOfflineToast("Switched to offline cache.");
 });
 
+function isRetryableAuthError(err) {
+  if (!err) return false;
+  if (!navigator.onLine) return true;
+  if (typeof isNetworkError === "function" && isNetworkError(err)) return true;
+  const name = String(err.name || "");
+  const status = Number(err.status);
+  if (name === "AuthRetryableFetchError") return true;
+  if (
+    Number.isFinite(status) &&
+    (status === 0 || status === 429 || status >= 500)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function resolveActiveSupabaseSession(client) {
+  const readLocal = () =>
+    typeof getInstantLocalSession === "function"
+      ? getInstantLocalSession()
+      : null;
+
+  const localSess = readLocal();
+  if (!client) {
+    return {
+      session: localSess,
+      fromLocalFallback: Boolean(localSess),
+      retryable: Boolean(localSess),
+    };
+  }
+
+  let session = null;
+  let getErr = null;
+  try {
+    const res = await client.auth.getSession();
+    session = res?.data?.session || null;
+    getErr = res?.error || null;
+  } catch (err) {
+    getErr = err;
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (
+    session &&
+    navigator.onLine &&
+    (!session.expires_at || session.expires_at - nowSec < 120)
+  ) {
+    try {
+      const { data: refreshed, error: refreshErr } =
+        await client.auth.refreshSession();
+      if (!refreshErr && refreshed?.session) {
+        session = refreshed.session;
+      } else if (refreshErr && !isRetryableAuthError(refreshErr)) {
+        if (!readLocal()) {
+          return { session: null, fromLocalFallback: false, retryable: false };
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (session && session.user) {
+    return { session, fromLocalFallback: false, retryable: false };
+  }
+
+  const stillLocal = readLocal();
+  if (!stillLocal || !stillLocal.user) {
+    return { session: null, fromLocalFallback: false, retryable: false };
+  }
+
+  if (!navigator.onLine || isRetryableAuthError(getErr)) {
+    return { session: stillLocal, fromLocalFallback: true, retryable: true };
+  }
+
+  if (stillLocal.refresh_token) {
+    try {
+      const { data: refreshed, error: refreshErr } =
+        await client.auth.refreshSession({
+          refresh_token: stillLocal.refresh_token,
+        });
+      if (!refreshErr && refreshed?.session?.user) {
+        return {
+          session: refreshed.session,
+          fromLocalFallback: false,
+          retryable: false,
+        };
+      }
+      if (isRetryableAuthError(refreshErr)) {
+        return {
+          session: stillLocal,
+          fromLocalFallback: true,
+          retryable: true,
+        };
+      }
+    } catch (err) {
+      if (isRetryableAuthError(err)) {
+        return {
+          session: stillLocal,
+          fromLocalFallback: true,
+          retryable: true,
+        };
+      }
+    }
+  }
+
+  return { session: null, fromLocalFallback: false, retryable: false };
+}
+
 async function hydrateOnlineState(attempt = 1) {
+  if (typeof isPasswordRecoveryMode !== "undefined" && isPasswordRecoveryMode) {
+    return;
+  }
   if (isHydratingOnline) return;
   clearTimeout(onlineRetryTimer);
 
@@ -3551,19 +3661,12 @@ async function hydrateOnlineState(attempt = 1) {
     const client = await ensureSupabaseReady();
     if (!client) throw new Error("Supabase client failed to initialize.");
 
-    let {
-      data: { session },
-    } = await client.auth.getSession();
-
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (session && (!session.expires_at || session.expires_at - nowSec < 120)) {
-      const { data: refreshed, error: refreshErr } =
-        await client.auth.refreshSession();
-      if (!refreshErr && refreshed?.session) {
-        session = refreshed.session;
-      }
+    const resolved = await resolveActiveSupabaseSession(client);
+    if (resolved.retryable) {
+      throw new Error("Transient auth refresh failure during reconnect.");
     }
 
+    const session = resolved.session;
     if (!session || !session.user) {
       wasOffline = false;
       if (typeof checkUserSession === "function") checkUserSession();

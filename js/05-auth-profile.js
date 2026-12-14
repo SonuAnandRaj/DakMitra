@@ -2461,11 +2461,7 @@ async function saveProfileDetails() {
   const btnContent = document.getElementById("save-profile-btn-content");
 
   const defaultHTML = `
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
-        <polyline points="17 21 17 13 7 13 7 21"></polyline>
-        <polyline points="7 3 7 8 15 8"></polyline>
-      </svg>
+      ${DM_ICONS.save}
       <span>Save Profile Changes</span>
     `;
 
@@ -4404,7 +4400,7 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
     },
     { icon: "📎", label: "Proofs", val: Number(data.ref_batches_count || 0) },
     {
-      icon: "📊",
+      icon: DM_ICONS.excel,
       label: "Excel",
       val: Number(data.excel_batches_count || 0),
     },
@@ -4812,7 +4808,7 @@ function buildContribRowHTML(row, rankNum) {
   }
   if (Number(row.excel_batches_count) > 0) {
     chips.push(
-      `<span class="contrib-lb-chip">📊 ${Number(
+      `<span class="contrib-lb-chip">${DM_ICONS.excel} ${Number(
         row.excel_batches_count
       )}</span>`
     );
@@ -5086,7 +5082,7 @@ const CONTRIB_POINT_RULES_CORE = [
 
 const CONTRIB_POINT_RULES_BONUS = [
   {
-    icon: "📊",
+    icon: DM_ICONS.excel,
     title: "Excel Bulk Upload Batch",
     desc: "Flat bonus per approved Admin Excel batch (fair to all staff)",
     pts: "+25",

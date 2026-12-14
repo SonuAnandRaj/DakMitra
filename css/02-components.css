@@ -117,6 +117,46 @@ td .dm-inline-ico,
   margin-right: 5px;
 }
 
+.dm-ico-excel {
+  color: #059669;
+}
+
+[data-theme="dark"] .dm-ico-excel {
+  color: #34d399;
+}
+
+.dm-btn-primary .dm-ico-excel,
+.dm-btn-success .dm-ico-excel,
+.refv-file-pill.active .dm-ico-excel,
+.dm-batch-ref-btn:hover .dm-ico-excel {
+  color: currentColor;
+}
+
+.dm-btn .dm-ico-save,
+.btn-save-profile .dm-ico-save,
+.dm-btn .dm-ico-stats,
+.dir-filter-chip .dm-ico-stats {
+  vertical-align: 0;
+}
+
+.help-item-badge .dm-ico-stats {
+  width: 16px;
+  height: 16px;
+  vertical-align: 0;
+  color: var(--primary);
+}
+
+.cguide-point-ico .dm-ico-excel {
+  width: 18px;
+  height: 18px;
+  vertical-align: 0;
+}
+
+.dm-btn:hover .dm-ico-save,
+.dm-btn:hover .dm-ico-stats {
+  transform: scale(1.12);
+}
+
 .filter-icon {
   display: inline-flex;
   align-items: center;

@@ -3353,7 +3353,7 @@ function openPoInfoModal(recordId) {
   const saveBtn = document.getElementById("po-info-save-btn");
   if (saveBtn) {
     delete saveBtn.dataset.originalHtml;
-    setButtonState(saveBtn, "idle", "💾 Save");
+    setButtonState(saveBtn, "idle", `${DM_ICONS.save}<span>Save</span>`);
   }
 
   document.getElementById("po-info-modal-overlay")?.classList.add("show");
@@ -3469,7 +3469,7 @@ async function savePoInfoDetails() {
     }
   } finally {
     poInfoBusy = false;
-    setButtonState(saveBtn, "idle", "💾 Save");
+    setButtonState(saveBtn, "idle", `${DM_ICONS.save}<span>Save</span>`);
     siblingBtns.forEach((b) => {
       b.disabled = false;
     });
@@ -3515,13 +3515,9 @@ function getQuickAddBtnDefaultHTML(count = 0) {
   const iconSvg =
     activeQuickAddPriority === 1
       ? `<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-           <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-         </svg>`
-      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-           <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
-           <polyline points="17 21 17 13 7 13 7 21"></polyline>
-           <polyline points="7 3 7 8 15 8"></polyline>
-         </svg>`;
+             <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+           </svg>`
+      : DM_ICONS.save;
 
   return `${iconSvg}<span>${label}</span>`;
 }
