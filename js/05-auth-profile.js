@@ -3385,6 +3385,9 @@ async function renderMembersDirectory(forceRefresh = false) {
   const contentEl = document.getElementById("members-content");
   if (!contentEl) return;
 
+  // Hydrate cached badge stats synchronously so badges appear on frame 0
+  hydrateMemberContribStatsFromLocalCache();
+
   // 1. Instant render from local cache if available
   if (membersDirectoryData.length === 0) {
     try {
@@ -3403,6 +3406,8 @@ async function renderMembersDirectory(forceRefresh = false) {
       <div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>
       <div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>`;
   }
+
+  ensureMembersContribStatsLoaded(forceRefresh);
 
   if (membersDirectoryLoaded && !forceRefresh) return;
 
@@ -3483,7 +3488,7 @@ function renderMembersListUI() {
           m.employee_id || ""
         }:${m.office_id || ""}:${m.branch_office_id || ""}:${
           m.is_admin ? 1 : 0
-        }:${m.is_office_admin ? 1 : 0}`
+        }:${m.is_office_admin ? 1 : 0}:${getMemberContribSig(m.id)}`
     )
     .join(";")}`;
 
@@ -3550,7 +3555,7 @@ function renderMembersListUI() {
   }
 
   contentEl.innerHTML = filtered
-    .map((m) => {
+    .map((m, idx) => {
       const name = m.name || "DakMitra User";
       const initial = name.trim().charAt(0).toUpperCase() || "U";
       const isSelf = currentUserId && String(m.id) === String(currentUserId);
@@ -3562,35 +3567,53 @@ function renderMembersListUI() {
         : m.is_office_admin
         ? getOfficeAdminBadgeHTML()
         : "";
+      const contribStats = getMemberContribStats(m.id);
+      const lv =
+        contribStats && Number(contribStats.total_points || 0) > 0
+          ? getContributorLevelInfo(contribStats.total_points)
+          : null;
+      const crestHtml = lv
+        ? `<span class="member-level-crest ${lv.tierCls}" title="${escapeHTML(
+            `Level ${lv.level} • ${lv.title} (${lv.points.toLocaleString(
+              "en-IN"
+            )} pts)`
+          )}" aria-hidden="true">${buildLevelCrestSVG(
+            lv.level,
+            `mem-${idx}`
+          )}</span>`
+        : "";
 
       return `
-        <button
-          type="button"
-          class="member-card"
-          onclick="openUserProfileModal('${escapeForOnclick(
-            m.id
-          )}', '${escapeForOnclick(name)}')"
-        >
-          <div class="member-avatar">${escapeHTML(initial)}</div>
-          <div class="member-info">
-            <div class="member-name-row">
-              <span class="member-name">${escapeHTML(name)}</span>
-              ${roleBadgeHtml}
-              ${isSelf ? `<span class="member-you-badge">You</span>` : ""}
+          <button
+            type="button"
+            class="member-card"
+            onclick="openUserProfileModal('${escapeForOnclick(
+              m.id
+            )}', '${escapeForOnclick(name)}')"
+          >
+            <div class="member-avatar-wrap">
+              <div class="member-avatar">${escapeHTML(initial)}</div>
+              ${crestHtml}
             </div>
-            <div class="member-meta">
-              <span>${escapeHTML(desig)}</span>
-              <span>•</span>
-              <span>🆔 ${escapeHTML(empId)}</span>
-              ${
-                officeDisp.primary
-                  ? `<span>•</span><span>🏢 ${escapeHTML(
-                      officeDisp.primary
-                    )}</span>`
-                  : ""
-              }
+            <div class="member-info">
+              <div class="member-name-row">
+                <span class="member-name">${escapeHTML(name)}</span>
+                ${roleBadgeHtml}
+                ${isSelf ? `<span class="member-you-badge">You</span>` : ""}
+              </div>
+              <div class="member-meta">
+                <span>${escapeHTML(desig)}</span>
+                <span>•</span>
+                <span>🆔 ${escapeHTML(empId)}</span>
+                ${
+                  officeDisp.primary
+                    ? `<span>•</span><span>🏢 ${escapeHTML(
+                        officeDisp.primary
+                      )}</span>`
+                    : ""
+                }
+              </div>
             </div>
-          </div>
           <svg class="member-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="9 18 15 12 9 6"></polyline>
           </svg>
@@ -3968,6 +3991,9 @@ let membersActiveTab = "colleagues"; // 'colleagues' | 'contributors'
 let contribPeriod = "all_time"; // 'all_time' | 'month'
 let contribExcludeAdmins = false;
 const contribLeaderboardCache = new Map();
+const memberContribStatsById = new Map();
+let memberContribStatsLoadedAt = 0;
+let membersContribWarmPromise = null;
 const myProfileContribState = {
   userId: null,
   ts: 0,
@@ -3975,6 +4001,110 @@ const myProfileContribState = {
   selectedBadgeKey: null,
   isExpanded: false,
 };
+
+function syncMemberContribStatsMap(rows, ts = Date.now()) {
+  if (!Array.isArray(rows)) return;
+  memberContribStatsById.clear();
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r && r.user_id) {
+      memberContribStatsById.set(String(r.user_id), r);
+    }
+  }
+  memberContribStatsLoadedAt = Number(ts) || Date.now();
+}
+
+function hydrateMemberContribStatsFromLocalCache() {
+  if (memberContribStatsById.size > 0) return true;
+
+  const mem = contribLeaderboardCache.get("all_time|0");
+  if (mem && Array.isArray(mem.rows)) {
+    syncMemberContribStatsMap(mem.rows, mem.ts);
+    return true;
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONTRIB_LB_CACHE_KEY));
+    if (saved && Array.isArray(saved.rows)) {
+      contribLeaderboardCache.set("all_time|0", saved);
+      syncMemberContribStatsMap(saved.rows, saved.ts);
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function getMemberContribStats(userId) {
+  if (!userId) return null;
+  const key = String(userId);
+  const hit = memberContribStatsById.get(key);
+  if (hit) return hit;
+  if (
+    currentUserId &&
+    key === String(currentUserId) &&
+    myProfileContribState.data
+  ) {
+    return myProfileContribState.data;
+  }
+  return null;
+}
+
+function getMemberContribSig(userId) {
+  const s = getMemberContribStats(userId);
+  return s ? String(Number(s.total_points || 0)) : "";
+}
+
+function ensureMembersContribStatsLoaded(forceRefresh = false) {
+  hydrateMemberContribStatsFromLocalCache();
+
+  const isFresh =
+    !forceRefresh &&
+    memberContribStatsLoadedAt > 0 &&
+    Date.now() - memberContribStatsLoadedAt < CONTRIB_CACHE_TTL_MS;
+  if (isFresh || !navigator.onLine) {
+    return Promise.resolve();
+  }
+
+  if (membersContribWarmPromise && !forceRefresh) {
+    return membersContribWarmPromise;
+  }
+
+  membersContribWarmPromise = (async () => {
+    try {
+      await ensureSupabaseReady();
+      if (!supabaseClient) return;
+      const { data, error } = await supabaseClient.rpc(
+        "get_contributors_leaderboard",
+        {
+          p_period: "all_time",
+          p_exclude_admins: false,
+          p_limit: 100,
+        }
+      );
+      if (error || !Array.isArray(data)) return;
+
+      const entry = { ts: Date.now(), rows: data };
+      contribLeaderboardCache.set("all_time|0", entry);
+      syncMemberContribStatsMap(data, entry.ts);
+      try {
+        localStorage.setItem(CONTRIB_LB_CACHE_KEY, JSON.stringify(entry));
+      } catch (_) {}
+
+      if (
+        document.getElementById("view-members")?.classList.contains("active") &&
+        membersActiveTab === "colleagues"
+      ) {
+        renderMembersListUI();
+      }
+    } catch (err) {
+      console.warn("Could not warm employee badges:", err?.message || err);
+    } finally {
+      membersContribWarmPromise = null;
+    }
+  })();
+
+  return membersContribWarmPromise;
+}
 
 function getContributorLevelInfo(rawPoints) {
   const pts = Math.max(0, Number(rawPoints || 0));
@@ -4168,6 +4298,7 @@ function buildUserModalBadgesHTML(profile) {
 
 function invalidateContributionsCache() {
   contribLeaderboardCache.clear();
+  memberContribStatsLoadedAt = 0;
   myProfileContribState.ts = 0;
   if (currentUserId && typeof userProfileCache !== "undefined") {
     userProfileCache.delete(String(currentUserId));
@@ -4179,6 +4310,9 @@ function resetContributionsState() {
   contribPeriod = "all_time";
   contribExcludeAdmins = false;
   contribLeaderboardCache.clear();
+  memberContribStatsById.clear();
+  memberContribStatsLoadedAt = 0;
+  membersContribWarmPromise = null;
   myProfileContribState.userId = null;
   myProfileContribState.ts = 0;
   myProfileContribState.data = null;
@@ -5014,7 +5148,7 @@ async function loadContributorsLeaderboard(forceRefresh = false) {
       {
         p_period: contribPeriod,
         p_exclude_admins: Boolean(contribExcludeAdmins),
-        p_limit: 50,
+        p_limit: 100,
       }
     );
     if (error) throw error;
@@ -5024,6 +5158,7 @@ async function loadContributorsLeaderboard(forceRefresh = false) {
     contribLeaderboardCache.set(cacheKey, entry);
 
     if (cacheKey === "all_time|0") {
+      syncMemberContribStatsMap(rows, entry.ts);
       try {
         localStorage.setItem(CONTRIB_LB_CACHE_KEY, JSON.stringify(entry));
       } catch (_) {}
