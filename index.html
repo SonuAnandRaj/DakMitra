@@ -1177,8 +1177,44 @@
             id="profile-display-area"
             class="results-container-scroll expanded"
           >
-            <div class="profile-hero-card">
-              <div class="profile-cover-banner"></div>
+            <div class="profile-hero-card" id="profile-hero-card">
+              <div class="profile-cover-banner">
+                <div class="profile-banner-fx" aria-hidden="true"></div>
+                <div
+                  id="profile-banner-watermark"
+                  class="profile-banner-watermark"
+                  aria-hidden="true"
+                ></div>
+                <div
+                  id="profile-hero-banner-bar"
+                  class="profile-banner-bar hidden"
+                >
+                  <button
+                    type="button"
+                    id="profile-hero-rank-pill"
+                    class="profile-banner-pill is-rank"
+                    onclick="openContribGuideModal('levels')"
+                    title="View level ranks &amp; crests"
+                  ></button>
+                  <button
+                    type="button"
+                    id="profile-hero-pts-pill"
+                    class="profile-banner-pill is-pts"
+                    onclick="openContributorsLeaderboard()"
+                    title="View Top Contributors Leaderboard"
+                  ></button>
+                </div>
+                <div
+                  id="profile-banner-progress"
+                  class="profile-banner-progress hidden"
+                  aria-hidden="true"
+                >
+                  <div
+                    id="profile-banner-progress-fill"
+                    class="profile-banner-progress-fill"
+                  ></div>
+                </div>
+              </div>
 
               <div class="profile-avatar-wrapper">
                 <div

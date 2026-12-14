@@ -4229,6 +4229,7 @@ function resetContributionsState() {
   syncContributorsFilterUI();
 
   renderSidebarLevelBadge(null);
+  renderProfileHeroLevel(null);
 
   // Reset Profile Contributions card back to skeleton for next sign-in
   const subEl = document.getElementById("profile-contrib-sub");
@@ -4300,8 +4301,68 @@ function renderSidebarLevelBadge(stats) {
   badgeEl.setAttribute("aria-label", label);
 }
 
+function getProfileHeroLevelTier(level) {
+  const lv = Number(level) || 1;
+  if (lv <= 2) return 1;
+  if (lv <= 4) return 2;
+  if (lv <= 6) return 3;
+  if (lv <= 8) return 4;
+  if (lv === 9) return 5;
+  return 6;
+}
+
+function renderProfileHeroLevel(stats) {
+  const cardEl = document.getElementById("profile-hero-card");
+  const barEl = document.getElementById("profile-hero-banner-bar");
+  const rankEl = document.getElementById("profile-hero-rank-pill");
+  const ptsEl = document.getElementById("profile-hero-pts-pill");
+  const progWrap = document.getElementById("profile-banner-progress");
+  const progFill = document.getElementById("profile-banner-progress-fill");
+  const watermarkEl = document.getElementById("profile-banner-watermark");
+  if (!cardEl) return;
+
+  if (!currentUserId || !stats) {
+    cardEl.removeAttribute("data-level-tier");
+    barEl?.classList.add("hidden");
+    progWrap?.classList.add("hidden");
+    if (rankEl) rankEl.innerHTML = "";
+    if (watermarkEl) watermarkEl.innerHTML = "";
+    if (progFill) progFill.style.width = "0%";
+    return;
+  }
+
+  const lv = getContributorLevelInfo(stats.total_points);
+  const tier = getProfileHeroLevelTier(lv.level);
+  const label = `Level ${lv.level} • ${lv.title} (${lv.points.toLocaleString(
+    "en-IN"
+  )} pts)`;
+
+  cardEl.setAttribute("data-level-tier", String(tier));
+
+  if (rankEl) {
+    rankEl.innerHTML = `<span class="profile-pill-crest" aria-hidden="true">${buildLevelCrestSVG(
+      lv.level,
+      "hero"
+    )}</span><span class="profile-pill-label">${escapeHTML(lv.title)}</span>`;
+    rankEl.title = label;
+    rankEl.setAttribute("aria-label", label);
+  }
+  if (ptsEl) ptsEl.textContent = `${lv.points.toLocaleString("en-IN")} pts`;
+  barEl?.classList.remove("hidden");
+
+  if (watermarkEl) {
+    watermarkEl.innerHTML = tier >= 4 ? buildLevelCrestSVG(lv.level, "wm") : "";
+  }
+
+  if (progWrap && progFill) {
+    progWrap.classList.remove("hidden");
+    progFill.style.width = `${lv.pct}%`;
+  }
+}
+
 function renderMyProfileContributionsCard(stats, isOffline = false) {
   renderSidebarLevelBadge(stats);
+  renderProfileHeroLevel(stats);
 
   const bodyEl = document.getElementById("profile-contrib-body");
   const subEl = document.getElementById("profile-contrib-sub");

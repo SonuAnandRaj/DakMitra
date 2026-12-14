@@ -1220,6 +1220,40 @@ table.data-table td.pin-map-cell.has-custom-map {
   margin-bottom: 0;
 }
 
+.fav-saved-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 10px;
+  color: #db2777;
+  background-color: rgba(236, 72, 153, 0.11);
+  border: 1px solid rgba(236, 72, 153, 0.3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: transform 0.15s ease, background 0.2s ease, color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+[data-theme="dark"] .fav-saved-btn {
+  color: #f472b6;
+  background-color: rgba(244, 114, 182, 0.14);
+  border-color: rgba(244, 114, 182, 0.34);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fav-saved-btn:hover {
+    background-color: #db2777;
+    color: #ffffff;
+    border-color: #db2777;
+  }
+}
+
+.fav-saved-btn:active {
+  transform: scale(0.94);
+}
+
 /* --- AI SPARKLE BUTTON (SEARCH BAR FIRST PAINT) --- */
 .ai-search-bar-btn {
   background: transparent;
@@ -2156,27 +2190,27 @@ table.data-table td.pin-map-cell.has-custom-map {
   color: #ffffff;
 }
 
-/* Active: Saved Favorites (Warm Gold — personal device bookmarks) */
+/* Active: Saved Favorites (Rose Pink — matches floating pill bar) */
 .dir-filter-chip.is-fav.active {
-  background: rgba(234, 179, 8, 0.16);
-  color: #a16207;
-  border-color: #eab308;
-  box-shadow: 0 4px 12px -4px rgba(234, 179, 8, 0.34);
+  background: rgba(236, 72, 153, 0.13);
+  color: #db2777;
+  border-color: #ec4899;
+  box-shadow: 0 4px 12px -4px rgba(219, 39, 119, 0.34);
 }
 
 [data-theme="dark"] .dir-filter-chip.is-fav.active {
-  background: rgba(250, 204, 21, 0.18);
-  color: #fde047;
-  border-color: #facc15;
+  background: rgba(244, 114, 182, 0.18);
+  color: #f472b6;
+  border-color: #f472b6;
 }
 
 .dir-filter-chip.is-fav.active .dir-chip-count {
-  background: #eab308;
+  background: #db2777;
   color: #ffffff;
 }
 
 [data-theme="dark"] .dir-filter-chip.is-fav.active .dir-chip-count {
-  background: #facc15;
+  background: #f472b6;
   color: #0f172a;
 }
 

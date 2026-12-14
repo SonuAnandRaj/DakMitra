@@ -30,12 +30,8 @@ function toggleFavorite(id, address, office, pin, btnElement) {
 
     if (btnElement.classList.contains("pill-btn-fav")) {
       btnElement.classList.toggle("is-active", isFavNow);
-    } else if (isFavNow) {
-      btnElement.style.color = "#f59e0b";
-      btnElement.style.backgroundColor = "rgba(245, 158, 11, 0.1)";
     } else {
-      btnElement.style.color = "var(--text-light)";
-      btnElement.style.backgroundColor = "var(--input-bg)";
+      btnElement.classList.toggle("fav-saved-btn", isFavNow);
     }
   }
 
@@ -146,13 +142,13 @@ function renderFavorites() {
             </div>
           </div>
           <div style="display: flex; justify-content: flex-end;">
-            <button onclick="event.stopPropagation(); if (typeof closeAllDirectoryActionTrays === 'function') closeAllDirectoryActionTrays(); toggleFavorite('${escapeForOnclick(
+            <button type="button" onclick="event.stopPropagation(); if (typeof closeAllDirectoryActionTrays === 'function') closeAllDirectoryActionTrays(); toggleFavorite('${escapeForOnclick(
               row.id
             )}', '${escapeForOnclick(row.address)}', '${escapeForOnclick(
       row.office
     )}', '${escapeForOnclick(
       row.pin
-    )}', null)" class="toolbar-btn" style="padding: 6px 12px; font-size: 13px; font-weight: 600; border: 1px solid transparent; border-radius: 8px; cursor: pointer; transition: 0.2s; color: #f59e0b; background-color: rgba(245, 158, 11, 0.1); display: inline-flex; align-items: center; justify-content: center; gap: 4px;">
+    )}', null)" class="toolbar-btn fav-saved-btn">
               ${ICON_STAR_FILLED} Saved
             </button>
           </div>
