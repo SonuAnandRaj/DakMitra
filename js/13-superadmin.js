@@ -2859,7 +2859,12 @@ function renderSuperadminUsageUsersList() {
       const secs = isToday ? u.today_seconds : u.period_seconds;
 
       return `
-        <div class="sa-user-card">
+        <div
+          class="sa-user-card"
+          style="cursor: pointer;"
+          onclick="if (typeof openUserProfileModal === 'function') openUserProfileModal('${uid}', '${uname}')"
+          title="Tap to view ${escapeHTML(u.name || "User")}'s profile"
+        >
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
             <div style="min-width:0; flex:1;">
               <strong style="font-size:14.5px; color:var(--text);">${escapeHTML(
@@ -2887,7 +2892,7 @@ function renderSuperadminUsageUsersList() {
             )}</span>
           </div>
 
-          <div class="sa-user-actions">
+          <div class="sa-user-actions" onclick="event.stopPropagation()">
             <button
               type="button"
               class="dm-btn dm-btn-primary dm-btn-sm"

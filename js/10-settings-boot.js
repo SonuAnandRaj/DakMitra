@@ -39,6 +39,9 @@ function updateSettingsStatusUI() {
   if (typeof updateReferenceFilesCacheUI === "function") {
     updateReferenceFilesCacheUI();
   }
+  if (typeof renderUsagePlanUI === "function") {
+    renderUsagePlanUI();
+  }
 }
 
 window.addEventListener("online", updateSettingsStatusUI);

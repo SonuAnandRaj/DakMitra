@@ -2000,8 +2000,39 @@ function renderDirectoryLink(
   let lastWidth = vv ? vv.width : window.innerWidth;
   let blurTimer = null;
   let baselineTimer = null;
+  let kbPendingTimer = null;
   let syncRafId = null;
   let dropdownRafId = null;
+  let lastPointerWasTouch = false;
+
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      lastPointerWasTouch = e.pointerType === "touch";
+    },
+    { capture: true, passive: true }
+  );
+
+  function shouldPreHideDock() {
+    return (
+      lastPointerWasTouch ||
+      Boolean(window.matchMedia?.("(pointer: coarse)").matches)
+    );
+  }
+
+  function clearKeyboardPending() {
+    clearTimeout(kbPendingTimer);
+    kbPendingTimer = null;
+    document.body.classList.remove("keyboard-pending");
+  }
+
+  function armKeyboardPending() {
+    if (!shouldPreHideDock()) return;
+    if (document.body.classList.contains("keyboard-open")) return;
+    document.body.classList.add("keyboard-pending");
+    clearTimeout(kbPendingTimer);
+    kbPendingTimer = setTimeout(clearKeyboardPending, 650);
+  }
 
   function isEditableElement(el) {
     if (!el) return false;
@@ -2191,8 +2222,11 @@ function renderDirectoryLink(
       0,
       Math.round(window.innerHeight - vvHeight - vvTop)
     );
+    const wasKeyboardOpen = document.body.classList.contains("keyboard-open");
+    const kbThreshold = wasKeyboardOpen ? 40 : 80;
     const isKeyboardOpen =
-      kbHeight > 110 && (activeIsEditable || hasOpenDropdown || hasOpenModal);
+      kbHeight > kbThreshold &&
+      (activeIsEditable || hasOpenDropdown || hasOpenModal);
 
     root.style.setProperty("--vvh", `${Math.round(vvHeight)}px`);
     root.style.setProperty("--vv-top", `${Math.round(vvTop)}px`);
@@ -2203,6 +2237,9 @@ function renderDirectoryLink(
     );
 
     document.body.classList.toggle("keyboard-open", isKeyboardOpen);
+    if (isKeyboardOpen || (wasKeyboardOpen && !isKeyboardOpen)) {
+      clearKeyboardPending();
+    }
 
     // Prevent Chrome from shifting the locked outer viewport above the keyboard
     if (window.scrollY > 0) {
@@ -2221,6 +2258,14 @@ function renderDirectoryLink(
     }
   }
 
+  function syncKeyboardImmediate() {
+    if (syncRafId !== null) {
+      cancelAnimationFrame(syncRafId);
+      syncRafId = null;
+    }
+    syncKeyboardState();
+  }
+
   function scheduleKeyboardSync() {
     if (syncRafId !== null) return;
     syncRafId = requestAnimationFrame(() => {
@@ -2230,7 +2275,7 @@ function renderDirectoryLink(
   }
 
   if (vv) {
-    vv.addEventListener("resize", scheduleKeyboardSync);
+    vv.addEventListener("resize", syncKeyboardImmediate);
     vv.addEventListener("scroll", scheduleKeyboardSync);
   }
   window.addEventListener("resize", scheduleKeyboardSync);
@@ -2242,6 +2287,7 @@ function renderDirectoryLink(
       scheduleDropdownHeightSync();
       return;
     }
+    armKeyboardPending();
     syncKeyboardState();
     setTimeout(() => {
       syncKeyboardState();
@@ -2253,9 +2299,24 @@ function renderDirectoryLink(
     }, 360);
   });
 
+  document.addEventListener("click", (e) => {
+    if (
+      e.target instanceof Element &&
+      e.target === document.activeElement &&
+      isEditableElement(e.target)
+    ) {
+      armKeyboardPending();
+    }
+  });
+
   document.addEventListener("focusout", () => {
     clearTimeout(blurTimer);
-    blurTimer = setTimeout(syncKeyboardState, 160);
+    blurTimer = setTimeout(() => {
+      if (!isEditableElement(document.activeElement)) {
+        clearKeyboardPending();
+      }
+      syncKeyboardState();
+    }, 160);
   });
 
   document.addEventListener(

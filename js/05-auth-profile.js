@@ -5338,7 +5338,7 @@ const USAGE_BUCKET_UI_META = [
 ];
 
 const usageUiState = {
-  profileExpanded: false,
+  expanded: { profile: false, settings: false },
   selectedPlanId: null,
   modalContext: null,
   countdownTimer: null,
@@ -5401,14 +5401,102 @@ function buildUsageBucketsListHTML(snap, highlightBucket = null) {
   }).join("")}</div>`;
 }
 
+function renderUsageCardSlot(scope, snap, planLabel, isPro) {
+  const cardEl = document.getElementById(`${scope}-usage-card`);
+  if (!cardEl) return;
+
+  cardEl.classList.remove("hidden");
+  const subEl = document.getElementById(`${scope}-usage-sub`);
+  const upgBtn = document.getElementById(`${scope}-usage-upgrade-btn`);
+  const bodyEl = document.getElementById(`${scope}-usage-body`);
+
+  if (subEl) {
+    if (snap.effectivePlan === "pro" && snap.planExpiresAt) {
+      const expStr = new Date(snap.planExpiresAt).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+      subEl.textContent = `Active until ${expStr}`;
+    } else if (snap.isExempt || snap.effectivePlan === "unlimited") {
+      subEl.textContent = "Unlimited daily access";
+    } else {
+      subEl.textContent = `Refills in ${snap.refillText} (midnight IST)`;
+    }
+  }
+  if (upgBtn) {
+    upgBtn.classList.toggle(
+      "hidden",
+      snap.isExempt || snap.effectivePlan === "unlimited"
+    );
+    upgBtn.textContent = isPro ? "⭐ Extend →" : "⭐ Upgrade →";
+  }
+
+  if (bodyEl) {
+    const cfg = getUsagePlansConfig();
+    const isOpen = Boolean(usageUiState.expanded[scope]);
+    const bonusBadge =
+      snap.bonusLookups > 0
+        ? `<span class="contrib-metric-pill">🎁 <b>+${snap.bonusLookups}</b> bonus lookups</span>`
+        : "";
+    const activeBadge = `<span class="contrib-metric-pill">⏱ <b>${escapeHTML(
+      formatUsageMinutesLabel(snap.activeSeconds)
+    )}</b> active today</span>`;
+    const contribTip =
+      cfg.contribution_bonus?.enabled &&
+      !snap.isExempt &&
+      snap.effectivePlan === "free"
+        ? `<div class="contrib-how-box" style="margin-top: 10px;">
+             💡 <b>Earn Free Bonus Quota:</b> Verifying (+${cfg.contribution_bonus.per_verify_lookups}) or getting new/edited addresses approved unlocks extra lookups automatically today!
+           </div>`
+        : "";
+
+    bodyEl.innerHTML = `
+      <div class="contrib-breakdown-strip" style="margin-bottom: 10px;">
+        <span class="contrib-metric-pill"><b>${escapeHTML(planLabel)}</b></span>
+        ${activeBadge}
+        ${bonusBadge}
+      </div>
+
+      <button
+        type="button"
+        id="${scope}-usage-toggle-btn"
+        class="contrib-expand-toggle ${isOpen ? "is-open" : ""}"
+        aria-expanded="${isOpen ? "true" : "false"}"
+        aria-controls="${scope}-usage-details"
+        onclick="toggleUsageCard('${scope}')"
+      >
+        <span class="contrib-expand-label">${
+          isOpen ? "Hide breakdown" : "Show daily usage breakdown"
+        }</span>
+        <span class="contrib-expand-chevron" aria-hidden="true">▾</span>
+      </button>
+
+      <div
+        id="${scope}-usage-details"
+        class="contrib-details-collapse ${isOpen ? "is-open" : ""}"
+        aria-hidden="${isOpen ? "false" : "true"}"
+      >
+        <div class="contrib-details-inner">
+          <div class="contrib-details-content">
+            ${buildUsageBucketsListHTML(snap)}
+            ${contribTip}
+          </div>
+        </div>
+      </div>`;
+  }
+}
+
 function renderUsagePlanUI() {
   const sidebarPill = document.getElementById("sidebar-usage-pill");
   const profileCard = document.getElementById("profile-usage-card");
-  if (!sidebarPill && !profileCard) return;
+  const settingsCard = document.getElementById("settings-usage-card");
+  if (!sidebarPill && !profileCard && !settingsCard) return;
 
   if (!currentUserId || typeof getQuotaSnapshot !== "function") {
     sidebarPill?.classList.add("hidden");
     profileCard?.classList.add("hidden");
+    settingsCard?.classList.add("hidden");
     return;
   }
 
@@ -5418,6 +5506,7 @@ function renderUsagePlanUI() {
   if (!visibleToUser) {
     sidebarPill?.classList.add("hidden");
     profileCard?.classList.add("hidden");
+    settingsCard?.classList.add("hidden");
     return;
   }
 
@@ -5466,90 +5555,9 @@ function renderUsagePlanUI() {
     sidebarPill.classList.remove("hidden");
   }
 
-  // 2. Collapsible Profile Usage & Plan Card
-  if (profileCard) {
-    profileCard.classList.remove("hidden");
-    const subEl = document.getElementById("profile-usage-sub");
-    const upgBtn = document.getElementById("profile-usage-upgrade-btn");
-    const bodyEl = document.getElementById("profile-usage-body");
-
-    if (subEl) {
-      if (snap.effectivePlan === "pro" && snap.planExpiresAt) {
-        const expStr = new Date(snap.planExpiresAt).toLocaleDateString(
-          "en-IN",
-          { day: "numeric", month: "short", year: "numeric" }
-        );
-        subEl.textContent = `Active until ${expStr}`;
-      } else if (snap.isExempt || snap.effectivePlan === "unlimited") {
-        subEl.textContent = "Unlimited daily access";
-      } else {
-        subEl.textContent = `Refills in ${snap.refillText} (midnight IST)`;
-      }
-    }
-    if (upgBtn) {
-      upgBtn.classList.toggle(
-        "hidden",
-        snap.isExempt || snap.effectivePlan === "unlimited"
-      );
-      upgBtn.textContent = isPro ? "⭐ Extend →" : "⭐ Upgrade →";
-    }
-
-    if (bodyEl) {
-      const cfg = getUsagePlansConfig();
-      const isOpen = Boolean(usageUiState.profileExpanded);
-      const bonusBadge =
-        snap.bonusLookups > 0
-          ? `<span class="contrib-metric-pill">🎁 <b>+${snap.bonusLookups}</b> bonus lookups</span>`
-          : "";
-      const activeBadge = `<span class="contrib-metric-pill">⏱ <b>${escapeHTML(
-        formatUsageMinutesLabel(snap.activeSeconds)
-      )}</b> active today</span>`;
-      const contribTip =
-        cfg.contribution_bonus?.enabled &&
-        !snap.isExempt &&
-        snap.effectivePlan === "free"
-          ? `<div class="contrib-how-box" style="margin-top: 10px;">
-               💡 <b>Earn Free Bonus Quota:</b> Verifying (+${cfg.contribution_bonus.per_verify_lookups}) or getting new/edited addresses approved unlocks extra lookups automatically today!
-             </div>`
-          : "";
-
-      bodyEl.innerHTML = `
-        <div class="contrib-breakdown-strip" style="margin-bottom: 10px;">
-          <span class="contrib-metric-pill"><b>${escapeHTML(
-            planLabel
-          )}</b></span>
-          ${activeBadge}
-          ${bonusBadge}
-        </div>
-
-        <button
-          type="button"
-          id="profile-usage-toggle-btn"
-          class="contrib-expand-toggle ${isOpen ? "is-open" : ""}"
-          aria-expanded="${isOpen ? "true" : "false"}"
-          aria-controls="profile-usage-details"
-          onclick="toggleProfileUsageCard()"
-        >
-          <span class="contrib-expand-label">${
-            isOpen ? "Hide breakdown" : "Show daily usage breakdown"
-          }</span>
-          <span class="contrib-expand-chevron" aria-hidden="true">▾</span>
-        </button>
-
-        <div
-          id="profile-usage-details"
-          class="contrib-details-collapse ${isOpen ? "is-open" : ""}"
-          aria-hidden="${isOpen ? "false" : "true"}"
-        >
-          <div class="contrib-details-inner">
-            <div class="contrib-details-content">
-              ${buildUsageBucketsListHTML(snap)}
-              ${contribTip}
-            </div>
-          </div>
-        </div>`;
-    }
-  }
+  // 2. Collapsible Profile & Settings Usage Cards
+  renderUsageCardSlot("profile", snap, planLabel, isPro);
+  renderUsageCardSlot("settings", snap, planLabel, isPro);
 
   // Keep open Quota Modal synced if currently visible
   if (
@@ -5561,13 +5569,14 @@ function renderUsagePlanUI() {
   }
 }
 
-function toggleProfileUsageCard() {
-  const detailsEl = document.getElementById("profile-usage-details");
-  const toggleBtn = document.getElementById("profile-usage-toggle-btn");
+function toggleUsageCard(scope = "profile") {
+  const target = scope === "settings" ? "settings" : "profile";
+  const detailsEl = document.getElementById(`${target}-usage-details`);
+  const toggleBtn = document.getElementById(`${target}-usage-toggle-btn`);
   if (!detailsEl || !toggleBtn) return;
 
-  usageUiState.profileExpanded = !usageUiState.profileExpanded;
-  const isOpen = usageUiState.profileExpanded;
+  usageUiState.expanded[target] = !usageUiState.expanded[target];
+  const isOpen = usageUiState.expanded[target];
 
   detailsEl.classList.toggle("is-open", isOpen);
   detailsEl.setAttribute("aria-hidden", isOpen ? "false" : "true");
@@ -5581,6 +5590,10 @@ function toggleProfileUsageCard() {
       : "Show daily usage breakdown";
   }
   if (navigator.vibrate) navigator.vibrate(14);
+}
+
+function toggleProfileUsageCard() {
+  toggleUsageCard("profile");
 }
 
 function getSelectedUpgradePlanObj(cfg) {

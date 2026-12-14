@@ -3739,6 +3739,56 @@
               id="settings-display-area"
               class="results-container-scroll expanded"
             >
+              <!-- Plan & Daily Usage Card (Auto-hidden in off/track_only modes) -->
+              <div
+                id="settings-usage-card"
+                class="dm-surface settings-card hidden"
+              >
+                <div
+                  class="dm-header contrib-header-toggle"
+                  style="margin-bottom: 14px; cursor: pointer"
+                  onclick="toggleUsageCard('settings')"
+                  title="Tap to show or hide daily usage breakdown"
+                >
+                  <div class="dm-header-left">
+                    <div class="dm-icon-badge usage-icon-badge">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M12 20V10"></path>
+                        <path d="M18 20V4"></path>
+                        <path d="M6 20v-4"></path>
+                      </svg>
+                    </div>
+                    <div style="min-width: 0">
+                      <h3 class="settings-card-title">
+                        Plan &amp; Daily Usage
+                      </h3>
+                      <span id="settings-usage-sub" class="settings-card-sub">
+                        Refills daily at midnight IST
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    id="settings-usage-upgrade-btn"
+                    class="help-jump-btn"
+                    onclick="event.stopPropagation(); openQuotaPlanModal()"
+                  >
+                    ⭐ Plans →
+                  </button>
+                </div>
+
+                <div id="settings-usage-body"></div>
+              </div>
+
               <!-- Display & Appearance Card -->
               <div class="dm-surface settings-card">
                 <div class="dm-header" style="margin-bottom: 14px">

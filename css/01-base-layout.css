@@ -1005,8 +1005,8 @@ input[type="search"]::-webkit-search-results-decoration {
   z-index: 900;
   pointer-events: none;
   transition: gap 0.32s var(--dm-ease-smooth),
-    max-width 0.32s var(--dm-ease-smooth), opacity 0.22s ease,
-    transform 0.28s var(--dm-ease-smooth);
+    max-width 0.32s var(--dm-ease-smooth), opacity 0.2s ease 0.06s,
+    transform 0.24s var(--dm-ease-smooth) 0.06s;
 }
 
 .bottom-dock.has-reset {
@@ -1337,10 +1337,13 @@ body.dm-scroll-locked {
 }
 
 /* --- KEYBOARD-OPEN SHELL & MODAL PROTECTION --- */
-body.keyboard-open .bottom-dock {
+body.keyboard-open .bottom-dock,
+body.keyboard-pending .bottom-dock {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transform: translateX(-50%) translateY(100px);
+  transform: translateX(-50%) translateY(24px);
+  transition: none !important;
 }
 
 body.keyboard-open
