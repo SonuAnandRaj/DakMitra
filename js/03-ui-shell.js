@@ -2676,10 +2676,10 @@ function createCollapsibleHero(
     .filter(Boolean);
   const wrapEl = document.getElementById(wrapElId);
 
+  const collapseOnScroll = options.collapseOnScroll ?? true;
+  const revealOnTopPull = options.revealOnTopPull ?? true;
   const collapseAccum = options.collapseAccum ?? 240;
   const minScrollTop = options.minScrollTop ?? 180;
-  const hardFlickDist = options.hardFlickDist ?? 340;
-  const hardFlickWindowMs = options.hardFlickWindowMs ?? 200;
   const topZoneHeight = options.topZoneHeight ?? 64;
 
   let isCollapsed = false;
@@ -2687,7 +2687,6 @@ function createCollapsibleHero(
   let isTransitioning = false;
   let transitionTimer = null;
   let scrollAccum = 0;
-  const upSamples = [];
   let activeScrollEl = scrollEls[0] || null;
   const lastScrollMap = new WeakMap();
   scrollEls.forEach((el) => lastScrollMap.set(el, 0));
@@ -2720,7 +2719,6 @@ function createCollapsibleHero(
 
   function resetTracking() {
     scrollAccum = 0;
-    upSamples.length = 0;
   }
 
   function syncAllScrollTops() {
@@ -2997,7 +2995,8 @@ function createCollapsibleHero(
         pullStartX = e.touches[0].clientX;
         pullStartY = e.touches[0].clientY;
         const rect = scrollEl.getBoundingClientRect();
-        startedAtTop = isCollapsed && scrollEl.scrollTop <= 5;
+        startedAtTop =
+          revealOnTopPull && isCollapsed && scrollEl.scrollTop <= 5;
         startedInTopZone =
           isCollapsed && pullStartY <= rect.top + topZoneHeight;
       },
@@ -3044,115 +3043,105 @@ function createCollapsibleHero(
     scrollEl.addEventListener("touchend", endTouch, { passive: true });
     scrollEl.addEventListener("touchcancel", endTouch, { passive: true });
 
-    scrollEl.addEventListener(
-      "wheel",
-      (e) => {
-        if (scrollEl.offsetParent === null || e.deltaY >= 0) return;
-        const now = performance.now();
+    if (revealOnTopPull) {
+      scrollEl.addEventListener(
+        "wheel",
+        (e) => {
+          if (scrollEl.offsetParent === null || e.deltaY >= 0) return;
+          const now = performance.now();
 
-        if (!isCollapsed || scrollEl.scrollTop > 5) {
+          if (!isCollapsed || scrollEl.scrollTop > 5) {
+            lastWheelUpTs = now;
+            return;
+          }
+
+          // Ignore leftover momentum from the scroll that just reached the top;
+          // require a fresh upward scroll gesture once resting at the top.
+          const settledAtTop =
+            now - reachedTopAt >= 220 && now - lastWheelUpTs >= 160;
           lastWheelUpTs = now;
-          return;
-        }
 
-        // Ignore leftover momentum from the scroll that just reached the top;
-        // require a fresh upward scroll gesture once resting at the top.
-        const settledAtTop =
-          now - reachedTopAt >= 220 && now - lastWheelUpTs >= 160;
-        lastWheelUpTs = now;
-
-        if (settledAtTop) {
-          activeScrollEl = scrollEl;
-          setCollapsed(false);
-        }
-      },
-      { passive: true }
-    );
-
-    scrollEl.addEventListener(
-      "scroll",
-      () => {
-        if (scrollEl.offsetParent === null || scrollRafId) return;
-        scrollRafId = requestAnimationFrame(() => {
-          scrollRafId = null;
-          if (scrollEl.offsetParent === null) return;
-
-          if (activeScrollEl !== scrollEl) {
+          if (settledAtTop) {
             activeScrollEl = scrollEl;
-            resetTracking();
+            setCollapsed(false);
           }
+        },
+        { passive: true }
+      );
+    }
 
-          const currentScroll = Math.max(0, scrollEl.scrollTop);
-          const prevScroll = lastScrollMap.get(scrollEl) || 0;
+    if (collapseOnScroll || revealOnTopPull) {
+      scrollEl.addEventListener(
+        "scroll",
+        () => {
+          if (scrollEl.offsetParent === null || scrollRafId) return;
+          scrollRafId = requestAnimationFrame(() => {
+            scrollRafId = null;
+            if (scrollEl.offsetParent === null) return;
 
-          if (isTransitioning) {
-            lastScrollMap.set(scrollEl, currentScroll);
-            upSamples.length = 0;
-            return;
-          }
-
-          if (currentScroll <= 10) {
-            if (prevScroll > 10) {
-              reachedTopAt = performance.now();
+            if (activeScrollEl !== scrollEl) {
+              activeScrollEl = scrollEl;
+              resetTracking();
             }
-            lastScrollMap.set(scrollEl, currentScroll);
-            resetTracking();
-            return;
-          }
 
-          const delta = currentScroll - prevScroll;
-          lastScrollMap.set(scrollEl, currentScroll);
-          if (Math.abs(delta) < 1) return;
+            const currentScroll = Math.max(0, scrollEl.scrollTop);
+            const prevScroll = lastScrollMap.get(scrollEl) || 0;
 
-          if (delta > 0) {
-            upSamples.length = 0;
-            if (scrollAccum < 0) scrollAccum = 0;
-            scrollAccum += delta;
-
-            const scrollableRange =
-              scrollEl.scrollHeight - scrollEl.clientHeight;
-            const minNeededScroll = (wrapEl?.offsetHeight || 160) + 24;
-
-            if (
-              !isCollapsed &&
-              scrollAccum > collapseAccum &&
-              currentScroll > minScrollTop &&
-              scrollableRange > minNeededScroll
-            ) {
-              setCollapsed(true);
+            if (isTransitioning) {
+              lastScrollMap.set(scrollEl, currentScroll);
+              return;
             }
-          } else {
-            scrollAccum = 0;
-            if (isCollapsed) {
-              const now = performance.now();
-              upSamples.push({ ts: now, dist: -delta });
-              while (
-                upSamples.length > 0 &&
-                now - upSamples[0].ts > hardFlickWindowMs
+
+            if (currentScroll <= 10) {
+              if (prevScroll > 10) {
+                reachedTopAt = performance.now();
+              }
+              lastScrollMap.set(scrollEl, currentScroll);
+              resetTracking();
+              return;
+            }
+
+            const delta = currentScroll - prevScroll;
+            lastScrollMap.set(scrollEl, currentScroll);
+            if (Math.abs(delta) < 1) return;
+
+            if (delta > 0) {
+              if (!collapseOnScroll) return;
+              if (scrollAccum < 0) scrollAccum = 0;
+              scrollAccum += delta;
+
+              const scrollableRange =
+                scrollEl.scrollHeight - scrollEl.clientHeight;
+              const minNeededScroll = (wrapEl?.offsetHeight || 160) + 24;
+
+              if (
+                !isCollapsed &&
+                scrollAccum > collapseAccum &&
+                currentScroll > minScrollTop &&
+                scrollableRange > minNeededScroll
               ) {
-                upSamples.shift();
+                setCollapsed(true);
               }
-
-              let burstDist = 0;
-              for (let i = 0; i < upSamples.length; i++) {
-                burstDist += upSamples[i].dist;
-              }
-
-              if (burstDist >= hardFlickDist) {
-                setCollapsed(false);
-              }
+            } else {
+              scrollAccum = 0;
             }
-          }
-        });
-      },
-      { passive: true }
-    );
+          });
+        },
+        { passive: true }
+      );
+    }
   });
 
   const controller = {
     wrapEl,
     setCollapsed,
     isCollapsed: () => isCollapsed,
+    shouldYieldTopOverscroll: (startY, scrollEl) => {
+      if (!isCollapsed) return false;
+      if (revealOnTopPull) return true;
+      if (!scrollEl) return false;
+      return startY <= scrollEl.getBoundingClientRect().top + topZoneHeight;
+    },
     syncScrollPosition: () => {
       resetTracking();
       syncAllScrollTops();
@@ -3177,13 +3166,15 @@ const searchHeroController = createCollapsibleHero(
     document.getElementById("advanced-filters-panel")?.classList.add("hidden");
     document.getElementById("search-history-panel")?.classList.add("hidden");
     closeAllDropdowns();
-  }
+  },
+  { collapseOnScroll: false, revealOnTopPull: false }
 );
 
 const NOOP_HERO_CTRL = {
   wrapEl: null,
   setCollapsed() {},
   isCollapsed: () => false,
+  shouldYieldTopOverscroll: () => false,
   syncScrollPosition() {},
   scrollActiveToTop() {},
 };
@@ -5357,10 +5348,15 @@ function resetCurrentView() {
 
         let edge = null;
         if (pullFromAnchor > 0 && atTop) {
-          // Yield to collapsible hero reveal when hero is collapsed
+          // Yield to collapsible hero reveal only when a top pull will expand it
           if (c.id !== "auth-view") {
             const hero = getActiveHeroController();
-            if (hero && hero.isCollapsed()) {
+            if (
+              hero &&
+              (hero.shouldYieldTopOverscroll
+                ? hero.shouldYieldTopOverscroll(state.startY, c)
+                : hero.isCollapsed())
+            ) {
               state.cancelled = true;
               return;
             }
