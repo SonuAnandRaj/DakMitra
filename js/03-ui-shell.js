@@ -1568,6 +1568,7 @@ function renderDirectoryLink(
     "mnemonic-editor-modal-overlay": "closeMnemonicEditorModal",
     "sa-db-modal-overlay": "closeSuperadminDbModal",
     "sa-user-modal-overlay": "closeSuperadminUserModal",
+    "sa-usage-detail-modal-overlay": "closeSuperadminUsageDetailModal",
     "crop-modal-overlay": "closeCropModal",
     "avatar-lightbox-overlay": "closeProfilePhotoModal",
     "confirm-modal-overlay": "closeConfirmModal",

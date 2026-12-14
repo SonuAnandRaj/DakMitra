@@ -9467,6 +9467,168 @@
       </template>
     </div>
 
+    <!-- SUPERADMIN USER USAGE DETAILS MODAL -->
+    <div
+      id="sa-usage-detail-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeSuperadminUsageDetailModal();"
+    >
+      <template>
+        <div class="modal-card quota-modal-card sa-ud-modal-card">
+          <div class="dm-header" style="margin-bottom: 10px; flex-shrink: 0">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge usage-icon-badge" aria-hidden="true">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M3.5 17 9 11.5l4 3.5 7.5-8.5V19.5H3.5Z"
+                    fill="currentColor"
+                    fill-opacity="0.14"
+                    stroke="none"
+                  ></path>
+                  <polyline points="3.5 17 9 11.5 13 15 20.5 6.5"></polyline>
+                  <polyline points="16.5 6.5 20.5 6.5 20.5 10.5"></polyline>
+                  <line
+                    x1="3.5"
+                    y1="20"
+                    x2="20.5"
+                    y2="20"
+                    stroke-opacity="0.4"
+                  ></line>
+                </svg>
+              </div>
+              <div style="min-width: 0">
+                <h3
+                  id="sa-ud-title"
+                  class="modal-title"
+                  style="
+                    margin: 0;
+                    font-size: 17px;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                  "
+                >
+                  User Usage
+                </h3>
+                <div id="sa-ud-subtitle" class="sa-ud-subtitle">
+                  Loading details...
+                </div>
+              </div>
+            </div>
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+              "
+            >
+              <button
+                type="button"
+                id="sa-ud-profile-btn"
+                class="contrib-refresh-btn"
+                onclick="openProfileFromUsageDetail()"
+                title="View User Profile"
+                aria-label="View User Profile"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="12" cy="7" r="4"></circle>
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="dm-close-btn"
+                onclick="closeSuperadminUsageDetailModal()"
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <div
+            class="dir-filter-chips sa-usage-range-chips sa-ud-range-row"
+            role="group"
+            aria-label="Filter user usage range"
+          >
+            <button
+              type="button"
+              class="dir-filter-chip is-office"
+              data-sa-udrange="today"
+              onclick="toggleSuperadminUsageDetailRange('today')"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              class="dir-filter-chip is-office"
+              data-sa-udrange="yesterday"
+              onclick="toggleSuperadminUsageDetailRange('yesterday')"
+            >
+              Yesterday
+            </button>
+            <button
+              type="button"
+              class="dir-filter-chip is-office"
+              data-sa-udrange="7d"
+              onclick="toggleSuperadminUsageDetailRange('7d')"
+            >
+              7 Days
+            </button>
+            <button
+              type="button"
+              class="dir-filter-chip is-office"
+              data-sa-udrange="30d"
+              onclick="toggleSuperadminUsageDetailRange('30d')"
+            >
+              30 Days
+            </button>
+          </div>
+
+          <div id="sa-ud-body" class="quota-modal-body"></div>
+
+          <div class="modal-actions quota-modal-footer sa-ud-footer">
+            <button
+              type="button"
+              id="sa-ud-plan-btn"
+              class="dm-btn dm-btn-primary"
+              style="flex: 1"
+              onclick="saOpenPlanFromUsageDetail()"
+            >
+              ⭐ Manage Plan
+            </button>
+            <button
+              type="button"
+              id="sa-ud-reset-btn"
+              class="dm-btn dm-btn-secondary"
+              style="flex: 0.7"
+              onclick="saResetQuotaFromUsageDetail()"
+            >
+              ↺ Reset Today
+            </button>
+          </div>
+        </div>
+      </template>
+    </div>
+
     <!-- READ-ONLY OTHER USER PROFILE MODAL -->
     <div
       id="user-profile-modal-overlay"

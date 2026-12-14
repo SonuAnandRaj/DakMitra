@@ -969,6 +969,9 @@ function renderSuperadminUsersList() {
           `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saPromptPasswordReset('${uid}', '${uname}')">🔑 Reset PW</button>`
         );
         manageBtns.push(
+          `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="openSuperadminUsageDetailModal('${uid}', '${uname}')">${DM_ICONS.stats}<span>Usage</span></button>`
+        );
+        manageBtns.push(
           `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saOpenGrantPlanModal('${uid}', '${uname}')">⭐ Plan</button>`
         );
         manageBtns.push(
@@ -2974,8 +2977,8 @@ function buildSuperadminUsageUserCardHTML(u) {
     <div
       class="sa-user-card"
       style="cursor: pointer;"
-      onclick="if (typeof openUserProfileModal === 'function') openUserProfileModal('${uid}', '${uname}')"
-      title="Tap to view ${escapeHTML(u.name || "User")}'s profile"
+      onclick="openSuperadminUsageDetailModal('${uid}', '${uname}')"
+      title="Tap to view ${escapeHTML(u.name || "User")}'s detailed usage"
     >
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
         <div style="min-width:0; flex:1;">
@@ -3205,6 +3208,7 @@ function saOpenGrantPlanModal(userId, userName) {
           "success"
         );
         if (saState.usageData) loadSuperadminUsageAnalytics(true);
+        refreshOpenSuperadminUsageDetail(userId);
       } catch (err) {
         showToast("❌ " + err.message, "error");
       }
@@ -3319,10 +3323,528 @@ function saResetUserUsageToday(userId, userName) {
         if (error) throw error;
         showToast(`↺ Today's quota reset for ${userName}!`, "success");
         if (saState.usageData) loadSuperadminUsageAnalytics(true);
+        refreshOpenSuperadminUsageDetail(userId);
       } catch (err) {
         showToast("❌ " + err.message, "error");
       }
     },
     { tone: "primary" }
   );
+}
+
+// --- USER USAGE DETAILS MODAL ---
+const SA_USAGE_AREA_LABELS = {
+  search: "🔍 Search",
+  directory: "📂 Directory",
+  learn: "🎓 Learn & Quiz",
+  approvals: "📝 Approvals",
+  upload: "📤 Upload Data",
+  members: "👥 Employees",
+  favorites: "⭐ Favorites",
+  feedback: "💬 Report & Suggest",
+  ref_viewer: "📎 Ref Viewer",
+  profile: "👤 Profile",
+  settings: "⚙️ Settings",
+  help: "❓ Help & Guide",
+  superadmin: "👑 Superadmin",
+};
+
+const saUsageDetailState = {
+  userId: null,
+  userName: "",
+  range: "today_yesterday",
+  data: null,
+  reqSeq: 0,
+};
+
+function syncSuperadminUsageDetailRangeUI() {
+  const r = saUsageDetailState.range || "today_yesterday";
+  const activeSet = new Set(
+    r === "today_yesterday" ? ["today", "yesterday"] : [r]
+  );
+  document.querySelectorAll("[data-sa-udrange]").forEach((btn) => {
+    btn.classList.toggle(
+      "active",
+      activeSet.has(btn.getAttribute("data-sa-udrange"))
+    );
+  });
+}
+
+function openSuperadminUsageDetailModal(userId, userName = "User") {
+  if (!isCurrentUserSuperadmin || !userId) return;
+  window.ensureModalMounted?.("sa-usage-detail-modal-overlay");
+
+  saUsageDetailState.userId = String(userId);
+  saUsageDetailState.userName = String(userName || "User").trim() || "User";
+  saUsageDetailState.range = saState.usageRange || "today_yesterday";
+  saUsageDetailState.data = null;
+
+  const titleEl = document.getElementById("sa-ud-title");
+  const subEl = document.getElementById("sa-ud-subtitle");
+  if (titleEl) titleEl.textContent = saUsageDetailState.userName;
+  if (subEl) subEl.textContent = "Loading usage details...";
+
+  syncSuperadminUsageDetailRangeUI();
+  document
+    .getElementById("sa-usage-detail-modal-overlay")
+    ?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(14);
+  loadSuperadminUsageDetail();
+}
+
+function closeSuperadminUsageDetailModal() {
+  saUsageDetailState.reqSeq++;
+  saUsageDetailState.userId = null;
+  saUsageDetailState.data = null;
+  document
+    .getElementById("sa-usage-detail-modal-overlay")
+    ?.classList.remove("show");
+}
+
+function refreshOpenSuperadminUsageDetail(targetUserId) {
+  const isOpen = document
+    .getElementById("sa-usage-detail-modal-overlay")
+    ?.classList.contains("show");
+  if (
+    isOpen &&
+    saUsageDetailState.userId &&
+    String(saUsageDetailState.userId) === String(targetUserId)
+  ) {
+    loadSuperadminUsageDetail();
+  }
+}
+
+function openProfileFromUsageDetail() {
+  if (saUsageDetailState.userId && typeof openUserProfileModal === "function") {
+    openUserProfileModal(
+      saUsageDetailState.userId,
+      saUsageDetailState.userName
+    );
+  }
+}
+
+function saOpenPlanFromUsageDetail() {
+  if (!saUsageDetailState.userId) return;
+  saOpenGrantPlanModal(saUsageDetailState.userId, saUsageDetailState.userName);
+}
+
+function saResetQuotaFromUsageDetail() {
+  if (!saUsageDetailState.userId) return;
+  saResetUserUsageToday(saUsageDetailState.userId, saUsageDetailState.userName);
+}
+
+function toggleSuperadminUsageDetailRange(chip) {
+  const cur = saUsageDetailState.range || "today_yesterday";
+  let next = cur;
+
+  if (chip === "today") {
+    if (cur === "today_yesterday") next = "yesterday";
+    else if (cur === "yesterday") next = "today_yesterday";
+    else next = "today";
+  } else if (chip === "yesterday") {
+    if (cur === "today_yesterday") next = "today";
+    else if (cur === "today") next = "today_yesterday";
+    else next = "yesterday";
+  } else if (chip === "7d" || chip === "30d") {
+    next = chip;
+  }
+
+  if (next === cur) return;
+  saUsageDetailState.range = next;
+  syncSuperadminUsageDetailRangeUI();
+  if (navigator.vibrate) navigator.vibrate(14);
+  loadSuperadminUsageDetail();
+}
+
+async function loadSuperadminUsageDetail() {
+  const bodyEl = document.getElementById("sa-ud-body");
+  if (!bodyEl || !saUsageDetailState.userId) return;
+
+  if (
+    !(await ensureOnline("Connect to internet to load user usage details."))
+  ) {
+    bodyEl.innerHTML = `<div class="list-empty" style="margin:0; padding:22px 14px;">📴 Connect to internet to view usage details.</div>`;
+    return;
+  }
+
+  const seq = ++saUsageDetailState.reqSeq;
+  bodyEl.innerHTML = `
+    <div class="skeleton-card" style="margin:0;"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>
+    <div class="skeleton-card" style="margin:0;"><div class="skeleton-line medium"></div><div class="skeleton-line short" style="margin-bottom:0;"></div></div>`;
+
+  try {
+    await ensureSupabaseReady();
+    const { p_days, p_offset_days } = getSuperadminUsageQueryParams(
+      saUsageDetailState.range
+    );
+    const { data, error } = await supabaseClient.rpc(
+      "superadmin_get_user_usage_detail",
+      {
+        p_target_user_id: saUsageDetailState.userId,
+        p_days,
+        p_offset_days,
+      }
+    );
+    if (error) throw error;
+    if (seq !== saUsageDetailState.reqSeq) return;
+
+    saUsageDetailState.data = data || null;
+    renderSuperadminUsageDetailBody();
+  } catch (err) {
+    if (seq !== saUsageDetailState.reqSeq) return;
+    bodyEl.innerHTML = `<div class="list-empty" style="margin:0; padding:22px 14px; color:#ef4444;">${escapeHTML(
+      err?.message || "Could not load user usage details."
+    )}</div>`;
+  }
+}
+
+function getTargetUserBucketLimit(bucketKey, plan, bonusLookups, cfg) {
+  const effPlan = plan?.is_exempt
+    ? "unlimited"
+    : String(plan?.effective_plan || "free").toLowerCase();
+  if (plan?.is_exempt || effPlan === "unlimited") return -1;
+
+  const custom = plan?.custom_limits;
+  let limit;
+  if (custom && typeof custom === "object" && bucketKey in custom) {
+    limit = Number(custom[bucketKey]);
+  } else {
+    const tbl = effPlan === "pro" ? cfg.pro_limits : cfg.free_limits;
+    limit = Number(tbl?.[bucketKey] ?? -1);
+  }
+  if (!Number.isFinite(limit) || limit < 0) return -1;
+  if (bucketKey === "lookups" && cfg.contribution_bonus?.enabled) {
+    return limit + Math.max(0, Number(bonusLookups || 0));
+  }
+  return limit;
+}
+
+function renderSuperadminUsageDetailBody() {
+  const bodyEl = document.getElementById("sa-ud-body");
+  const titleEl = document.getElementById("sa-ud-title");
+  const subEl = document.getElementById("sa-ud-subtitle");
+  const d = saUsageDetailState.data;
+  if (!bodyEl || !d) return;
+
+  const user = d.user || {};
+  const plan = d.plan || {};
+  const bonusLookups = Math.max(0, Number(d.bonus_lookups || 0));
+  const todayRow = d.today || {};
+  const daily = Array.isArray(d.daily) ? d.daily : [];
+  const cfg = getUsagePlansConfig();
+
+  if (titleEl) {
+    saUsageDetailState.userName = user.name || saUsageDetailState.userName;
+    titleEl.textContent = saUsageDetailState.userName;
+  }
+  if (subEl) {
+    const officeTxt = user.branch_office_name || user.office_name || "";
+    subEl.innerHTML = `<span class="sa-user-info-item">${SA_ICON_ID}<span>${escapeHTML(
+      user.employee_id || "No ID"
+    )}</span></span><span>•</span><span>${escapeHTML(
+      user.designation || "Employee"
+    )}</span>${officeTxt ? `<span>• ${escapeHTML(officeTxt)}</span>` : ""}`;
+  }
+
+  // 1. Plan & Range Strip
+  const effPlan = plan.is_exempt
+    ? "unlimited"
+    : String(plan.effective_plan || "free");
+  const planCls =
+    effPlan === "unlimited"
+      ? "is-unlimited"
+      : effPlan === "pro"
+      ? "is-pro"
+      : "";
+  let planLabel =
+    effPlan === "unlimited"
+      ? plan.is_exempt
+        ? "🛡️ Exempt"
+        : "✓ Unlimited"
+      : effPlan === "pro"
+      ? "⭐ Pro"
+      : "Free";
+  if (effPlan === "pro" && plan.expires_at) {
+    planLabel += ` (till ${new Date(plan.expires_at).toLocaleDateString(
+      "en-IN",
+      { day: "numeric", month: "short" }
+    )})`;
+  }
+
+  const startTxt = formatSaIstDateShort(d.range_start);
+  const endTxt = formatSaIstDateShort(d.range_end);
+  const rangeLabel =
+    startTxt && endTxt && startTxt !== endTxt
+      ? `${startTxt} – ${endTxt} (IST)`
+      : `${startTxt || endTxt || "IST"} (IST)`;
+
+  const metaStripHtml = `
+    <div class="sa-ud-meta-strip">
+      <span class="sa-plan-pill ${planCls}">${escapeHTML(planLabel)}</span>
+      <span>${escapeHTML(rangeLabel)}${
+    bonusLookups > 0 ? ` • 🎁 +${bonusLookups} bonus` : ""
+  }</span>
+    </div>
+    ${
+      plan.payment_ref
+        ? `<div style="font-size:11.5px; color:var(--text-light); padding:0 2px;">💳 Ref: <b>${escapeHTML(
+            plan.payment_ref
+          )}</b></div>`
+        : ""
+    }`;
+
+  // 2. Today's Quota Status Bars
+  const todayUsedMap = {
+    lookups:
+      Number(todayRow.search_lookups || 0) +
+      Number(todayRow.directory_lookups || 0),
+    learn: Number(todayRow.learn_actions || 0),
+    ai_calls: Number(todayRow.ai_calls || 0),
+    ref_downloads: Number(todayRow.ref_downloads || 0),
+  };
+
+  const quotaBuckets = [
+    { key: "lookups", icon: "🔍", label: "Lookups" },
+    { key: "learn", icon: "🎓", label: "Learn & Quiz" },
+    { key: "ai_calls", icon: "✨", label: "AI Lookups" },
+    { key: "ref_downloads", icon: "📎", label: "Ref Files" },
+  ];
+
+  const quotaBarsHtml = `<div class="usage-bucket-list">${quotaBuckets
+    .map((b) => {
+      const used = todayUsedMap[b.key];
+      const limit = getTargetUserBucketLimit(b.key, plan, bonusLookups, cfg);
+      const unlimited = limit < 0;
+      const pct = unlimited
+        ? 100
+        : limit === 0
+        ? 100
+        : Math.min(100, Math.round((used / limit) * 100));
+      const exhausted = !unlimited && used >= limit;
+      const fillCls = unlimited
+        ? "is-unlimited"
+        : exhausted
+        ? "is-exhausted"
+        : pct >= 80
+        ? "is-warn"
+        : "";
+      const valTxt = unlimited
+        ? `${used} used • Unlimited`
+        : `${used} / ${limit}`;
+
+      return `
+        <div class="usage-bucket-row">
+          <div class="usage-bucket-head">
+            <span>${b.icon} ${b.label}</span>
+            <span class="usage-bucket-val ${
+              exhausted ? "is-exhausted" : ""
+            }">${escapeHTML(valTxt)}</span>
+          </div>
+          <div class="usage-bar-track">
+            <div class="usage-bar-fill ${fillCls}" style="width:${pct}%"></div>
+          </div>
+        </div>`;
+    })
+    .join("")}</div>`;
+
+  // 3. Period Aggregates & Area Seconds
+  let searchL = 0;
+  let dirL = 0;
+  let learnCnt = 0;
+  let aiCnt = 0;
+  let refCnt = 0;
+  let readsCnt = 0;
+  let writesCnt = 0;
+  let secsTotal = 0;
+  let egressKb = 0;
+  let activeDays = 0;
+  const areaTotals = {};
+
+  for (let i = 0; i < daily.length; i++) {
+    const r = daily[i];
+    const sL = Number(r.search_lookups || 0);
+    const dL = Number(r.directory_lookups || 0);
+    const lr = Number(r.learn_actions || 0);
+    const ai = Number(r.ai_calls || 0);
+    const rf = Number(r.ref_downloads || 0);
+    const rd = Number(r.server_reads || 0);
+    const wr = Number(r.db_writes || 0);
+    const sc = Number(r.active_seconds || 0);
+    const eg = Number(r.est_egress_kb || 0);
+
+    searchL += sL;
+    dirL += dL;
+    learnCnt += lr;
+    aiCnt += ai;
+    refCnt += rf;
+    readsCnt += rd;
+    writesCnt += wr;
+    secsTotal += sc;
+    egressKb += eg;
+
+    if (sL + dL + lr + ai + rf + sc + eg > 0) activeDays++;
+
+    if (r.area_seconds && typeof r.area_seconds === "object") {
+      Object.keys(r.area_seconds).forEach((k) => {
+        const v = Number(r.area_seconds[k] || 0);
+        if (v > 0) areaTotals[k] = (areaTotals[k] || 0) + v;
+      });
+    }
+  }
+
+  const totalLookups = searchL + dirL;
+  const periodKpiHtml = `
+    <div class="sa-usage-kpi-grid">
+      <div class="sa-usage-kpi-tile">
+        <span>🔍 Lookups</span>
+        <strong>${totalLookups.toLocaleString("en-IN")}</strong>
+        <small>${searchL} Search • ${dirL} Dir</small>
+      </div>
+      <div class="sa-usage-kpi-tile">
+        <span>⏱ Active Time</span>
+        <strong>${escapeHTML(formatSaDuration(secsTotal))}</strong>
+        <small>${activeDays} active ${activeDays === 1 ? "day" : "days"}</small>
+      </div>
+      <div class="sa-usage-kpi-tile is-egress">
+        <span>☁️ Est. Egress</span>
+        <strong>${escapeHTML(formatSaEgressKb(egressKb))}</strong>
+        <small>${readsCnt} reads • ${writesCnt} writes</small>
+      </div>
+      <div class="sa-usage-kpi-tile">
+        <span>🎓 Learn / AI / Files</span>
+        <strong>${learnCnt.toLocaleString("en-IN")} learn</strong>
+        <small>${aiCnt} AI • ${refCnt} files</small>
+      </div>
+    </div>`;
+
+  // 4. Time by Screen Bars
+  const areaEntries = Object.entries(areaTotals)
+    .filter(([, sec]) => sec > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const areaSum = areaEntries.reduce((acc, [, sec]) => acc + sec, 0);
+
+  let areaHtml = "";
+  if (areaEntries.length > 0 && areaSum > 0) {
+    areaHtml = `
+      <div class="cguide-section-label">⏱ Time by Screen</div>
+      <div class="sa-ud-area-list">
+        ${areaEntries
+          .map(([key, sec]) => {
+            const pct = Math.max(2, Math.round((sec / areaSum) * 100));
+            const label = SA_USAGE_AREA_LABELS[key] || key;
+            return `
+              <div class="sa-ud-area-row">
+                <div class="sa-ud-area-head">
+                  <span>${escapeHTML(label)}</span>
+                  <span>${escapeHTML(formatSaDuration(sec))} (${pct}%)</span>
+                </div>
+                <div class="usage-bar-track">
+                  <div class="usage-bar-fill" style="width:${pct}%"></div>
+                </div>
+              </div>`;
+          })
+          .join("")}
+      </div>`;
+  }
+
+  // 5. Day-by-Day Activity Log
+  const todayIso = String(d.today_ist || "");
+  let yestIso = "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(todayIso)) {
+    const [yy, mm, dd] = todayIso.split("-").map(Number);
+    yestIso = new Date(Date.UTC(yy, mm - 1, dd - 1)).toISOString().slice(0, 10);
+  }
+
+  const activeDailyRows = daily.filter(
+    (r) =>
+      Number(r.search_lookups || 0) +
+        Number(r.directory_lookups || 0) +
+        Number(r.learn_actions || 0) +
+        Number(r.ai_calls || 0) +
+        Number(r.ref_downloads || 0) +
+        Number(r.active_seconds || 0) +
+        Number(r.est_egress_kb || 0) >
+      0
+  );
+
+  const dailyLogHtml =
+    activeDailyRows.length === 0
+      ? `<div class="list-empty" style="margin:0; padding:18px 12px; font-size:12.5px;">No activity recorded in this period.</div>`
+      : `<div class="sa-ud-day-list">${activeDailyRows
+          .map((r) => {
+            const dateStr = formatSaIstDateShort(r.usage_date) || r.usage_date;
+            const dayTag =
+              r.usage_date === todayIso
+                ? " (Today)"
+                : r.usage_date === yestIso
+                ? " (Yesterday)"
+                : "";
+            const sL = Number(r.search_lookups || 0);
+            const dL = Number(r.directory_lookups || 0);
+            const lk = sL + dL;
+            const pills = [];
+            if (lk > 0) {
+              const split = sL > 0 && dL > 0 ? ` (${sL}S/${dL}D)` : "";
+              pills.push(`<span class="sa-meta-tag">🔍 ${lk}${split}</span>`);
+            }
+            if (Number(r.learn_actions || 0) > 0) {
+              pills.push(
+                `<span class="sa-meta-tag">🎓 ${Number(r.learn_actions)}</span>`
+              );
+            }
+            if (Number(r.ai_calls || 0) > 0) {
+              pills.push(
+                `<span class="sa-meta-tag">✨ ${Number(r.ai_calls)} AI</span>`
+              );
+            }
+            if (Number(r.ref_downloads || 0) > 0) {
+              pills.push(
+                `<span class="sa-meta-tag">📎 ${Number(r.ref_downloads)}</span>`
+              );
+            }
+            if (Number(r.est_egress_kb || 0) > 0) {
+              pills.push(
+                `<span class="sa-meta-tag">☁️ ${escapeHTML(
+                  formatSaEgressKb(r.est_egress_kb)
+                )}</span>`
+              );
+            }
+            const rwTotal =
+              Number(r.server_reads || 0) + Number(r.db_writes || 0);
+            if (rwTotal > 0) {
+              pills.push(
+                `<span class="sa-meta-tag">${Number(
+                  r.server_reads || 0
+                )}R/${Number(r.db_writes || 0)}W</span>`
+              );
+            }
+
+            return `
+              <div class="sa-ud-day-row">
+                <div class="sa-ud-day-head">
+                  <span>📅 ${escapeHTML(dateStr + dayTag)}</span>
+                  <span>⏱ ${escapeHTML(
+                    formatSaDuration(r.active_seconds || 0)
+                  )}</span>
+                </div>
+                ${
+                  pills.length > 0
+                    ? `<div class="sa-ud-day-pills">${pills.join("")}</div>`
+                    : ""
+                }
+              </div>`;
+          })
+          .join("")}</div>`;
+
+  bodyEl.innerHTML = `
+    ${metaStripHtml}
+    <div class="cguide-section-label">📊 Today's Quota Status</div>
+    ${quotaBarsHtml}
+    <div class="cguide-section-label">📈 Selected Period Summary</div>
+    ${periodKpiHtml}
+    ${areaHtml}
+    <div class="cguide-section-label">📅 Day-by-Day Activity</div>
+    ${dailyLogHtml}
+  `;
+  bodyEl.scrollTop = 0;
 }

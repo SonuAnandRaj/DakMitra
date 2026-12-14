@@ -1146,3 +1146,90 @@ body.keyboard-open .sa-bulk-action-bar {
 .sa-usage-inactive-list .sa-user-card {
   opacity: 0.86;
 }
+
+/* --- USER USAGE DETAILS MODAL --- */
+.sa-ud-subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-light);
+  margin-top: 2px;
+}
+
+.sa-ud-range-row {
+  flex-shrink: 0;
+  margin-bottom: 10px;
+}
+
+.sa-ud-meta-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 11px;
+  border-radius: 13px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-light);
+}
+
+.sa-ud-area-list,
+.sa-ud-day-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sa-ud-area-row,
+.sa-ud-day-row {
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sa-ud-area-head,
+.sa-ud-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sa-ud-area-head span:last-child,
+.sa-ud-day-head span:last-child {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-light);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sa-ud-day-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.sa-ud-footer {
+  gap: 8px;
+}
+
+.sa-ud-footer .dm-btn {
+  height: 44px;
+  padding: 0 12px;
+  font-size: 13px;
+  min-width: 0;
+}
