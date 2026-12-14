@@ -4210,8 +4210,8 @@ function evaluateContributorBadges(stats) {
 function renderContributorLevelPillHTML(points, includeTitle = false) {
   const info = getContributorLevelInfo(points);
   const label = includeTitle
-    ? `★ Lv ${info.level} • ${info.title}`
-    : `★ Lv ${info.level}`;
+    ? `★ Level ${info.level} • ${info.title}`
+    : `★ Level ${info.level}`;
   return `<span class="contrib-level-pill ${info.tierCls}">${escapeHTML(
     label
   )}</span>`;
@@ -4221,62 +4221,38 @@ function buildUserModalContributionHeaderHTML(profile) {
   const c = profile?._contributions;
   if (!c) return "";
   const pts = Number(c.total_points || 0);
+  const info = getContributorLevelInfo(pts);
+  const isSelf =
+    currentUserId &&
+    profile?.id &&
+    String(profile.id) === String(currentUserId);
+  const ownerArg = isSelf ? "" : escapeForOnclick(profile?.name || "");
   return `
     <div class="contrib-modal-level-row">
-      ${renderContributorLevelPillHTML(pts, true)}
+      <button
+        type="button"
+        class="contrib-level-pill is-tappable ${info.tierCls}"
+        onclick="openLevelCrestModal(${
+          info.level
+        }, { points: ${pts}, ownerName: '${ownerArg}' })"
+        title="Tap to inspect Level ${info.level} crest"
+      >★ Level ${info.level} • ${escapeHTML(info.title)}</button>
       <span class="contrib-metric-pill"><b>${pts.toLocaleString(
         "en-IN"
       )}</b> pts</span>
     </div>`;
 }
 
+function getLevelCrestImagePath(level) {
+  const lv = Math.min(10, Math.max(1, Number(level) || 1));
+  return `assets/badges/lv-${lv}.webp`;
+}
+
 function buildLevelCrestSVG(level, idSuffix = "sb") {
   const lv = Math.min(10, Math.max(1, Number(level) || 1));
-  const gradId = `dm-lv-grad-${idSuffix}-${lv}`;
-
-  let path = "";
-  let stops = "";
-  let textY = "16.5";
-
-  if (lv <= 2) {
-    // Lv 1-2: Circle Coin (Indigo)
-    path = "M16 3.8 A12.2 12.2 0 1 0 16 28.2 A12.2 12.2 0 1 0 16 3.8 Z";
-    stops = `<stop offset="0%" stop-color="#6366f1"/><stop offset="100%" stop-color="#4338ca"/>`;
-  } else if (lv <= 4) {
-    // Lv 3-4: Heraldic Shield (Emerald Teal)
-    path =
-      "M16 3.4 L26.6 7.4 V15.6 C26.6 22.1 21.8 26.8 16 29 C10.2 26.8 5.4 22.1 5.4 15.6 V7.4 Z";
-    stops = `<stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#0f766e"/>`;
-    textY = "16.1";
-  } else if (lv <= 6) {
-    // Lv 5-6: Hexagon (Ocean Blue)
-    path = "M16 3.5 L26.8 9.75 L26.8 22.25 L16 28.5 L5.2 22.25 L5.2 9.75 Z";
-    stops = `<stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#2563eb"/>`;
-  } else if (lv <= 8) {
-    // Lv 7-8: 8-Point Starburst (Warm Gold)
-    path =
-      "M16 2.8 L19.9 6.5 L25.3 6.7 L25.5 12.1 L29.2 16 L25.5 19.9 L25.3 25.3 L19.9 25.5 L16 29.2 L12.1 25.5 L6.7 25.3 L6.5 19.9 L2.8 16 L6.5 12.1 L6.7 6.7 L12.1 6.5 Z";
-    stops = `<stop offset="0%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#d97706"/>`;
-  } else if (lv === 9) {
-    // Lv 9: 10-Point Radiant Seal (Violet -> Rose)
-    path =
-      "M16 2.8 L19.3 5.9 L23.8 5.3 L24.6 9.8 L28.6 11.9 L26.6 16 L28.6 20.1 L24.6 22.2 L23.8 26.7 L19.3 26.1 L16 29.2 L12.7 26.1 L8.2 26.7 L7.4 22.2 L3.4 20.1 L5.4 16 L3.4 11.9 L7.4 9.8 L8.2 5.3 L12.7 5.9 Z";
-    stops = `<stop offset="0%" stop-color="#a855f7"/><stop offset="100%" stop-color="#ec4899"/>`;
-  } else {
-    // Lv 10: 12-Point Royal Seal (Indigo -> Rose -> Gold)
-    path =
-      "M16 2.7 L18.8 5.6 L22.7 4.5 L23.6 8.4 L27.5 9.4 L26.4 13.2 L29.3 16 L26.4 18.8 L27.5 22.6 L23.6 23.6 L22.7 27.5 L18.8 26.4 L16 29.3 L13.2 26.4 L9.3 27.5 L8.4 23.6 L4.5 22.6 L5.6 18.8 L2.7 16 L5.6 13.2 L4.5 9.4 L8.4 8.4 L9.3 4.5 L13.2 5.6 Z";
-    stops = `<stop offset="0%" stop-color="#4f46e5"/><stop offset="52%" stop-color="#ec4899"/><stop offset="100%" stop-color="#f59e0b"/>`;
-  }
-
-  const fontSize = lv >= 10 ? "11.5" : "13.5";
-
-  return `<svg viewBox="0 0 32 32" aria-hidden="true">
-    <defs><linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%">${stops}</linearGradient></defs>
-    <path d="${path}" fill="none" stroke="var(--crest-cutout, var(--card-bg))" stroke-width="4.2" stroke-linejoin="round"/>
-    <path d="${path}" fill="url(#${gradId})" stroke="rgba(255,255,255,0.28)" stroke-width="0.9" stroke-linejoin="round"/>
-    <text x="16" y="${textY}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="${fontSize}" font-weight="900" font-family="Inter, system-ui, sans-serif">${lv}</text>
-  </svg>`;
+  const src = getLevelCrestImagePath(lv);
+  const loading = idSuffix === "mb" ? "lazy" : "eager";
+  return `<img class="level-crest-img" src="${src}" alt="" aria-hidden="true" width="256" height="256" loading="${loading}" decoding="async" draggable="false" />`;
 }
 
 function buildUserModalBadgesHTML(profile) {
@@ -4630,7 +4606,7 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
   }
 
   const nextLineLeft = lv.nextLevel
-    ? `Next: Lv ${lv.nextLevel} ${lv.nextTitle}`
+    ? `Next: Level ${lv.nextLevel} • ${lv.nextTitle}`
     : "Max Level Reached";
   const nextLineRight = lv.nextLevel
     ? `${lv.remainingPts.toLocaleString("en-IN")} pts to go`
@@ -4644,13 +4620,16 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
         onclick="toggleProfileContributionsCard()"
         title="Tap to show or hide contribution details"
       >
-        <div class="contrib-level-hero-top">
-        <div class="contrib-level-identity">
-        <div class="contrib-level-crest">${buildLevelCrestSVG(
-          lv.level,
-          "pf"
-        )}</div>
-        <div class="contrib-level-title-wrap">
+      <div class="contrib-level-hero-top">
+      <div class="contrib-level-identity">
+      <button
+        type="button"
+        class="contrib-level-crest is-tappable"
+        onclick="event.stopPropagation(); openLevelCrestModal(${lv.level})"
+        title="Tap to view Level ${lv.level} crest in large"
+        aria-label="View Level ${lv.level} crest in large"
+      >${buildLevelCrestSVG(lv.level, "pf")}</button>
+      <div class="contrib-level-title-wrap">
               <strong>${escapeHTML(lv.title)}</strong>
               <span>Level ${lv.level} of 10</span>
             </div>
@@ -4898,9 +4877,9 @@ function buildContribPodiumCardHTML(row, rankNum) {
       </div>
       <div class="contrib-podium-name">${escapeHTML(shortName)}</div>
       <div class="contrib-podium-pts">${pts.toLocaleString("en-IN")} pts</div>
-      <div class="contrib-podium-lvl">${isMe ? "You • " : ""}Lv ${
-    lv.level
-  }</div>
+      <div class="contrib-podium-lvl">${
+        isMe ? `You • Lv ${lv.level}` : `Level ${lv.level}`
+      }</div>
     </div>`;
 }
 
@@ -5069,10 +5048,10 @@ function renderContributorsLeaderboardRows(rows, isOffline = false) {
         <div class="contrib-my-rank-left">
           <span class="contrib-my-rank-badge">#${rank} / ${total}</span>
           <div class="contrib-my-rank-text">
-            Your Rank ${isOffline ? "(Offline cache)" : ""}
-            <span>${myPts.toLocaleString("en-IN")} pts • Lv ${
+          Your Rank ${isOffline ? "(Offline cache)" : ""}
+          <span>${myPts.toLocaleString("en-IN")} pts • Level ${
       myLv.level
-    } ${escapeHTML(myLv.title)}</span>
+    } • ${escapeHTML(myLv.title)}</span>
           </div>
         </div>
         ${showJump ? `<span class="contrib-my-rank-cta">Jump ↓</span>` : ""}
@@ -5424,35 +5403,44 @@ function renderContribGuideLevelsTabHTML(myStats) {
         : `${item.minPts.toLocaleString("en-IN")} pts`;
 
     return `
-      <div class="cguide-level-row ${isCurrent ? "is-current" : ""} ${
-      isReached ? "is-reached" : ""
-    }">
-        <div class="cguide-level-crest" aria-hidden="true">${buildLevelCrestSVG(
-          item.level,
-          "cg"
-        )}</div>
-        <div class="cguide-level-info">
-          <div class="cguide-level-title-row">
-            <strong>Lv ${item.level} • ${escapeHTML(item.title)}</strong>
-            ${
-              isCurrent
-                ? `<span class="member-you-badge">Current</span>`
-                : isReached
-                ? `<span class="cguide-reached-check" aria-label="Reached">✓</span>`
-                : ""
-            }
+        <div
+          class="cguide-level-row is-clickable ${
+            isCurrent ? "is-current" : ""
+          } ${isReached ? "is-reached" : ""}"
+          role="button"
+          tabindex="0"
+          onclick="openLevelCrestModal(${item.level})"
+          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLevelCrestModal(${
+            item.level
+          });}"
+          title="Tap to inspect Level ${item.level} crest"
+        >
+          <div class="cguide-level-crest" aria-hidden="true">${buildLevelCrestSVG(
+            item.level,
+            "cg"
+          )}</div>
+          <div class="cguide-level-info">
+            <div class="cguide-level-title-row">
+              <strong>Level ${item.level} • ${escapeHTML(item.title)}</strong>
+              ${
+                isCurrent
+                  ? `<span class="member-you-badge">Current</span>`
+                  : isReached
+                  ? `<span class="cguide-reached-check" aria-label="Reached">✓</span>`
+                  : ""
+              }
+            </div>
+            <span>${escapeHTML(crestShape)}</span>
           </div>
-          <span>${escapeHTML(crestShape)}</span>
-        </div>
-        <span class="cguide-level-pts">${escapeHTML(ptsText)}</span>
-      </div>`;
+          <span class="cguide-level-pts">${escapeHTML(ptsText)}</span>
+        </div>`;
   }).join("");
 
   return `
-    <div class="cguide-intro-box">
-      Your <b>Level Crest</b> evolves in shape and color as you climb from <b>Level 1 to Level 10</b>, and displays right on your Sidebar avatar and Profile.
-    </div>
-    <div class="cguide-level-list">${rowsHtml}</div>`;
+      <div class="cguide-intro-box">
+        Your <b>Level Crest</b> evolves in shape and color from <b>Level 1 to Level 10</b>. Tap any level below to inspect its crest up close.
+      </div>
+      <div class="cguide-level-list">${rowsHtml}</div>`;
 }
 
 function renderContribGuideBody() {
@@ -5467,6 +5455,215 @@ function renderContribGuideBody() {
   } else {
     bodyEl.innerHTML = renderContribGuidePointsTabHTML();
   }
+}
+
+// --- LEVEL CREST SHOWCASE MODAL (LARGE PREVIEW + SWIPE) ---
+const levelCrestModalState = {
+  level: 1,
+  ownerName: "",
+  ownerPoints: null,
+  swipeBound: false,
+  keyBound: false,
+};
+
+function bindLevelCrestShowcaseControls() {
+  const stage = document.getElementById("level-crest-stage");
+  if (stage && !levelCrestModalState.swipeBound) {
+    levelCrestModalState.swipeBound = true;
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+
+    stage.addEventListener(
+      "touchstart",
+      (e) => {
+        if (e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        tracking = true;
+      },
+      { passive: true }
+    );
+
+    stage.addEventListener(
+      "touchend",
+      (e) => {
+        if (!tracking || !e.changedTouches.length) return;
+        tracking = false;
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = e.changedTouches[0].clientY - startY;
+        if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          stepLevelCrestModal(dx < 0 ? 1 : -1);
+        }
+      },
+      { passive: true }
+    );
+
+    stage.addEventListener(
+      "touchcancel",
+      () => {
+        tracking = false;
+      },
+      { passive: true }
+    );
+  }
+
+  if (!levelCrestModalState.keyBound) {
+    levelCrestModalState.keyBound = true;
+    document.addEventListener("keydown", (e) => {
+      if (
+        !document
+          .getElementById("level-crest-modal-overlay")
+          ?.classList.contains("show")
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepLevelCrestModal(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepLevelCrestModal(1);
+      }
+    });
+  }
+}
+
+function openLevelCrestModal(level = 1, options = null) {
+  window.ensureModalMounted?.("level-crest-modal-overlay");
+  bindLevelCrestShowcaseControls();
+
+  levelCrestModalState.level = Math.min(10, Math.max(1, Number(level) || 1));
+  levelCrestModalState.ownerName = String(options?.ownerName || "").trim();
+  levelCrestModalState.ownerPoints =
+    typeof options?.points === "number" && Number.isFinite(options.points)
+      ? options.points
+      : null;
+
+  renderLevelCrestModalBody("none");
+  document.getElementById("level-crest-modal-overlay")?.classList.add("show");
+  if (navigator.vibrate) navigator.vibrate(14);
+}
+
+function closeLevelCrestModal() {
+  document
+    .getElementById("level-crest-modal-overlay")
+    ?.classList.remove("show");
+}
+
+function stepLevelCrestModal(delta) {
+  const next = Math.min(10, Math.max(1, levelCrestModalState.level + delta));
+  if (next === levelCrestModalState.level) return;
+  levelCrestModalState.level = next;
+  if (navigator.vibrate) navigator.vibrate(12);
+  renderLevelCrestModalBody(delta > 0 ? "next" : "prev");
+}
+
+function jumpToLevelCrest(targetLevel) {
+  const next = Math.min(10, Math.max(1, Number(targetLevel) || 1));
+  if (next === levelCrestModalState.level) return;
+  const dir = next > levelCrestModalState.level ? "next" : "prev";
+  levelCrestModalState.level = next;
+  if (navigator.vibrate) navigator.vibrate(12);
+  renderLevelCrestModalBody(dir);
+}
+
+function renderLevelCrestModalBody(animDir = "none") {
+  const lv = levelCrestModalState.level;
+  const item = CONTRIB_LEVELS[lv - 1] || CONTRIB_LEVELS[0];
+  const nextItem = CONTRIB_LEVELS[lv] || null;
+  const tier = getProfileHeroLevelTier(lv);
+  const shape = getContribLevelCrestMeta(lv);
+
+  const cardEl = document.getElementById("level-crest-card");
+  const counterEl = document.getElementById("level-crest-counter");
+  const svgWrap = document.getElementById("level-crest-svg-wrap");
+  const titleEl = document.getElementById("level-crest-title");
+  const shapeEl = document.getElementById("level-crest-shape");
+  const statusEl = document.getElementById("level-crest-status");
+  const ptsEl = document.getElementById("level-crest-pts");
+  const dotsEl = document.getElementById("level-crest-dots");
+  const prevBtn = document.getElementById("level-crest-prev-btn");
+  const nextBtn = document.getElementById("level-crest-next-btn");
+
+  if (cardEl) cardEl.setAttribute("data-level-tier", String(tier));
+  if (counterEl) counterEl.textContent = `Level ${lv} of 10`;
+  if (titleEl) titleEl.textContent = `Level ${lv} • ${item.title}`;
+  if (shapeEl) shapeEl.textContent = shape;
+
+  if (svgWrap) {
+    svgWrap.innerHTML = buildLevelCrestSVG(lv, "sc");
+    svgWrap.classList.remove("is-slide-next", "is-slide-prev");
+    if (animDir === "next" || animDir === "prev") {
+      void svgWrap.offsetWidth;
+      svgWrap.classList.add(
+        animDir === "next" ? "is-slide-next" : "is-slide-prev"
+      );
+    }
+    [lv - 1, lv + 1].forEach((adj) => {
+      if (adj >= 1 && adj <= 10) {
+        const pre = new Image();
+        pre.src = getLevelCrestImagePath(adj);
+      }
+    });
+  }
+
+  const refPts =
+    levelCrestModalState.ownerPoints !== null
+      ? levelCrestModalState.ownerPoints
+      : getCachedMyContribSnapshot()?.total_points ?? null;
+  const ownerShort = levelCrestModalState.ownerName
+    ? levelCrestModalState.ownerName.split(/\s+/)[0]
+    : "";
+
+  if (statusEl) {
+    let statusText = "Milestone Crest";
+    let statusCls = "";
+    if (refPts !== null) {
+      const refLv = getContributorLevelInfo(refPts);
+      if (refLv.level === lv) {
+        statusText = ownerShort
+          ? `${ownerShort}'s Current Level`
+          : "★ Current Level";
+        statusCls = "is-current";
+      } else if (refLv.level > lv) {
+        statusText = ownerShort ? `✓ Unlocked by ${ownerShort}` : "✓ Unlocked";
+        statusCls = "is-unlocked";
+      } else {
+        const gap = Math.max(0, item.minPts - Number(refPts));
+        statusText = `🔒 ${gap.toLocaleString("en-IN")} pts to unlock`;
+        statusCls = "is-locked";
+      }
+    }
+    statusEl.className = ["crest-showcase-status", statusCls]
+      .filter(Boolean)
+      .join(" ");
+    statusEl.textContent = statusText;
+  }
+
+  if (ptsEl) {
+    ptsEl.textContent = nextItem
+      ? `${item.minPts.toLocaleString("en-IN")} – ${(
+          nextItem.minPts - 1
+        ).toLocaleString("en-IN")} pts`
+      : `${item.minPts.toLocaleString("en-IN")}+ pts`;
+  }
+
+  if (dotsEl) {
+    dotsEl.innerHTML = CONTRIB_LEVELS.map((l) => {
+      const active = l.level === lv;
+      return `<button
+        type="button"
+        class="crest-showcase-dot ${active ? "active" : ""}"
+        onclick="jumpToLevelCrest(${l.level})"
+        aria-label="View Level ${l.level}"
+        aria-selected="${active ? "true" : "false"}"
+      ></button>`;
+    }).join("");
+  }
+
+  if (prevBtn) prevBtn.disabled = lv <= 1;
+  if (nextBtn) nextBtn.disabled = lv >= 10;
 }
 
 // =========================================================

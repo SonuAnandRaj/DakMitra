@@ -1,4 +1,4 @@
-const CACHE_NAME = "po-directory-v103";
+const CACHE_NAME = "po-directory-v104";
 const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
 const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v3";
 
@@ -35,6 +35,16 @@ const LOCAL_ASSETS = [
   "./js/13-superadmin.js",
   "./js/14-ref-viewer.js",
   "./js/10-settings-boot.js",
+  "./assets/badges/lv-1.webp",
+  "./assets/badges/lv-2.webp",
+  "./assets/badges/lv-3.webp",
+  "./assets/badges/lv-4.webp",
+  "./assets/badges/lv-5.webp",
+  "./assets/badges/lv-6.webp",
+  "./assets/badges/lv-7.webp",
+  "./assets/badges/lv-8.webp",
+  "./assets/badges/lv-9.webp",
+  "./assets/badges/lv-10.webp",
 ];
 
 const CDN_ASSETS = [

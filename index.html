@@ -9572,6 +9572,80 @@
       </template>
     </div>
 
+    <!-- LEVEL CREST SHOWCASE MODAL (LARGE PREVIEW + SWIPE) -->
+    <div
+      id="level-crest-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeLevelCrestModal();"
+    >
+      <template>
+        <div id="level-crest-card" class="modal-card crest-showcase-card">
+          <div class="crest-showcase-top">
+            <span id="level-crest-counter" class="crest-showcase-counter">
+              Level 1 of 10
+            </span>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeLevelCrestModal()"
+              title="Close"
+              aria-label="Close Crest Showcase"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div id="level-crest-stage" class="crest-showcase-stage">
+            <div class="crest-showcase-spotlight" aria-hidden="true"></div>
+            <div
+              id="level-crest-svg-wrap"
+              class="crest-showcase-svg-wrap"
+            ></div>
+            <h3 id="level-crest-title" class="crest-showcase-title">
+              Level 1 • Dak Runner
+            </h3>
+            <div id="level-crest-shape" class="crest-showcase-shape">
+              Indigo Coin
+            </div>
+            <div class="crest-showcase-meta-row">
+              <span
+                id="level-crest-status"
+                class="crest-showcase-status"
+              ></span>
+              <span id="level-crest-pts" class="crest-showcase-pts"></span>
+            </div>
+          </div>
+
+          <div
+            id="level-crest-dots"
+            class="crest-showcase-dots"
+            role="tablist"
+            aria-label="Jump to level crest"
+          ></div>
+
+          <div class="crest-showcase-nav">
+            <button
+              type="button"
+              id="level-crest-prev-btn"
+              class="dm-btn dm-btn-secondary dm-btn-sm"
+              onclick="stepLevelCrestModal(-1)"
+            >
+              ‹ Prev
+            </button>
+            <span class="crest-showcase-swipe-hint">Swipe ‹ ›</span>
+            <button
+              type="button"
+              id="level-crest-next-btn"
+              class="dm-btn dm-btn-secondary dm-btn-sm"
+              onclick="stepLevelCrestModal(1)"
+            >
+              Next ›
+            </button>
+          </div>
+        </div>
+      </template>
+    </div>
+
     <!-- DAILY QUOTA & PLAN UPGRADE MODAL -->
     <div
       id="quota-plan-modal-overlay"
