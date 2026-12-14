@@ -585,6 +585,7 @@ input[type="search"]::-webkit-search-results-decoration {
 
 .sidebar-level-badge {
   --crest-cutout: var(--card-bg);
+  --badge-ring-color: var(--primary);
   position: absolute;
   right: -6px;
   bottom: -6px;
@@ -596,13 +597,26 @@ input[type="search"]::-webkit-search-results-decoration {
   justify-content: center;
   pointer-events: none;
   filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.32));
-  transform: scale(0.6) rotate(-14deg);
+  transform: scale(0.2) translate3d(0, 8px, 0) rotate(-32deg);
   opacity: 0;
-  transition: transform 0.36s var(--dm-ease-spring) 0.14s,
-    opacity 0.22s ease 0.14s;
+  will-change: transform, opacity;
+}
+
+.sidebar-level-badge::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid var(--badge-ring-color);
+  opacity: 0;
+  transform: scale(0.65);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .sidebar-level-badge svg {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   display: block;
@@ -610,15 +624,61 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .sidebar.open .sidebar-level-badge {
-  transform: scale(1) rotate(0deg);
-  opacity: 1;
+  animation: sidebarBadgePopIn 0.8s var(--dm-ease-smooth) 0.24s both;
+}
+
+.sidebar.open .sidebar-level-badge::after {
+  animation: sidebarBadgeHalo 0.75s var(--dm-ease-smooth) 0.48s both;
+}
+
+@keyframes sidebarBadgePopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) translate3d(0, 8px, 0) rotate(-32deg);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.24) translate3d(0, -2px, 0) rotate(10deg);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(0.93) translate3d(0, 0, 0) rotate(-4deg);
+  }
+  88% {
+    opacity: 1;
+    transform: scale(1.05) translate3d(0, 0, 0) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes sidebarBadgeHalo {
+  0% {
+    opacity: 0.8;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
 }
 
 .sidebar-profile-row:hover .sidebar-level-badge {
   --crest-cutout: var(--btn-secondary);
 }
 
+.sidebar-level-badge.is-tier-mid {
+  --badge-ring-color: #10b981;
+}
+
+.sidebar-level-badge.is-tier-high {
+  --badge-ring-color: #f59e0b;
+}
+
 .sidebar-level-badge.is-tier-legend {
+  --badge-ring-color: #ec4899;
   filter: drop-shadow(0 3px 8px rgba(245, 158, 11, 0.52));
 }
 

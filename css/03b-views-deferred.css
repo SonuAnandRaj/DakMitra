@@ -1435,10 +1435,6 @@ body.keyboard-open .quick-delete-selected-chips.is-expanded {
   z-index: 50;
 }
 
-body:not(.keyboard-open) #view-profile.active:has(.autocomplete-dropdown.show) {
-  padding-bottom: 240px;
-}
-
 .profile-edit-header {
   display: flex;
   align-items: center;
@@ -2158,8 +2154,7 @@ body:not(.keyboard-open) #view-profile.active:has(.autocomplete-dropdown.show) {
 }
 
 /* Remove bottom-nav clearance inside active inner scrollers while keyboard is open */
-body.keyboard-open .results-container-scroll,
-body.keyboard-open #view-profile.active {
+body.keyboard-open .results-container-scroll {
   padding-bottom: 16px;
 }
 
@@ -3981,7 +3976,8 @@ table.data-table.dir-table tbody tr.dir-table-row.selected-chip td {
 
 #view-settings #settings-display-area,
 #view-upload #upload-display-area,
-#view-help #help-display-area {
+#view-help #help-display-area,
+#view-profile #profile-display-area {
   overflow-y: auto;
   overflow-x: hidden;
   border: none;
@@ -3991,16 +3987,20 @@ table.data-table.dir-table tbody tr.dir-table-row.selected-chip td {
   padding: 2px 2px 52px;
 }
 
-/* Prevent bottom-row autocomplete dropdown from clipping inside Upload scroll container */
+/* Prevent bottom-row autocomplete dropdown from clipping inside Upload & Profile scroll containers */
 body:not(.keyboard-open)
   #view-upload
-  #upload-display-area:has(.autocomplete-dropdown.show) {
-  padding-bottom: 220px;
+  #upload-display-area:has(.autocomplete-dropdown.show),
+body:not(.keyboard-open)
+  #view-profile
+  #profile-display-area:has(.autocomplete-dropdown.show) {
+  padding-bottom: 240px;
 }
 
 body.keyboard-open #view-settings #settings-display-area,
 body.keyboard-open #view-upload #upload-display-area,
-body.keyboard-open #view-help #help-display-area {
+body.keyboard-open #view-help #help-display-area,
+body.keyboard-open #view-profile #profile-display-area {
   padding-bottom: 16px;
 }
 

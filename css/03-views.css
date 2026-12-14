@@ -12,22 +12,12 @@
 #view-feedback.active,
 #view-settings.active,
 #view-upload.active,
-#view-help.active {
+#view-help.active,
+#view-profile.active {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-}
-
-#view-profile.active {
-  display: block;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
-  padding-bottom: 52px;
 }
 
 /* Flex scroll-area rule */
@@ -39,7 +29,8 @@
 #view-feedback #feedback-display-area,
 #view-settings #settings-display-area,
 #view-upload #upload-display-area,
-#view-help #help-display-area {
+#view-help #help-display-area,
+#view-profile #profile-display-area {
   flex: 1;
   min-height: 0;
   max-height: none !important;

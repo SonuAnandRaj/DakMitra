@@ -614,7 +614,7 @@ const VIEW_SCROLL_CONTAINERS = {
   upload: ["#upload-display-area"],
   help: ["#help-display-area"],
   superadmin: ["#superadmin-display-area"],
-  profile: ["#view-profile"],
+  profile: ["#profile-display-area"],
   learn: ["#learn-display-area"],
 };
 
@@ -3152,6 +3152,20 @@ const membersHeroController = createCollapsibleHero(
   }
 );
 
+const profileHeroController = createCollapsibleHero(
+  "profile-display-area",
+  "profile-hero-collapse-wrap",
+  () => {
+    const activeWrap = document.activeElement?.closest?.(
+      ".autocomplete-wrapper"
+    );
+    if (!activeWrap) {
+      closeAllDropdowns();
+    }
+  },
+  { collapseAccum: 110, minScrollTop: 70 }
+);
+
 let feedbackHeroController = NOOP_HERO_CTRL;
 let superadminHeroController = NOOP_HERO_CTRL;
 
@@ -3265,12 +3279,22 @@ function filterHelpGuide(resetScroll = false) {
   const swipeArea = document.getElementById("dashboard-view");
   if (!swipeArea) return;
 
+  function hasBlockingOverlay() {
+    return Boolean(
+      document.getElementById("sidebar")?.classList.contains("open") ||
+        document.querySelector(".modal-overlay.show") ||
+        document
+          .getElementById("directory-floating-bar")
+          ?.classList.contains("open")
+    );
+  }
+
   function isInsideHorizontalScroller(target) {
     if (!(target instanceof Element)) return false;
 
     if (
       target.closest(
-        ".dir-filter-bar, .dir-filter-chips, .quick-delete-selected-chips, .learn-flashcard-stage, #top-profile-btn, input, textarea, select"
+        "#sidebar, #sidebar-overlay, .dir-filter-bar, .dir-filter-chips, .quick-delete-selected-chips, .learn-flashcard-stage, #top-profile-btn, input, textarea, select"
       )
     ) {
       return true;
@@ -3293,7 +3317,7 @@ function filterHelpGuide(resetScroll = false) {
   swipeArea.addEventListener(
     "touchstart",
     (e) => {
-      if (e.touches.length !== 1) {
+      if (e.touches.length !== 1 || hasBlockingOverlay()) {
         ignoreSwipe = true;
         return;
       }
@@ -3521,6 +3545,7 @@ function filterHelpGuide(resetScroll = false) {
       }
 
       if (axis !== "x") return;
+      if (e.cancelable) e.preventDefault();
       const width = sidebarEl.offsetWidth || 280;
       const clamped = Math.min(0, Math.max(-width, dx));
       lastDx = clamped;
@@ -3530,7 +3555,7 @@ function filterHelpGuide(resetScroll = false) {
       );
     };
 
-    const onCloseTouchEnd = (cancelled = false) => {
+    const onCloseTouchEnd = (e, cancelled = false) => {
       if (!tracking) return;
       const wasHorizontal = axis === "x";
       const finalDx = lastDx;
@@ -3539,6 +3564,7 @@ function filterHelpGuide(resetScroll = false) {
       axis = null;
 
       if (!wasHorizontal) return;
+      e?.stopPropagation?.();
 
       sidebarEl.style.transition = "";
       sidebarEl.style.transform = "";
@@ -3557,11 +3583,11 @@ function filterHelpGuide(resetScroll = false) {
 
     [sidebarEl, overlayEl].forEach((el) => {
       el.addEventListener("touchstart", onCloseTouchStart, { passive: true });
-      el.addEventListener("touchmove", onCloseTouchMove, { passive: true });
-      el.addEventListener("touchend", () => onCloseTouchEnd(false), {
+      el.addEventListener("touchmove", onCloseTouchMove, { passive: false });
+      el.addEventListener("touchend", (e) => onCloseTouchEnd(e, false), {
         passive: true,
       });
-      el.addEventListener("touchcancel", () => onCloseTouchEnd(true), {
+      el.addEventListener("touchcancel", (e) => onCloseTouchEnd(e, true), {
         passive: true,
       });
     });
