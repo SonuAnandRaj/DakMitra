@@ -3120,6 +3120,16 @@
 
                 <button
                   type="button"
+                  id="search-chip-my-office"
+                  class="dir-filter-chip is-priority hidden"
+                  onclick="toggleSearchMyOfficeChip()"
+                  title="Filter results to your assigned office"
+                >
+                  <span>🏢 My Office</span>
+                </button>
+
+                <button
+                  type="button"
                   id="search-chip-verified"
                   class="dir-filter-chip is-verified"
                   onclick="toggleSearchFilterChip('verified')"
@@ -3583,6 +3593,16 @@
                 >
                   <span>All</span>
                   <span class="dir-chip-count" id="dir-count-all">0</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="dir-chip-my-office"
+                  class="dir-filter-chip is-priority hidden"
+                  onclick="toggleDirectoryMyOfficeChip()"
+                  title="Filter directory to your assigned office"
+                >
+                  <span>🏢 My Office</span>
                 </button>
 
                 <button

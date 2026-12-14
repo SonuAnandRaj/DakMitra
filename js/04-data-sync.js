@@ -945,11 +945,12 @@ function seedPrefetchedServerSyncMeta(rawMap) {
   }
 }
 
-// --- OFFICE ADMIN IN-APP NOTIFICATIONS (BADGES & DEBOUNCED REALTIME TOASTS) ---
+// --- MY OFFICE IN-APP NOTIFICATIONS (BADGES & DEBOUNCED REALTIME TOASTS) ---
 const OFFICE_ACTIVITY_SEEN_PREFIX = "dakmitra_oa_seen_at_";
 const officeAdminNotifState = {
   pendingCount: 0,
   unreadChangesCount: 0,
+  votedRequestIds: new Set(),
   toastTimer: null,
   queuedRequests: [],
   queuedChanges: [],
@@ -984,12 +985,14 @@ function setOfficeActivitySeenAt(isoStr = null) {
 }
 
 function updateOfficeAdminNotifBadges() {
-  const isOfficeAdminActive =
-    !isCurrentUserSuperadmin && Boolean(currentUserOfficeAdminId);
-  const pending = isOfficeAdminActive
+  const trackedOfficeId =
+    typeof getTrackedOfficeId === "function" ? getTrackedOfficeId() : null;
+  const isOfficeNotifActive =
+    !isCurrentUserSuperadmin && Boolean(trackedOfficeId);
+  const pending = isOfficeNotifActive
     ? Math.max(0, Number(officeAdminNotifState.pendingCount || 0))
     : 0;
-  const unread = isOfficeAdminActive
+  const unread = isOfficeNotifActive
     ? Math.max(0, Number(officeAdminNotifState.unreadChangesCount || 0))
     : 0;
   const total = pending + unread;
@@ -1000,25 +1003,25 @@ function updateOfficeAdminNotifBadges() {
   const botApprBadge = document.getElementById("bottom-approvals-badge");
 
   if (bellBtn) {
-    bellBtn.classList.toggle("hidden", !isOfficeAdminActive);
+    bellBtn.classList.toggle("hidden", !isOfficeNotifActive);
     bellBtn.classList.toggle("has-unread", total > 0);
   }
   if (bellBadge) {
     bellBadge.textContent = total > 99 ? "99+" : String(total);
-    bellBadge.classList.toggle("hidden", !isOfficeAdminActive || total === 0);
+    bellBadge.classList.toggle("hidden", !isOfficeNotifActive || total === 0);
   }
   if (sideApprBadge) {
     sideApprBadge.textContent = pending > 99 ? "99+" : String(pending);
     sideApprBadge.classList.toggle(
       "hidden",
-      !isOfficeAdminActive || pending === 0
+      !isOfficeNotifActive || pending === 0
     );
   }
   if (botApprBadge) {
     botApprBadge.textContent = pending > 99 ? "99+" : String(pending);
     botApprBadge.classList.toggle(
       "hidden",
-      !isOfficeAdminActive || pending === 0
+      !isOfficeNotifActive || pending === 0
     );
   }
   window.fitAppBarTitle?.();
@@ -1026,7 +1029,9 @@ function updateOfficeAdminNotifBadges() {
 
 function applyOfficeAdminBootCounts(bootState) {
   if (!bootState || typeof bootState !== "object") return;
-  if (!isCurrentUserSuperadmin && currentUserOfficeAdminId) {
+  const trackedOfficeId =
+    typeof getTrackedOfficeId === "function" ? getTrackedOfficeId() : null;
+  if (!isCurrentUserSuperadmin && trackedOfficeId) {
     officeAdminNotifState.pendingCount = Math.max(
       0,
       Number(bootState.office_pending_count || 0)
@@ -1047,9 +1052,45 @@ function resetOfficeAdminNotifState() {
   officeAdminNotifState.toastTimer = null;
   officeAdminNotifState.pendingCount = 0;
   officeAdminNotifState.unreadChangesCount = 0;
+  officeAdminNotifState.votedRequestIds.clear();
   officeAdminNotifState.queuedRequests = [];
   officeAdminNotifState.queuedChanges = [];
   updateOfficeAdminNotifBadges();
+}
+
+function refreshOfficeNotifStateAfterOfficeChange() {
+  if (typeof officeActivityModalState !== "undefined") {
+    officeActivityModalState.loaded = false;
+    officeActivityModalState.pending = [];
+    officeActivityModalState.changes = [];
+  }
+  officeAdminNotifState.pendingCount = 0;
+  officeAdminNotifState.unreadChangesCount = 0;
+  officeAdminNotifState.votedRequestIds.clear();
+  updateOfficeAdminNotifBadges();
+
+  if (typeof updateSearchUniversalFilterUI === "function") {
+    updateSearchUniversalFilterUI();
+  }
+  if (typeof syncDirectoryMyOfficeChipUI === "function") {
+    syncDirectoryMyOfficeChipUI();
+  }
+  if (typeof syncApprovalsFilterUI === "function") {
+    syncApprovalsFilterUI();
+  }
+
+  const trackedId =
+    typeof getTrackedOfficeId === "function" ? getTrackedOfficeId() : null;
+  if (
+    navigator.onLine &&
+    supabaseClient &&
+    !isCurrentUserSuperadmin &&
+    trackedId
+  ) {
+    fetchBootState().then((bootState) => {
+      if (bootState) applyOfficeAdminBootCounts(bootState);
+    });
+  }
 }
 
 function flushOfficeAdminToastQueue() {
@@ -1059,7 +1100,7 @@ function flushOfficeAdminToastQueue() {
   if (reqs.length === 0 && chgs.length === 0) return;
 
   const offName =
-    getDeliveryOfficeById(currentUserOfficeAdminId)?.office_name ||
+    (typeof getTrackedOfficeName === "function" && getTrackedOfficeName()) ||
     "your office";
 
   if (reqs.length > 0 && chgs.length === 0) {
@@ -1103,8 +1144,9 @@ function scheduleOfficeAdminToastFlush() {
 }
 
 function notifyOfficeAdminRealtimePostOffice(eventType, payload) {
-  if (isCurrentUserSuperadmin || !currentUserOfficeAdminId) return;
-  const myOffId = Number(currentUserOfficeAdminId);
+  const myOffId =
+    typeof getTrackedOfficeId === "function" ? getTrackedOfficeId() : null;
+  if (isCurrentUserSuperadmin || !myOffId) return;
   const n = payload?.new || null;
   const o = payload?.old || null;
 
@@ -1160,8 +1202,9 @@ function notifyOfficeAdminRealtimePostOffice(eventType, payload) {
 }
 
 function notifyOfficeAdminRealtimeEditRequest(payload) {
-  if (isCurrentUserSuperadmin || !currentUserOfficeAdminId) return;
-  const myOffId = Number(currentUserOfficeAdminId);
+  const myOffId =
+    typeof getTrackedOfficeId === "function" ? getTrackedOfficeId() : null;
+  if (isCurrentUserSuperadmin || !myOffId) return;
   const ev = payload?.eventType;
   const n = payload?.new || null;
   const o = payload?.old || null;
@@ -1179,10 +1222,14 @@ function notifyOfficeAdminRealtimeEditRequest(payload) {
     return false;
   };
 
+  const targetRow = n || o;
+  const isOwnReq =
+    String(targetRow?.requested_by || "") === String(currentUserId || "");
+
   const isMyNewPending =
     ev === "INSERT" &&
     n?.status === "PENDING" &&
-    String(n?.requested_by || "") !== String(currentUserId || "") &&
+    !isOwnReq &&
     touchesMyOffice(n);
 
   if (isMyNewPending) {
@@ -1208,17 +1255,23 @@ function notifyOfficeAdminRealtimeEditRequest(payload) {
     (ev === "UPDATE" && o?.status === "PENDING" && n?.status !== "PENDING") ||
     (ev === "DELETE" && o?.status === "PENDING")
   ) {
-    if (touchesMyOffice(n || o)) {
-      officeAdminNotifState.pendingCount = Math.max(
-        0,
-        officeAdminNotifState.pendingCount - 1
-      );
-      updateOfficeAdminNotifBadges();
+    const reqIdKey = String(targetRow?.id || "");
+    if (!isOwnReq && touchesMyOffice(targetRow)) {
+      if (reqIdKey && officeAdminNotifState.votedRequestIds.has(reqIdKey)) {
+        officeAdminNotifState.votedRequestIds.delete(reqIdKey);
+      } else {
+        officeAdminNotifState.pendingCount = Math.max(
+          0,
+          officeAdminNotifState.pendingCount - 1
+        );
+        updateOfficeAdminNotifBadges();
+      }
     }
   } else if (
     ev === "UPDATE" &&
     o?.status === "REJECTED" &&
     n?.status === "PENDING" &&
+    !isOwnReq &&
     touchesMyOffice(n)
   ) {
     officeAdminNotifState.pendingCount += 1;
@@ -3390,6 +3443,9 @@ function initRealtimeSync() {
                 renderUserProfileUI(mergedProf, mergedProf.email || "");
               }
               if (typeof applyAdminUI === "function") applyAdminUI();
+              if (p.office_id !== prevCached.office_id) {
+                refreshOfficeNotifStateAfterOfficeChange();
+              }
             }
           } catch (_) {}
         }

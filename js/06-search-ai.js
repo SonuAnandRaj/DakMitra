@@ -108,6 +108,8 @@ function updateSearchUniversalFilterUI(sourceResults = null) {
     .getElementById("search-chip-unverified")
     ?.classList.toggle("active", searchActiveFilters.has("unverified"));
 
+  syncSearchMyOfficeChipUI();
+
   const resetBtn = document.getElementById("search-filter-reset-btn");
   const hasSearch = hasActiveSearchQueryOrOptions();
 
@@ -143,6 +145,68 @@ function toggleSearchFilterChip(type) {
       searchRefOnly
     );
   }
+  if (navigator.vibrate) navigator.vibrate(18);
+  triggerSearch(false, { isTyping: true });
+}
+
+function syncSearchMyOfficeChipUI() {
+  const chip = document.getElementById("search-chip-my-office");
+  if (!chip) return;
+  const myOffName =
+    typeof getTrackedOfficeName === "function" ? getTrackedOfficeName() : "";
+  chip.classList.toggle("hidden", !myOffName);
+  if (!myOffName) {
+    chip.classList.remove("active");
+    return;
+  }
+
+  const curOff = getLockedOfficeInputValue("filter-office");
+  const smartOff = window.activeSmartOfficeFilter?.office || "";
+  const isMyOff =
+    curOff.toLowerCase() === myOffName.toLowerCase() ||
+    (!curOff && smartOff.toLowerCase() === myOffName.toLowerCase());
+
+  chip.classList.toggle("active", isMyOff);
+  chip.title = isMyOff
+    ? `Showing ${myOffName} — tap to clear`
+    : `Filter results to ${myOffName}`;
+}
+
+function toggleSearchMyOfficeChip() {
+  const myOffName =
+    typeof getTrackedOfficeName === "function" ? getTrackedOfficeName() : "";
+  if (!myOffName) return;
+
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  closeAllDropdowns();
+  document.getElementById("advanced-filters-panel")?.classList.add("hidden");
+  document.getElementById("search-history-panel")?.classList.add("hidden");
+
+  const offInput = document.getElementById("filter-office");
+  const clearBtn = document.getElementById("clear-office-btn");
+  const curOff = getLockedOfficeInputValue(offInput);
+  const smartOff = window.activeSmartOfficeFilter?.office || "";
+
+  if (curOff.toLowerCase() === myOffName.toLowerCase()) {
+    setOfficeInputLocked(offInput, false, "", clearBtn);
+  } else if (!curOff && smartOff.toLowerCase() === myOffName.toLowerCase()) {
+    if (navigator.vibrate) navigator.vibrate(18);
+    removeSingleFilter("smart-office");
+    return;
+  } else {
+    if (window.activeSmartOfficeFilter) {
+      const searchEl = document.getElementById("search-input");
+      if (searchEl) {
+        searchEl.value = window.activeCleanSearchQuery || "";
+        toggleClearBtn("search-input", "clear-search-btn");
+      }
+      window.activeSmartOfficeFilter = null;
+    }
+    setOfficeInputLocked(offInput, true, myOffName, clearBtn);
+  }
+
   if (navigator.vibrate) navigator.vibrate(18);
   triggerSearch(false, { isTyping: true });
 }

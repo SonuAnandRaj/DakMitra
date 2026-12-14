@@ -668,6 +668,9 @@ function handleApprovalsSearchInput(inputEl) {
 }
 
 function getMyApprovalsOfficeName() {
+  if (typeof getTrackedOfficeName === "function") {
+    return getTrackedOfficeName();
+  }
   const targetId = currentUserOfficeAdminId || currentUserOfficeId;
   if (!targetId || typeof getDeliveryOfficeById !== "function") return "";
   const rec = getDeliveryOfficeById(targetId);
@@ -2477,6 +2480,39 @@ async function executeApproveRequest(reqId) {
       await fetchAllPostOffices(true);
     } else {
       showToast("👍 Vote recorded! (+2 pts)");
+      const trackedId =
+        typeof getTrackedOfficeId === "function" ? getTrackedOfficeId() : null;
+      const req = approvalsItemsById.get(String(reqId)) || null;
+      if (
+        trackedId &&
+        req &&
+        typeof officeAdminNotifState !== "undefined" &&
+        !officeAdminNotifState.votedRequestIds.has(String(reqId))
+      ) {
+        const propOffId = Number(req.proposed_data?.office_id);
+        const poRow =
+          req.post_office_id !== undefined && req.post_office_id !== null
+            ? (cachedPostOffices || []).find(
+                (r) => String(r.id) === String(req.post_office_id)
+              )
+            : null;
+        const touchesTracked =
+          (Number.isFinite(propOffId) && propOffId === trackedId) ||
+          (poRow && Number(poRow.office_id) === trackedId);
+        if (touchesTracked) {
+          officeAdminNotifState.votedRequestIds.add(String(reqId));
+          officeAdminNotifState.pendingCount = Math.max(
+            0,
+            officeAdminNotifState.pendingCount - 1
+          );
+          if (typeof updateOfficeAdminNotifBadges === "function") {
+            updateOfficeAdminNotifBadges();
+          }
+        }
+      }
+      if (typeof officeActivityModalState !== "undefined") {
+        officeActivityModalState.loaded = false;
+      }
     }
     invalidateApprovalsCache();
     refreshApprovalsInPlace();

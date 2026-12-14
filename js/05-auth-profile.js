@@ -2567,13 +2567,18 @@ async function saveProfileDetails() {
       });
     }
 
+    const nextSavedOfficeId = updatedProf?.office_id
+      ? Number(updatedProf.office_id)
+      : null;
+    const officeIdChanged = Boolean(
+      editPickerState &&
+        nextSavedOfficeId !== (editPickerState.origOfficeId ?? null)
+    );
     renderUserProfileUI(cachedProfile, session.user.email);
     if (editPickerState) {
       editPickerState.origDesignation = newDesignation;
       editPickerState.origOfficeType = updatedProf?.office_type || "";
-      editPickerState.origOfficeId = updatedProf?.office_id
-        ? Number(updatedProf.office_id)
-        : null;
+      editPickerState.origOfficeId = nextSavedOfficeId;
       editPickerState.origBranchOfficeId = updatedProf?.branch_office_id
         ? Number(updatedProf.branch_office_id)
         : null;
@@ -2583,6 +2588,12 @@ async function saveProfileDetails() {
       syncEditProfileAdminPauseNote();
     }
     if (typeof applyAdminUI === "function") applyAdminUI();
+    if (
+      officeIdChanged &&
+      typeof refreshOfficeNotifStateAfterOfficeChange === "function"
+    ) {
+      refreshOfficeNotifStateAfterOfficeChange();
+    }
 
     btn.classList.remove("is-loading");
     btn.classList.add("is-success");

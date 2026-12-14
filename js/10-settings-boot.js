@@ -246,6 +246,12 @@ function applyAdminUI() {
   if (typeof updateOfficeAdminNotifBadges === "function") {
     updateOfficeAdminNotifBadges();
   }
+  if (typeof syncSearchMyOfficeChipUI === "function") {
+    syncSearchMyOfficeChipUI();
+  }
+  if (typeof syncDirectoryMyOfficeChipUI === "function") {
+    syncDirectoryMyOfficeChipUI();
+  }
 
   applyAppConfigUI();
 }

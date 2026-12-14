@@ -923,6 +923,8 @@ function updateDirectoryFilterUI(searchMatchedOffices, filteredOffices) {
     .getElementById("dir-chip-unverified")
     ?.classList.toggle("active", directoryActiveFilters.has("unverified"));
 
+  syncDirectoryMyOfficeChipUI();
+
   const totalsEl = document.getElementById("dir-table-totals");
   if (totalsEl) {
     const offCount = filteredOffices.length;
@@ -1760,6 +1762,64 @@ function toggleDirectoryFilterChip(type) {
 
   if (navigator.vibrate) navigator.vibrate(18);
   applyDirectoryFilters({ preserveScroll: false, minPages: 1 });
+}
+
+function syncDirectoryMyOfficeChipUI() {
+  const chip = document.getElementById("dir-chip-my-office");
+  if (!chip) return;
+  const myOffName =
+    typeof getTrackedOfficeName === "function" ? getTrackedOfficeName() : "";
+  chip.classList.toggle("hidden", !myOffName);
+  if (!myOffName) {
+    chip.classList.remove("active");
+    return;
+  }
+
+  const curOff = getLockedOfficeInputValue("dir-filter-office");
+  const smartOff = directoryActiveSmartOfficeFilter?.office || "";
+  const isMyOff =
+    curOff.toLowerCase() === myOffName.toLowerCase() ||
+    (!curOff && smartOff.toLowerCase() === myOffName.toLowerCase());
+
+  chip.classList.toggle("active", isMyOff);
+  chip.title = isMyOff
+    ? `Showing ${myOffName} — tap to clear`
+    : `Filter directory to ${myOffName}`;
+}
+
+function toggleDirectoryMyOfficeChip() {
+  const myOffName =
+    typeof getTrackedOfficeName === "function" ? getTrackedOfficeName() : "";
+  if (!myOffName) return;
+
+  closeAllDirectoryActionTrays();
+  closeAllDropdowns();
+
+  const offInput = document.getElementById("dir-filter-office");
+  const clearBtn = document.getElementById("clear-dir-office-btn");
+  const curOff = getLockedOfficeInputValue(offInput);
+  const smartOff = directoryActiveSmartOfficeFilter?.office || "";
+
+  if (curOff.toLowerCase() === myOffName.toLowerCase()) {
+    setOfficeInputLocked(offInput, false, "", clearBtn);
+  } else if (!curOff && smartOff.toLowerCase() === myOffName.toLowerCase()) {
+    if (navigator.vibrate) navigator.vibrate(18);
+    removeDirectorySingleFilter("smart-office");
+    return;
+  } else {
+    if (directoryActiveSmartOfficeFilter) {
+      const searchEl = document.getElementById("directory-filter-input");
+      if (searchEl) {
+        searchEl.value = directoryActiveCleanQuery || "";
+        toggleDirClearBtn();
+      }
+      directoryActiveSmartOfficeFilter = null;
+    }
+    setOfficeInputLocked(offInput, true, myOffName, clearBtn);
+  }
+
+  if (navigator.vibrate) navigator.vibrate(18);
+  filterDirectory(true);
 }
 
 function resetDirectoryUniversalFilters() {
@@ -7340,34 +7400,51 @@ function renderOfficeActivityBody() {
             ? `${req.old_address} → ${req.address}`
             : req.office_name || "";
 
+        const hasVoted = Boolean(req.has_user_voted);
+        const canDirectReview = Boolean(
+          isCurrentUserAdmin || req.can_office_admin
+        );
+        const ctaText = hasVoted
+          ? "View →"
+          : canDirectReview
+          ? "Review →"
+          : "Vote →";
+
         return `
-          <div class="oa-item-card" onclick="openMyOfficeApprovalsFromModal()" title="Tap to review in Approvals">
-            <div class="oa-item-top">
-              <div class="oa-item-badges">
-                <span class="fb-pill ${actCls}">${escapeHTML(actLabel)}</span>
-                <span class="fb-pill fb-pill-cat">🗳️ ${Number(
-                  req.vote_count || 0
-                )} votes</span>
-              </div>
-              <span class="oa-item-time">${escapeHTML(
-                formatOfficeActivityTime(req.created_at)
-              )}</span>
-            </div>
-            <div class="oa-item-title">${escapeHTML(req.address)}</div>
-            ${
-              subLine
-                ? `<div class="oa-item-sub">${escapeHTML(subLine)}</div>`
-                : ""
-            }
-            <div class="oa-item-meta">
-              <span>👤 ${escapeHTML(req.requester_name)}${
+              <div class="oa-item-card" onclick="openMyOfficeApprovalsFromModal()" title="Tap to open in Approvals">
+                <div class="oa-item-top">
+                  <div class="oa-item-badges">
+                    <span class="fb-pill ${actCls}">${escapeHTML(
+          actLabel
+        )}</span>
+                    <span class="fb-pill fb-pill-cat">🗳️ ${Number(
+                      req.vote_count || 0
+                    )} votes</span>
+                    ${
+                      hasVoted
+                        ? `<span class="fb-pill fb-status-RESOLVED">✓ Voted</span>`
+                        : ""
+                    }
+                  </div>
+                  <span class="oa-item-time">${escapeHTML(
+                    formatOfficeActivityTime(req.created_at)
+                  )}</span>
+                </div>
+                <div class="oa-item-title">${escapeHTML(req.address)}</div>
+                ${
+                  subLine
+                    ? `<div class="oa-item-sub">${escapeHTML(subLine)}</div>`
+                    : ""
+                }
+                <div class="oa-item-meta">
+                  <span>👤 ${escapeHTML(req.requester_name)}${
           req.requester_emp_id && req.requester_emp_id !== "No ID"
             ? ` (${escapeHTML(req.requester_emp_id)})`
             : ""
         }</span>
-              <span style="color: var(--primary); font-weight: 700;">Review →</span>
-            </div>
-          </div>`;
+                  <span style="color: var(--primary); font-weight: 700;">${ctaText}</span>
+                </div>
+              </div>`;
       })
       .join("");
     return;
@@ -7385,7 +7462,9 @@ function renderOfficeActivityBody() {
     ? Date.parse(officeActivityModalState.seenAtBeforeOpen)
     : 0;
   const myOffId = Number(
-    officeActivityModalState.officeId || currentUserOfficeAdminId || 0
+    officeActivityModalState.officeId ||
+      (typeof getTrackedOfficeId === "function" ? getTrackedOfficeId() : 0) ||
+      0
   );
 
   bodyEl.innerHTML = changes
@@ -7469,11 +7548,14 @@ async function loadOfficeActivityModal(force = false) {
     if (error) throw error;
 
     const payload = data && typeof data === "object" ? data : {};
-    officeActivityModalState.officeId =
-      payload.office_id || currentUserOfficeAdminId;
+    const trackedId =
+      typeof getTrackedOfficeId === "function" ? getTrackedOfficeId() : null;
+    officeActivityModalState.officeId = payload.office_id || trackedId;
     officeActivityModalState.officeName =
       payload.office_name ||
-      getDeliveryOfficeById(currentUserOfficeAdminId)?.office_name ||
+      (typeof getTrackedOfficeName === "function"
+        ? getTrackedOfficeName()
+        : "") ||
       "My Office";
     officeActivityModalState.pending = Array.isArray(payload.pending)
       ? payload.pending
@@ -7482,6 +7564,10 @@ async function loadOfficeActivityModal(force = false) {
       ? payload.changes
       : [];
     officeActivityModalState.loaded = true;
+
+    const unvotedPending = officeActivityModalState.pending.filter(
+      (r) => !r.has_user_voted
+    );
 
     const titleEl = document.getElementById("oa-modal-title");
     const subEl = document.getElementById("oa-modal-subtitle");
@@ -7495,8 +7581,13 @@ async function loadOfficeActivityModal(force = false) {
       setOfficeActivitySeenAt(payload.server_now || new Date().toISOString());
     }
     if (typeof officeAdminNotifState !== "undefined") {
-      officeAdminNotifState.pendingCount =
-        officeActivityModalState.pending.length;
+      officeAdminNotifState.votedRequestIds.clear();
+      officeActivityModalState.pending.forEach((r) => {
+        if (r.has_user_voted && r.id) {
+          officeAdminNotifState.votedRequestIds.add(String(r.id));
+        }
+      });
+      officeAdminNotifState.pendingCount = unvotedPending.length;
       officeAdminNotifState.unreadChangesCount = 0;
       if (typeof updateOfficeAdminNotifBadges === "function") {
         updateOfficeAdminNotifBadges();
@@ -7527,11 +7618,16 @@ async function openOfficeActivityModal() {
     return;
   }
 
-  if (!currentUserOfficeAdminId) {
+  const trackedId =
+    typeof getTrackedOfficeId === "function" ? getTrackedOfficeId() : null;
+  if (!trackedId) {
     return showToast(
-      "ℹ️ Office Admin bell is for verified Office Admins.",
+      "ℹ️ Assign a Delivery SO / HO in Profile to view your office activity.",
       "info"
     );
+  }
+  if (Number(officeActivityModalState.officeId) !== Number(trackedId)) {
+    officeActivityModalState.loaded = false;
   }
 
   window.ensureModalMounted?.("office-activity-modal-overlay");

@@ -539,6 +539,55 @@ function canAdminOffice(officeId) {
   return Number(currentUserOfficeAdminId) === Number(officeId);
 }
 
+function getTrackedOfficeId() {
+  const rawId =
+    currentUserOfficeAdminId !== null &&
+    currentUserOfficeAdminId !== undefined &&
+    currentUserOfficeAdminId !== ""
+      ? Number(currentUserOfficeAdminId)
+      : currentUserOfficeId !== null &&
+        currentUserOfficeId !== undefined &&
+        currentUserOfficeId !== ""
+      ? Number(currentUserOfficeId)
+      : null;
+
+  if (!Number.isFinite(rawId) || rawId <= 0) return null;
+
+  if (typeof getDeliveryOfficeById === "function") {
+    const rec = getDeliveryOfficeById(rawId);
+    if (rec) {
+      return rec.is_home_hub ? null : Number(rec.id);
+    }
+  }
+
+  // Fallback before delivery_offices cache loads (0ms boot): exclude ICH / NSH hubs
+  try {
+    const prof = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
+    const oType = String(prof?.office_type || "").toUpperCase();
+    if (oType === "ICH" || oType === "NSH") return null;
+  } catch (_) {}
+
+  return rawId;
+}
+
+function getTrackedOfficeName() {
+  const targetId = getTrackedOfficeId();
+  if (!targetId) return "";
+  if (typeof getDeliveryOfficeById === "function") {
+    const rec = getDeliveryOfficeById(targetId);
+    if (rec && !rec.is_home_hub && rec.office_name) {
+      return rec.office_name;
+    }
+  }
+  try {
+    const prof = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
+    if (prof && Number(prof.office_id) === targetId && prof.office_name) {
+      return String(prof.office_name).trim();
+    }
+  } catch (_) {}
+  return "";
+}
+
 let cachedPostOffices = [];
 let currentFilteredData = [];
 let cachedDeliveryOffices = [];
