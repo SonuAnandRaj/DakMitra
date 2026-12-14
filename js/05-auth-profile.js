@@ -3615,7 +3615,9 @@ function renderMembersListUI() {
               <div class="member-meta">
                 <span>${escapeHTML(desig)}</span>
                 <span>•</span>
-                <span>🆔 ${escapeHTML(empId)}</span>
+                <span style="display: inline-flex; align-items: center; gap: 4px;">${
+                  DM_ICONS.empId
+                }<span>${escapeHTML(empId)}</span></span>
                 ${
                   officeDisp.primary
                     ? `<span>•</span><span>🏢 ${escapeHTML(
@@ -3742,16 +3744,17 @@ function renderUserProfileModalContent(profile, isOfflineBasic = false) {
          </div>`;
 
   bodyEl.innerHTML = `
-    <div class="user-modal-banner"></div>
-    <div class="user-modal-avatar-wrap">
-      <div
-        class="user-modal-avatar"
-        onclick="openViewedUserPhotoLightbox()"
-        title="Tap to view photo"
-      >
-        ${avatarHtml}
-      </div>
-    </div>
+         <div class="user-modal-banner"></div>
+         <div class="user-modal-avatar-wrap">
+           <div
+             class="user-modal-avatar"
+             onclick="openViewedUserPhotoLightbox()"
+             title="Tap to view photo"
+           >
+             ${avatarHtml}
+           </div>
+           ${buildUserModalAvatarCrestHTML(profile)}
+         </div>
 
     <div style="padding: 0 20px;">
     <div style="display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
@@ -4215,6 +4218,35 @@ function renderContributorLevelPillHTML(points, includeTitle = false) {
   return `<span class="contrib-level-pill ${info.tierCls}">${escapeHTML(
     label
   )}</span>`;
+}
+
+function buildUserModalAvatarCrestHTML(profile) {
+  const c =
+    profile?._contributions ||
+    (profile?.id && typeof getMemberContribStats === "function"
+      ? getMemberContribStats(profile.id)
+      : null);
+  if (!c) return "";
+  const pts = Math.max(0, Number(c.total_points || 0) || 0);
+  const info = getContributorLevelInfo(pts);
+  const isSelf =
+    currentUserId &&
+    profile?.id &&
+    String(profile.id) === String(currentUserId);
+  const ownerArg = isSelf ? "" : escapeForOnclick(profile?.name || "");
+  const label = `Level ${info.level} • ${info.title} (${pts.toLocaleString(
+    "en-IN"
+  )} pts) — Tap to inspect`;
+  return `
+    <button
+      type="button"
+      class="user-modal-level-crest ${info.tierCls}"
+      onclick="event.stopPropagation(); openLevelCrestModal(${
+        info.level
+      }, { points: ${pts}, ownerName: '${ownerArg}' })"
+      title="${escapeHTML(label)}"
+      aria-label="${escapeHTML(label)}"
+    >${buildLevelCrestSVG(info.level, "um")}</button>`;
 }
 
 function buildUserModalContributionHeaderHTML(profile) {

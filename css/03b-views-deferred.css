@@ -3011,11 +3011,51 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
 }
 
 .user-modal-avatar-wrap {
+  position: relative;
+  z-index: 2;
   width: 92px;
   height: 92px;
   margin: -46px auto 10px;
 }
 
+.user-modal-level-crest {
+  --crest-cutout: var(--card-bg);
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  z-index: 3;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.18s var(--dm-ease-spring);
+}
+
+.user-modal-level-crest .level-crest-img {
+  filter: drop-shadow(0 0 2px var(--crest-cutout, var(--card-bg)))
+    drop-shadow(0 4px 8px rgba(15, 23, 42, 0.36));
+}
+
+[data-theme="dark"] .user-modal-level-crest .level-crest-img {
+  filter: drop-shadow(0 0 2px var(--crest-cutout, var(--card-bg)))
+    drop-shadow(0 4px 10px rgba(0, 0, 0, 0.78));
+}
+
+.user-modal-level-crest:active {
+  transform: scale(0.9);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .user-modal-level-crest:hover {
+    transform: scale(1.09);
+  }
+}
 .user-modal-avatar {
   width: 92px;
   height: 92px;

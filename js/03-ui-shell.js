@@ -4852,7 +4852,8 @@ const VIEW_RESETTERS = {
           saState.expandedUserId !== null ||
           saState.userFilter !== "all" ||
           saState.alertFilter !== "open" ||
-          saState.usageDays !== 30 ||
+          saState.usageRange !== "today_yesterday" ||
+          saState.usageInactiveOpen ||
           saState.usageSettingsOpen ||
           saState.dbPage > 0 ||
           document.getElementById("sa-users-search")?.value.trim() ||
@@ -4872,7 +4873,8 @@ const VIEW_RESETTERS = {
       saState.expandedUserId = null;
       saState.userFilter = "all";
       saState.alertFilter = "open";
-      saState.usageDays = 30;
+      saState.usageRange = "today_yesterday";
+      saState.usageInactiveOpen = false;
       saState.usageSettingsOpen = false;
       saState.dbPage = 0;
 
@@ -4909,12 +4911,9 @@ const VIEW_RESETTERS = {
           btn.getAttribute("data-sa-afilter") === "open"
         );
       });
-      document.querySelectorAll("[data-sa-udays]").forEach((btn) => {
-        btn.classList.toggle(
-          "active",
-          btn.getAttribute("data-sa-udays") === "30"
-        );
-      });
+      if (typeof syncSuperadminUsageRangeUI === "function") {
+        syncSuperadminUsageRangeUI();
+      }
 
       if (typeof syncSuperadminControlsUI === "function") {
         syncSuperadminControlsUI();

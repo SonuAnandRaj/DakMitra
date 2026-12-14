@@ -8612,50 +8612,67 @@
               <!-- TAB 6: USAGE ANALYTICS, QUOTAS & PLANS -->
               <div id="sa-panel-usage" class="sa-panel hidden">
                 <div class="sa-usage-topbar">
-                  <div class="dir-filter-chips" style="padding: 0">
+                  <div
+                    class="dir-filter-chips sa-usage-range-chips"
+                    role="group"
+                    aria-label="Filter usage date range"
+                  >
                     <button
                       type="button"
-                      class="dir-filter-chip is-office"
-                      data-sa-udays="1"
-                      onclick="setSuperadminUsageDays(1)"
+                      class="dir-filter-chip is-office active"
+                      data-sa-urange="today"
+                      onclick="toggleSuperadminUsageRange('today')"
                     >
                       Today
                     </button>
                     <button
                       type="button"
+                      class="dir-filter-chip is-office active"
+                      data-sa-urange="yesterday"
+                      onclick="toggleSuperadminUsageRange('yesterday')"
+                    >
+                      Yesterday
+                    </button>
+                    <button
+                      type="button"
                       class="dir-filter-chip is-office"
-                      data-sa-udays="7"
-                      onclick="setSuperadminUsageDays(7)"
+                      data-sa-urange="7d"
+                      onclick="toggleSuperadminUsageRange('7d')"
                     >
                       7 Days
                     </button>
                     <button
                       type="button"
-                      class="dir-filter-chip is-office active"
-                      data-sa-udays="30"
-                      onclick="setSuperadminUsageDays(30)"
+                      class="dir-filter-chip is-office"
+                      data-sa-urange="30d"
+                      onclick="toggleSuperadminUsageRange('30d')"
                     >
                       30 Days
                     </button>
                   </div>
 
-                  <div class="sa-usage-topbar-actions">
-                    <button
-                      type="button"
-                      id="sa-usage-settings-toggle-btn"
-                      class="dm-btn dm-btn-secondary dm-btn-sm"
-                      onclick="toggleSuperadminUsageSettings()"
-                    >
-                      ⚙️ Rules
-                    </button>
-                    <button
-                      type="button"
-                      class="dm-btn dm-btn-secondary dm-btn-sm"
-                      onclick="loadSuperadminUsageAnalytics(true)"
-                      title="Refresh Usage"
-                    >
-                      🔄
-                    </button>
+                  <div class="sa-usage-subbar">
+                    <span id="sa-usage-date-pill" class="sa-usage-date-pill">
+                      Today &amp; Yesterday (IST)
+                    </span>
+                    <div class="sa-usage-topbar-actions">
+                      <button
+                        type="button"
+                        id="sa-usage-settings-toggle-btn"
+                        class="dm-btn dm-btn-secondary dm-btn-sm"
+                        onclick="toggleSuperadminUsageSettings()"
+                      >
+                        ⚙️ Rules
+                      </button>
+                      <button
+                        type="button"
+                        class="dm-btn dm-btn-secondary dm-btn-sm"
+                        onclick="loadSuperadminUsageAnalytics(true)"
+                        title="Refresh Usage"
+                      >
+                        🔄
+                      </button>
+                    </div>
                   </div>
                 </div>
 

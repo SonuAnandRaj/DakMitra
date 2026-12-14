@@ -26,9 +26,10 @@ const saState = {
   dbSearchTimer: null,
   dbModalOp: "UPDATE",
   dbModalRow: null,
-  usageDays: 30,
+  usageRange: "today_yesterday", // "today" | "yesterday" | "today_yesterday" | "7d" | "30d"
   usageData: null,
   usageSettingsOpen: false,
+  usageInactiveOpen: false,
 };
 
 function resetSuperadminState() {
@@ -55,9 +56,10 @@ function resetSuperadminState() {
   saState.dbSortCol = null;
   saState.dbSortDir = "desc";
   saState.dbModalRow = null;
-  saState.usageDays = 30;
+  saState.usageRange = "today_yesterday";
   saState.usageData = null;
   saState.usageSettingsOpen = false;
+  saState.usageInactiveOpen = false;
   document.getElementById("sidebar-superadmin-badge")?.classList.add("hidden");
   document.getElementById("nav-superadmin")?.classList.add("hidden");
   document.getElementById("top-alerts-btn")?.classList.add("hidden");
@@ -125,6 +127,7 @@ function switchSuperadminTab(tab, options = {}) {
   } else if (tab === "alerts") {
     loadSuperadminAlerts(false);
   } else if (tab === "usage") {
+    syncSuperadminUsageRangeUI();
     syncSuperadminUsageSettingsUI();
     loadSuperadminUsageAnalytics(false);
   } else if (tab === "database") {
@@ -2259,10 +2262,16 @@ function renderSuperadminAlertsList() {
       );
       const who = a.user_name || a.email || "Unknown Email";
       const subParts = [];
-      if (a.user_name && a.email) subParts.push(a.email);
-      if (a.employee_id) subParts.push(`🆔 ${a.employee_id}`);
-      if (a.designation) subParts.push(a.designation);
-      if (a.source) subParts.push(`via ${a.source}`);
+      if (a.user_name && a.email) subParts.push(escapeHTML(a.email));
+      if (a.employee_id) {
+        subParts.push(
+          `<span class="sa-user-info-item">${SA_ICON_ID}<span>${escapeHTML(
+            a.employee_id
+          )}</span></span>`
+        );
+      }
+      if (a.designation) subParts.push(escapeHTML(a.designation));
+      if (a.source) subParts.push(`via ${escapeHTML(a.source)}`);
 
       const m =
         a.device_meta && typeof a.device_meta === "object"
@@ -2335,8 +2344,8 @@ function renderSuperadminAlertsList() {
           </div>
           ${
             subParts.length
-              ? `<div style="font-size:12px; color:var(--text-light); margin-top:2px;">${escapeHTML(
-                  subParts.join(" • ")
+              ? `<div style="font-size:12px; color:var(--text-light); margin-top:2px; display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px;">${subParts.join(
+                  " • "
                 )}</div>`
               : ""
           }
@@ -2684,16 +2693,90 @@ async function saveSuperadminUsageConfig() {
   }
 }
 
-function setSuperadminUsageDays(days) {
-  saState.usageDays = [1, 7, 30].includes(Number(days)) ? Number(days) : 30;
-  document.querySelectorAll("[data-sa-udays]").forEach((btn) => {
+const SA_USAGE_RANGE_CONFIG = {
+  today: { days: 1, offset: 0, label: "Today (IST)" },
+  yesterday: { days: 1, offset: 1, label: "Yesterday (IST)" },
+  today_yesterday: { days: 2, offset: 0, label: "Today & Yesterday" },
+  "7d": { days: 7, offset: 0, label: "Last 7d" },
+  "30d": { days: 30, offset: 0, label: "Last 30d" },
+};
+
+function getSuperadminUsageQueryParams(range = saState.usageRange) {
+  const cfg =
+    SA_USAGE_RANGE_CONFIG[range] || SA_USAGE_RANGE_CONFIG.today_yesterday;
+  return { p_days: cfg.days, p_offset_days: cfg.offset };
+}
+
+function formatSaIstDateShort(isoDateStr) {
+  if (!isoDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoDateStr)) return "";
+  const [y, m, d] = isoDateStr.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+function syncSuperadminUsageRangeUI() {
+  const r = saState.usageRange || "today_yesterday";
+  const activeSet = new Set(
+    r === "today_yesterday" ? ["today", "yesterday"] : [r]
+  );
+  document.querySelectorAll("[data-sa-urange]").forEach((btn) => {
     btn.classList.toggle(
       "active",
-      Number(btn.getAttribute("data-sa-udays")) === saState.usageDays
+      activeSet.has(btn.getAttribute("data-sa-urange"))
     );
   });
+
+  const pillEl = document.getElementById("sa-usage-date-pill");
+  if (!pillEl) return;
+
+  const s = saState.usageData?.summary;
+  const startTxt = formatSaIstDateShort(s?.range_start);
+  const endTxt = formatSaIstDateShort(s?.range_end);
+  const cfg = SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.today_yesterday;
+
+  let text = cfg.label;
+  if (r === "today" && endTxt) text = `Today • ${endTxt} (IST)`;
+  else if (r === "yesterday" && startTxt)
+    text = `Yesterday • ${startTxt} (IST)`;
+  else if (r === "today_yesterday" && startTxt && endTxt) {
+    text = `${startTxt} – ${endTxt} (IST)`;
+  } else if ((r === "7d" || r === "30d") && startTxt && endTxt) {
+    text = `${cfg.label} • ${startTxt} – ${endTxt}`;
+  }
+  pillEl.innerHTML = `${SA_ICON_CLOCK}<span>${escapeHTML(text)}</span>`;
+}
+
+function toggleSuperadminUsageRange(chip) {
+  const cur = saState.usageRange || "today_yesterday";
+  let next = cur;
+
+  if (chip === "today") {
+    if (cur === "today_yesterday") next = "yesterday";
+    else if (cur === "yesterday") next = "today_yesterday";
+    else next = "today";
+  } else if (chip === "yesterday") {
+    if (cur === "today_yesterday") next = "today";
+    else if (cur === "today") next = "today_yesterday";
+    else next = "yesterday";
+  } else if (chip === "7d" || chip === "30d") {
+    next = chip;
+  }
+
+  if (next === cur) return;
+  saState.usageRange = next;
+  saState.usageInactiveOpen = false;
+  syncSuperadminUsageRangeUI();
   if (navigator.vibrate) navigator.vibrate(14);
   loadSuperadminUsageAnalytics(true);
+}
+
+function toggleSuperadminUsageInactive() {
+  saState.usageInactiveOpen = !saState.usageInactiveOpen;
+  if (navigator.vibrate) navigator.vibrate(14);
+  renderSuperadminUsageUsersList();
 }
 
 async function loadSuperadminUsageAnalytics(force = false) {
@@ -2701,10 +2784,14 @@ async function loadSuperadminUsageAnalytics(force = false) {
   const listEl = document.getElementById("sa-usage-users-list");
   if (!sumEl || !listEl) return;
 
+  const { p_days, p_offset_days } = getSuperadminUsageQueryParams();
+  syncSuperadminUsageRangeUI();
+
   if (
     !force &&
     saState.usageData &&
-    Number(saState.usageData?.summary?.days) === saState.usageDays
+    Number(saState.usageData?.summary?.days) === p_days &&
+    Number(saState.usageData?.summary?.offset_days ?? 0) === p_offset_days
   ) {
     renderSuperadminUsageSummary();
     renderSuperadminUsageUsersList();
@@ -2721,10 +2808,11 @@ async function loadSuperadminUsageAnalytics(force = false) {
     await ensureSupabaseReady();
     const { data, error } = await supabaseClient.rpc(
       "superadmin_get_usage_analytics",
-      { p_days: saState.usageDays }
+      { p_days, p_offset_days }
     );
     if (error) throw error;
-    saState.usageData = data || { summary: {}, users: [] };
+    saState.usageData = data || { summary: {}, prev_summary: null, users: [] };
+    syncSuperadminUsageRangeUI();
     renderSuperadminUsageSummary();
     renderSuperadminUsageUsersList();
   } catch (err) {
@@ -2734,14 +2822,36 @@ async function loadSuperadminUsageAnalytics(force = false) {
   }
 }
 
+function buildSaUsageDeltaHTML(curVal, prevVal, isEgress = false) {
+  if (prevVal === null || prevVal === undefined) return "";
+  const cur = Number(curVal || 0);
+  const prev = Number(prevVal || 0);
+  const diff = cur - prev;
+  if (diff === 0) {
+    return `<span class="sa-usage-delta">= same as yest</span>`;
+  }
+  const cls = diff > 0 ? "is-up" : "is-down";
+  const arrow = diff > 0 ? "▲ +" : "▼ -";
+  const mag = isEgress
+    ? formatSaEgressKb(Math.abs(diff))
+    : Math.abs(diff).toLocaleString("en-IN");
+  return `<span class="sa-usage-delta ${cls}">${arrow}${escapeHTML(
+    mag
+  )} vs yest</span>`;
+}
+
 function renderSuperadminUsageSummary() {
   const sumEl = document.getElementById("sa-usage-summary-grid");
   if (!sumEl) return;
 
   const s = saState.usageData?.summary || {};
+  const prev =
+    saState.usageRange === "today" ? saState.usageData?.prev_summary : null;
   const cfg = getUsagePlansConfig();
-  const days = Number(s.days || saState.usageDays || 30);
-  const periodLabel = days === 1 ? "Today (IST)" : `Last ${days}d`;
+  const rangeCfg =
+    SA_USAGE_RANGE_CONFIG[saState.usageRange] ||
+    SA_USAGE_RANGE_CONFIG.today_yesterday;
+  const periodLabel = rangeCfg.label;
   const totalLookups =
     Number(s.search_lookups || 0) + Number(s.directory_lookups || 0);
   const egressKb = Number(s.est_egress_kb || 0);
@@ -2754,18 +2864,43 @@ function renderSuperadminUsageSummary() {
     hard_limit: "🔒 Hard Limit",
   };
 
+  let activeMain = `${Number(s.active_users_today || 0)} today`;
+  let activeSub = `${Number(s.active_users_period || 0)} in ${periodLabel}`;
+  if (saState.usageRange === "today") {
+    activeMain = `${Number(s.active_users_period || 0)} today`;
+    activeSub = prev
+      ? `${Number(prev.active_users || 0)} yesterday`
+      : "IST today";
+  } else if (saState.usageRange === "yesterday") {
+    activeMain = `${Number(s.active_users_period || 0)} yesterday`;
+    activeSub = formatSaIstDateShort(s.range_start)
+      ? `${formatSaIstDateShort(s.range_start)} (IST)`
+      : "Yesterday (IST)";
+  } else if (saState.usageRange === "today_yesterday") {
+    activeMain = `${Number(s.active_users_period || 0)} active`;
+    activeSub = `${Number(s.active_users_today || 0)} today • ${Number(
+      s.active_users_yesterday || 0
+    )} yest`;
+  }
+
   sumEl.innerHTML = `
     <div class="sa-usage-kpi-tile is-egress">
-      <span>☁️ Est. Egress (${periodLabel})</span>
+      <span>☁️ Est. Egress (${escapeHTML(periodLabel)})</span>
       <strong>${escapeHTML(formatSaEgressKb(egressKb))}</strong>
       <small>${egressPct}% of 5 GB cap • ${escapeHTML(
     modeLabels[cfg.mode] || cfg.mode
   )}</small>
+      ${prev ? buildSaUsageDeltaHTML(egressKb, prev.est_egress_kb, true) : ""}
     </div>
     <div class="sa-usage-kpi-tile">
       <span>👥 Active Users</span>
-      <strong>${Number(s.active_users_today || 0)} today</strong>
-      <small>${Number(s.active_users_period || 0)} in ${periodLabel}</small>
+      <strong>${escapeHTML(activeMain)}</strong>
+      <small>${escapeHTML(activeSub)}</small>
+      ${
+        prev
+          ? buildSaUsageDeltaHTML(s.active_users_period, prev.active_users)
+          : ""
+      }
     </div>
     <div class="sa-usage-kpi-tile">
       <span>🔍 Lookups</span>
@@ -2773,6 +2908,7 @@ function renderSuperadminUsageSummary() {
       <small>${Number(s.search_lookups || 0)} Search • ${Number(
     s.directory_lookups || 0
   )} Dir</small>
+      ${prev ? buildSaUsageDeltaHTML(totalLookups, prev.lookups) : ""}
     </div>
     <div class="sa-usage-kpi-tile">
       <span>🎓 Learn &amp; Quiz</span>
@@ -2780,11 +2916,13 @@ function renderSuperadminUsageSummary() {
       <small>⏱ ${escapeHTML(
         formatSaDuration(s.active_seconds || 0)
       )} active</small>
+      ${prev ? buildSaUsageDeltaHTML(s.learn_actions, prev.learn_actions) : ""}
     </div>
     <div class="sa-usage-kpi-tile">
       <span>✨ AI Calls</span>
       <strong>${Number(s.ai_calls || 0).toLocaleString("en-IN")}</strong>
       <small>Gemini Edge Function</small>
+      ${prev ? buildSaUsageDeltaHTML(s.ai_calls, prev.ai_calls) : ""}
     </div>
     <div class="sa-usage-kpi-tile">
       <span>📎 Uncached Files</span>
@@ -2792,6 +2930,93 @@ function renderSuperadminUsageSummary() {
       <small>${Number(s.server_reads || 0)} reads • ${Number(
     s.db_writes || 0
   )} writes</small>
+      ${prev ? buildSaUsageDeltaHTML(s.ref_downloads, prev.ref_downloads) : ""}
+    </div>`;
+}
+
+function buildSuperadminUsageUserCardHTML(u) {
+  const uid = escapeForOnclick(u.user_id);
+  const uname = escapeForOnclick(u.name || "User");
+  const plan = u.plan || {};
+  const effPlan = plan.is_exempt
+    ? "unlimited"
+    : String(plan.effective_plan || "free");
+  const planCls =
+    effPlan === "unlimited"
+      ? "is-unlimited"
+      : effPlan === "pro"
+      ? "is-pro"
+      : "";
+  let planText =
+    effPlan === "unlimited"
+      ? plan.is_exempt
+        ? "🛡️ Exempt"
+        : "✓ Unlimited"
+      : effPlan === "pro"
+      ? "⭐ Pro"
+      : "Free";
+  if (effPlan === "pro" && plan.expires_at) {
+    const expStr = new Date(plan.expires_at).toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+    });
+    planText += ` (till ${expStr})`;
+  }
+
+  const lookups = Number(u.period_lookups || 0);
+  const learn = Number(u.period_learn || 0);
+  const ai = Number(u.period_ai || 0);
+  const refs = Number(u.period_refs || 0);
+  const secs = Number(u.period_seconds || 0);
+  const egress = Number(u.period_egress_kb || 0);
+
+  return `
+    <div
+      class="sa-user-card"
+      style="cursor: pointer;"
+      onclick="if (typeof openUserProfileModal === 'function') openUserProfileModal('${uid}', '${uname}')"
+      title="Tap to view ${escapeHTML(u.name || "User")}'s profile"
+    >
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <div style="min-width:0; flex:1;">
+          <strong style="font-size:14.5px; color:var(--text);">${escapeHTML(
+            u.name || "Unnamed"
+          )}</strong>
+          <div style="font-size:11.5px; color:var(--text-light); margin-top:3px; display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px;">
+            <span class="sa-user-info-item">${SA_ICON_ID}<span>${escapeHTML(
+    u.employee_id || "No ID"
+  )}</span></span>
+            <span>•</span>
+            <span>${escapeHTML(u.designation || "Employee")}</span>
+          </div>
+        </div>
+        <span class="sa-plan-pill ${planCls}">${escapeHTML(planText)}</span>
+      </div>
+
+      <div class="sa-usage-user-metrics">
+        <span class="sa-meta-tag">🔍 ${lookups} lookups</span>
+        <span class="sa-meta-tag">🎓 ${learn} learn</span>
+        <span class="sa-meta-tag">✨ ${ai} AI</span>
+        <span class="sa-meta-tag">📎 ${refs} files</span>
+        <span class="sa-meta-tag">☁️ ${escapeHTML(
+          formatSaEgressKb(egress)
+        )}</span>
+        <span class="sa-meta-tag">⏱ ${escapeHTML(formatSaDuration(secs))}</span>
+      </div>
+
+      <div class="sa-user-actions" onclick="event.stopPropagation()">
+        <button
+          type="button"
+          class="dm-btn dm-btn-primary dm-btn-sm"
+          style="flex:1;"
+          onclick="saOpenGrantPlanModal('${uid}', '${uname}')"
+        >⭐ Manage Plan</button>
+        <button
+          type="button"
+          class="dm-btn dm-btn-secondary dm-btn-sm"
+          onclick="saResetUserUsageToday('${uid}', '${uname}')"
+        >↺ Reset Today</button>
+      </div>
     </div>`;
 }
 
@@ -2820,94 +3045,53 @@ function renderSuperadminUsageUsersList() {
     return;
   }
 
-  const isToday = saState.usageDays === 1;
+  const activeUsers = [];
+  const inactiveUsers = [];
+  for (let i = 0; i < filtered.length; i++) {
+    const u = filtered[i];
+    const hasActivity =
+      Number(u.period_lookups || 0) +
+        Number(u.period_learn || 0) +
+        Number(u.period_ai || 0) +
+        Number(u.period_refs || 0) +
+        Number(u.period_seconds || 0) +
+        Number(u.period_egress_kb || 0) >
+      0;
+    if (hasActivity) activeUsers.push(u);
+    else inactiveUsers.push(u);
+  }
 
-  listEl.innerHTML = filtered
-    .map((u) => {
-      const uid = escapeForOnclick(u.user_id);
-      const uname = escapeForOnclick(u.name || "User");
-      const plan = u.plan || {};
-      const effPlan = plan.is_exempt
-        ? "unlimited"
-        : String(plan.effective_plan || "free");
-      const planCls =
-        effPlan === "unlimited"
-          ? "is-unlimited"
-          : effPlan === "pro"
-          ? "is-pro"
-          : "";
-      let planText =
-        effPlan === "unlimited"
-          ? plan.is_exempt
-            ? "🛡️ Exempt"
-            : "✓ Unlimited"
-          : effPlan === "pro"
-          ? "⭐ Pro"
-          : "Free";
-      if (effPlan === "pro" && plan.expires_at) {
-        const expStr = new Date(plan.expires_at).toLocaleDateString("en-IN", {
-          day: "numeric",
-          month: "short",
-        });
-        planText += ` (till ${expStr})`;
-      }
+  let html = "";
+  if (activeUsers.length > 0) {
+    html += activeUsers.map(buildSuperadminUsageUserCardHTML).join("");
+  } else {
+    html += `<div class="list-empty" style="margin: 0 0 10px; padding: 20px 14px; font-size: 13px;">No active users in this period.</div>`;
+  }
 
-      const lookups = isToday ? u.today_lookups : u.period_lookups;
-      const learn = isToday ? u.today_learn : u.period_learn;
-      const ai = isToday ? u.today_ai : u.period_ai;
-      const refs = isToday ? u.today_refs : u.period_refs;
-      const secs = isToday ? u.today_seconds : u.period_seconds;
-
-      return `
-        <div
-          class="sa-user-card"
-          style="cursor: pointer;"
-          onclick="if (typeof openUserProfileModal === 'function') openUserProfileModal('${uid}', '${uname}')"
-          title="Tap to view ${escapeHTML(u.name || "User")}'s profile"
+  if (inactiveUsers.length > 0) {
+    const showInactive = Boolean(saState.usageInactiveOpen || q.length > 0);
+    html += `
+      <div class="sa-usage-inactive-wrap">
+        <button
+          type="button"
+          class="sa-usage-inactive-toggle ${showInactive ? "is-open" : ""}"
+          aria-expanded="${showInactive ? "true" : "false"}"
+          onclick="toggleSuperadminUsageInactive()"
         >
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-            <div style="min-width:0; flex:1;">
-              <strong style="font-size:14.5px; color:var(--text);">${escapeHTML(
-                u.name || "Unnamed"
-              )}</strong>
-              <div style="font-size:11.5px; color:var(--text-light); margin-top:2px;">
-                🆔 ${escapeHTML(u.employee_id || "No ID")} • ${escapeHTML(
-        u.designation || "Employee"
-      )}
-              </div>
-            </div>
-            <span class="sa-plan-pill ${planCls}">${escapeHTML(planText)}</span>
-          </div>
+          <span>Inactive (${inactiveUsers.length})</span>
+          <span class="sa-usage-inactive-chev" aria-hidden="true">▾</span>
+        </button>
+        ${
+          showInactive
+            ? `<div class="sa-usage-inactive-list">${inactiveUsers
+                .map(buildSuperadminUsageUserCardHTML)
+                .join("")}</div>`
+            : ""
+        }
+      </div>`;
+  }
 
-          <div class="sa-usage-user-metrics">
-            <span class="sa-meta-tag">🔍 ${Number(lookups || 0)} lookups</span>
-            <span class="sa-meta-tag">🎓 ${Number(learn || 0)} learn</span>
-            <span class="sa-meta-tag">✨ ${Number(ai || 0)} AI</span>
-            <span class="sa-meta-tag">📎 ${Number(refs || 0)} files</span>
-            <span class="sa-meta-tag">☁️ ${escapeHTML(
-              formatSaEgressKb(u.period_egress_kb || 0)
-            )}</span>
-            <span class="sa-meta-tag">⏱ ${escapeHTML(
-              formatSaDuration(secs || 0)
-            )}</span>
-          </div>
-
-          <div class="sa-user-actions" onclick="event.stopPropagation()">
-            <button
-              type="button"
-              class="dm-btn dm-btn-primary dm-btn-sm"
-              style="flex:1;"
-              onclick="saOpenGrantPlanModal('${uid}', '${uname}')"
-            >⭐ Manage Plan</button>
-            <button
-              type="button"
-              class="dm-btn dm-btn-secondary dm-btn-sm"
-              onclick="saResetUserUsageToday('${uid}', '${uname}')"
-            >↺ Reset Today</button>
-          </div>
-        </div>`;
-    })
-    .join("");
+  listEl.innerHTML = html;
 }
 
 function formatSaPlanMetaHTML(planObj) {
@@ -3081,10 +3265,14 @@ function saOpenGrantPlanModal(userId, userName) {
               await ensureSupabaseReady();
               const { data, error } = await supabaseClient.rpc(
                 "superadmin_get_usage_analytics",
-                { p_days: saState.usageDays }
+                getSuperadminUsageQueryParams()
               );
               if (error) throw error;
-              saState.usageData = data || { summary: {}, users: [] };
+              saState.usageData = data || {
+                summary: {},
+                prev_summary: null,
+                users: [],
+              };
               if (!bodyEl?.isConnected) return;
               const freshEntry = (saState.usageData.users || []).find(
                 (u) => String(u.user_id) === String(userId)
