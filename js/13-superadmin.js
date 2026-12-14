@@ -26,7 +26,13 @@ const saState = {
   dbSearchTimer: null,
   dbModalOp: "UPDATE",
   dbModalRow: null,
-  usageRange: "today_yesterday", // "today" | "yesterday" | "today_yesterday" | "7d" | "30d"
+  usageRange: "today_yesterday", // "today" | "yesterday" | "today_yesterday" | "7d" | "30d" | "month" | "custom_day" | "custom_range"
+  usageDateDrawerOpen: false,
+  usageDateMode: "day", // "day" | "range"
+  usageCustomDay: "",
+  usageCustomFrom: "",
+  usageCustomTo: "",
+  usageReqSeq: 0,
   usageData: null,
   usageSettingsOpen: false,
   usageInactiveOpen: false,
@@ -57,6 +63,12 @@ function resetSuperadminState() {
   saState.dbSortDir = "desc";
   saState.dbModalRow = null;
   saState.usageRange = "today_yesterday";
+  saState.usageDateDrawerOpen = false;
+  saState.usageDateMode = "day";
+  saState.usageCustomDay = "";
+  saState.usageCustomFrom = "";
+  saState.usageCustomTo = "";
+  saState.usageReqSeq = 0;
   saState.usageData = null;
   saState.usageSettingsOpen = false;
   saState.usageInactiveOpen = false;
@@ -2704,9 +2716,133 @@ const SA_USAGE_RANGE_CONFIG = {
   "30d": { days: 30, offset: 0, label: "Last 30d" },
 };
 
-function getSuperadminUsageQueryParams(range = saState.usageRange) {
-  const cfg =
-    SA_USAGE_RANGE_CONFIG[range] || SA_USAGE_RANGE_CONFIG.today_yesterday;
+function getSaIstTodayIso() {
+  const fromTab = saState.usageData?.summary?.today_ist;
+  if (fromTab && /^\d{4}-\d{2}-\d{2}$/.test(fromTab)) return fromTab;
+  const fromModal = saUsageDetailState?.data?.today_ist;
+  if (fromModal && /^\d{4}-\d{2}-\d{2}$/.test(fromModal)) return fromModal;
+  if (typeof getClientIstDateKey === "function") return getClientIstDateKey();
+  return new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function addSaIsoDays(isoStr, deltaDays) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return getSaIstTodayIso();
+  const [y, m, d] = isoStr.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}
+
+function diffSaIsoDays(startIso, endIso) {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(String(startIso || "")) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(String(endIso || ""))
+  ) {
+    return 0;
+  }
+  const [y1, m1, d1] = startIso.split("-").map(Number);
+  const [y2, m2, d2] = endIso.split("-").map(Number);
+  return Math.round(
+    (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000
+  );
+}
+
+function clampSaIsoDate(isoStr, minIso, maxIso) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return maxIso;
+  if (isoStr < minIso) return minIso;
+  if (isoStr > maxIso) return maxIso;
+  return isoStr;
+}
+
+function getSaUsageScopeModel(scope) {
+  if (scope === "modal") {
+    return {
+      getRange: () => saUsageDetailState.range,
+      setRange: (v) => (saUsageDetailState.range = v),
+      getOpen: () => saUsageDetailState.dateDrawerOpen,
+      setOpen: (v) => (saUsageDetailState.dateDrawerOpen = Boolean(v)),
+      getMode: () => saUsageDetailState.dateMode,
+      setMode: (v) => (saUsageDetailState.dateMode = v),
+      getDay: () => saUsageDetailState.customDay,
+      setDay: (v) => (saUsageDetailState.customDay = v),
+      getFrom: () => saUsageDetailState.customFrom,
+      setFrom: (v) => (saUsageDetailState.customFrom = v),
+      getTo: () => saUsageDetailState.customTo,
+      setTo: (v) => (saUsageDetailState.customTo = v),
+      getServerBounds: () => ({
+        start: saUsageDetailState.data?.range_start || "",
+        end: saUsageDetailState.data?.range_end || "",
+      }),
+      pillId: "sa-ud-date-pill",
+      drawerId: "sa-ud-date-drawer",
+      chipAttr: "data-sa-udrange",
+      syncAndReload: () => {
+        syncSuperadminUsageDetailRangeUI();
+        loadSuperadminUsageDetail();
+      },
+    };
+  }
+  return {
+    getRange: () => saState.usageRange,
+    setRange: (v) => (saState.usageRange = v),
+    getOpen: () => saState.usageDateDrawerOpen,
+    setOpen: (v) => (saState.usageDateDrawerOpen = Boolean(v)),
+    getMode: () => saState.usageDateMode,
+    setMode: (v) => (saState.usageDateMode = v),
+    getDay: () => saState.usageCustomDay,
+    setDay: (v) => (saState.usageCustomDay = v),
+    getFrom: () => saState.usageCustomFrom,
+    setFrom: (v) => (saState.usageCustomFrom = v),
+    getTo: () => saState.usageCustomTo,
+    setTo: (v) => (saState.usageCustomTo = v),
+    getServerBounds: () => ({
+      start: saState.usageData?.summary?.range_start || "",
+      end: saState.usageData?.summary?.range_end || "",
+    }),
+    pillId: "sa-usage-date-pill",
+    drawerId: "sa-usage-date-drawer",
+    chipAttr: "data-sa-urange",
+    syncAndReload: () => {
+      saState.usageInactiveOpen = false;
+      syncSuperadminUsageRangeUI();
+      loadSuperadminUsageAnalytics(true);
+    },
+  };
+}
+
+function getSuperadminUsageQueryParams(scope = "tab") {
+  const m = getSaUsageScopeModel(scope);
+  const r = m.getRange() || "today_yesterday";
+  const todayIso = getSaIstTodayIso();
+  const minIso = addSaIsoDays(todayIso, -89);
+
+  if (r === "month") {
+    const monthStart = `${todayIso.slice(0, 7)}-01`;
+    const clampedStart = clampSaIsoDate(monthStart, minIso, todayIso);
+    return {
+      p_days: Math.max(
+        1,
+        Math.min(90, diffSaIsoDays(clampedStart, todayIso) + 1)
+      ),
+      p_offset_days: 0,
+    };
+  }
+  if (r === "custom_day") {
+    const day = clampSaIsoDate(m.getDay() || todayIso, minIso, todayIso);
+    return {
+      p_days: 1,
+      p_offset_days: Math.max(0, Math.min(89, diffSaIsoDays(day, todayIso))),
+    };
+  }
+  if (r === "custom_range") {
+    let from = clampSaIsoDate(m.getFrom() || todayIso, minIso, todayIso);
+    let to = clampSaIsoDate(m.getTo() || todayIso, minIso, todayIso);
+    if (from > to) [from, to] = [to, from];
+    return {
+      p_days: Math.max(1, Math.min(90, diffSaIsoDays(from, to) + 1)),
+      p_offset_days: Math.max(0, Math.min(89, diffSaIsoDays(to, todayIso))),
+    };
+  }
+
+  const cfg = SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.today_yesterday;
   return { p_days: cfg.days, p_offset_days: cfg.offset };
 }
 
@@ -2720,36 +2856,320 @@ function formatSaIstDateShort(isoDateStr) {
   });
 }
 
-function syncSuperadminUsageRangeUI() {
-  const r = saState.usageRange || "today_yesterday";
+function getSuperadminUsagePeriodLabel(scope = "tab") {
+  const m = getSaUsageScopeModel(scope);
+  const r = m.getRange() || "today_yesterday";
+  const { start, end } = m.getServerBounds();
+  const sTxt = formatSaIstDateShort(start || m.getFrom() || m.getDay());
+  const eTxt = formatSaIstDateShort(end || m.getTo() || m.getDay());
+
+  if (r === "month") return "This Month";
+  if (r === "custom_day")
+    return formatSaIstDateShort(m.getDay()) || sTxt || "Custom Day";
+  if (r === "custom_range") {
+    const fTxt = formatSaIstDateShort(m.getFrom()) || sTxt;
+    const tTxt = formatSaIstDateShort(m.getTo()) || eTxt;
+    return fTxt && tTxt && fTxt !== tTxt
+      ? `${fTxt} – ${tTxt}`
+      : fTxt || tTxt || "Custom Range";
+  }
+  return (SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.today_yesterday)
+    .label;
+}
+
+function renderSuperadminUsageDateDrawer(scope) {
+  const m = getSaUsageScopeModel(scope);
+  const drawerEl = document.getElementById(m.drawerId);
+  if (!drawerEl) return;
+
+  const isOpen = m.getOpen();
+  drawerEl.classList.toggle("hidden", !isOpen);
+  if (!isOpen) return;
+
+  const todayIso = getSaIstTodayIso();
+  const minIso = addSaIsoDays(todayIso, -89);
+  const mode = m.getMode() === "range" ? "range" : "day";
+  const r = m.getRange();
+
+  const curDay = clampSaIsoDate(
+    m.getDay() || (r === "yesterday" ? addSaIsoDays(todayIso, -1) : todayIso),
+    minIso,
+    todayIso
+  );
+  const curFrom = clampSaIsoDate(
+    m.getFrom() || addSaIsoDays(todayIso, -6),
+    minIso,
+    todayIso
+  );
+  const curTo = clampSaIsoDate(m.getTo() || todayIso, minIso, todayIso);
+
+  const canPrev = curDay > minIso;
+  const canNext = curDay < todayIso;
+
+  const bodyControls =
+    mode === "range"
+      ? `
+        <div class="appr-date-inputs" style="margin-top:0;">
+          <div class="appr-date-field">
+            <label for="sa-dp-from-${scope}">From</label>
+            <input
+              type="date"
+              id="sa-dp-from-${scope}"
+              min="${minIso}"
+              max="${todayIso}"
+              value="${curFrom}"
+              onchange="applySuperadminUsageCustomRange('${scope}')"
+            />
+          </div>
+          <div class="appr-date-field">
+            <label for="sa-dp-to-${scope}">To</label>
+            <input
+              type="date"
+              id="sa-dp-to-${scope}"
+              min="${minIso}"
+              max="${todayIso}"
+              value="${curTo}"
+              onchange="applySuperadminUsageCustomRange('${scope}')"
+            />
+          </div>
+        </div>`
+      : `
+        <div class="sa-date-stepper-row">
+          <button
+            type="button"
+            class="sa-date-step-btn"
+            onclick="stepSuperadminUsageDay('${scope}', -1)"
+            ${canPrev ? "" : "disabled"}
+            title="Previous day"
+            aria-label="Previous day"
+          >‹</button>
+          <input
+            type="date"
+            id="sa-dp-day-${scope}"
+            min="${minIso}"
+            max="${todayIso}"
+            value="${curDay}"
+            onchange="applySuperadminUsageCustomDay('${scope}', this.value)"
+            aria-label="Select date"
+          />
+          <button
+            type="button"
+            class="sa-date-step-btn"
+            onclick="stepSuperadminUsageDay('${scope}', 1)"
+            ${canNext ? "" : "disabled"}
+            title="Next day"
+            aria-label="Next day"
+          >›</button>
+        </div>`;
+
+  drawerEl.innerHTML = `
+    <div class="appr-pill-row">
+      <button
+        type="button"
+        class="appr-mini-pill ${
+          mode === "day" && r !== "month" ? "active" : ""
+        }"
+        onclick="setSuperadminUsageDateMode('${scope}', 'day')"
+      >Single Day</button>
+      <button
+        type="button"
+        class="appr-mini-pill ${
+          mode === "range" && r !== "month" ? "active" : ""
+        }"
+        onclick="setSuperadminUsageDateMode('${scope}', 'range')"
+      >Date Range</button>
+      <button
+        type="button"
+        class="appr-mini-pill ${r === "month" ? "active" : ""}"
+        onclick="selectSuperadminUsageThisMonth('${scope}')"
+      >This Month</button>
+    </div>
+    ${bodyControls}
+    <div class="sa-usage-date-hint">
+      <span>Last 90 days (IST)</span>
+      <span>${escapeHTML(formatSaIstDateShort(minIso))} – ${escapeHTML(
+    formatSaIstDateShort(todayIso)
+  )}</span>
+    </div>`;
+}
+
+function syncSuperadminUsageScopeUI(scope) {
+  const m = getSaUsageScopeModel(scope);
+  const r = m.getRange() || "today_yesterday";
   const activeSet = new Set(
     r === "today_yesterday" ? ["today", "yesterday"] : [r]
   );
-  document.querySelectorAll("[data-sa-urange]").forEach((btn) => {
-    btn.classList.toggle(
-      "active",
-      activeSet.has(btn.getAttribute("data-sa-urange"))
-    );
+  document.querySelectorAll(`[${m.chipAttr}]`).forEach((btn) => {
+    btn.classList.toggle("active", activeSet.has(btn.getAttribute(m.chipAttr)));
   });
 
-  const pillEl = document.getElementById("sa-usage-date-pill");
-  if (!pillEl) return;
+  const pillEl = document.getElementById(m.pillId);
+  if (pillEl) {
+    const todayIso = getSaIstTodayIso();
+    const { start, end } = m.getServerBounds();
+    const startTxt = formatSaIstDateShort(start);
+    const endTxt = formatSaIstDateShort(end);
+    const cfg =
+      SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.today_yesterday;
 
-  const s = saState.usageData?.summary;
-  const startTxt = formatSaIstDateShort(s?.range_start);
-  const endTxt = formatSaIstDateShort(s?.range_end);
-  const cfg = SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.today_yesterday;
+    let text = cfg.label;
+    if (r === "today") {
+      text = `Today • ${endTxt || formatSaIstDateShort(todayIso)} (IST)`;
+    } else if (r === "yesterday") {
+      text = `Yesterday • ${
+        startTxt || formatSaIstDateShort(addSaIsoDays(todayIso, -1))
+      } (IST)`;
+    } else if (r === "today_yesterday") {
+      const sT = startTxt || formatSaIstDateShort(addSaIsoDays(todayIso, -1));
+      const eT = endTxt || formatSaIstDateShort(todayIso);
+      text = `${sT} – ${eT} (IST)`;
+    } else if (r === "7d" || r === "30d") {
+      text =
+        startTxt && endTxt
+          ? `${cfg.label} • ${startTxt} – ${endTxt}`
+          : cfg.label;
+    } else if (r === "month") {
+      const sT = startTxt || formatSaIstDateShort(`${todayIso.slice(0, 7)}-01`);
+      const eT = endTxt || formatSaIstDateShort(todayIso);
+      text = `This Month • ${sT} – ${eT}`;
+    } else if (r === "custom_day") {
+      text = `${formatSaIstDateShort(m.getDay()) || startTxt} (IST)`;
+    } else if (r === "custom_range") {
+      const fT = formatSaIstDateShort(m.getFrom()) || startTxt;
+      const tT = formatSaIstDateShort(m.getTo()) || endTxt;
+      text =
+        fT && tT && fT !== tT ? `${fT} – ${tT} (IST)` : `${fT || tT} (IST)`;
+    }
 
-  let text = cfg.label;
-  if (r === "today" && endTxt) text = `Today • ${endTxt} (IST)`;
-  else if (r === "yesterday" && startTxt)
-    text = `Yesterday • ${startTxt} (IST)`;
-  else if (r === "today_yesterday" && startTxt && endTxt) {
-    text = `${startTxt} – ${endTxt} (IST)`;
-  } else if ((r === "7d" || r === "30d") && startTxt && endTxt) {
-    text = `${cfg.label} • ${startTxt} – ${endTxt}`;
+    const isCustom =
+      r === "month" || r === "custom_day" || r === "custom_range";
+    const isOpen = m.getOpen();
+    pillEl.classList.toggle("is-open", isOpen);
+    pillEl.classList.toggle("is-custom", isCustom);
+    pillEl.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    pillEl.innerHTML = `${SA_ICON_CLOCK}<span>${escapeHTML(
+      text
+    )}</span><span class="sa-usage-date-chev" aria-hidden="true">▾</span>`;
   }
-  pillEl.innerHTML = `${SA_ICON_CLOCK}<span>${escapeHTML(text)}</span>`;
+
+  renderSuperadminUsageDateDrawer(scope);
+}
+
+function toggleSuperadminUsageDateDrawer(scope = "tab") {
+  const m = getSaUsageScopeModel(scope);
+  const willOpen = !m.getOpen();
+  if (willOpen) {
+    const todayIso = getSaIstTodayIso();
+    const minIso = addSaIsoDays(todayIso, -89);
+    const r = m.getRange();
+    const { start, end } = m.getServerBounds();
+
+    if (!m.getDay()) {
+      m.setDay(
+        r === "yesterday"
+          ? addSaIsoDays(todayIso, -1)
+          : clampSaIsoDate(end || todayIso, minIso, todayIso)
+      );
+    }
+    if (!m.getFrom()) {
+      m.setFrom(
+        clampSaIsoDate(start || addSaIsoDays(todayIso, -6), minIso, todayIso)
+      );
+    }
+    if (!m.getTo()) {
+      m.setTo(clampSaIsoDate(end || todayIso, minIso, todayIso));
+    }
+    if (r === "custom_range") m.setMode("range");
+    else if (r === "custom_day" || r === "today" || r === "yesterday") {
+      m.setMode("day");
+    }
+  }
+
+  m.setOpen(willOpen);
+  if (navigator.vibrate) navigator.vibrate(14);
+  syncSuperadminUsageScopeUI(scope);
+}
+
+function setSuperadminUsageDateMode(scope, mode) {
+  const m = getSaUsageScopeModel(scope);
+  m.setMode(mode === "range" ? "range" : "day");
+  if (navigator.vibrate) navigator.vibrate(12);
+  renderSuperadminUsageDateDrawer(scope);
+}
+
+function applySuperadminUsageCustomDay(scope, isoVal) {
+  const m = getSaUsageScopeModel(scope);
+  const todayIso = getSaIstTodayIso();
+  const minIso = addSaIsoDays(todayIso, -89);
+  const yestIso = addSaIsoDays(todayIso, -1);
+  const picked = clampSaIsoDate(isoVal, minIso, todayIso);
+
+  m.setMode("day");
+  m.setDay(picked);
+  if (picked === todayIso) m.setRange("today");
+  else if (picked === yestIso) m.setRange("yesterday");
+  else m.setRange("custom_day");
+
+  if (navigator.vibrate) navigator.vibrate(14);
+  m.syncAndReload();
+}
+
+function stepSuperadminUsageDay(scope, delta) {
+  const m = getSaUsageScopeModel(scope);
+  const todayIso = getSaIstTodayIso();
+  const minIso = addSaIsoDays(todayIso, -89);
+  const r = m.getRange();
+  const baseDay =
+    m.getDay() || (r === "yesterday" ? addSaIsoDays(todayIso, -1) : todayIso);
+  const nextDay = clampSaIsoDate(
+    addSaIsoDays(baseDay, delta),
+    minIso,
+    todayIso
+  );
+  if (
+    nextDay === baseDay &&
+    (r === "custom_day" || r === "today" || r === "yesterday")
+  ) {
+    return;
+  }
+  applySuperadminUsageCustomDay(scope, nextDay);
+}
+
+function applySuperadminUsageCustomRange(scope) {
+  const m = getSaUsageScopeModel(scope);
+  const fromEl = document.getElementById(`sa-dp-from-${scope}`);
+  const toEl = document.getElementById(`sa-dp-to-${scope}`);
+  if (!fromEl || !toEl) return;
+
+  const todayIso = getSaIstTodayIso();
+  const minIso = addSaIsoDays(todayIso, -89);
+  let from = clampSaIsoDate(fromEl.value, minIso, todayIso);
+  let to = clampSaIsoDate(toEl.value, minIso, todayIso);
+  if (from > to) [from, to] = [to, from];
+
+  m.setMode("range");
+  m.setFrom(from);
+  m.setTo(to);
+  m.setRange("custom_range");
+
+  if (navigator.vibrate) navigator.vibrate(14);
+  m.syncAndReload();
+}
+
+function selectSuperadminUsageThisMonth(scope) {
+  const m = getSaUsageScopeModel(scope);
+  const todayIso = getSaIstTodayIso();
+  const monthStart = `${todayIso.slice(0, 7)}-01`;
+  m.setFrom(monthStart);
+  m.setTo(todayIso);
+  m.setRange("month");
+  m.setOpen(false);
+  if (navigator.vibrate) navigator.vibrate(14);
+  m.syncAndReload();
+}
+
+function syncSuperadminUsageRangeUI() {
+  syncSuperadminUsageScopeUI("tab");
 }
 
 function toggleSuperadminUsageRange(chip) {
@@ -2768,8 +3188,17 @@ function toggleSuperadminUsageRange(chip) {
     next = chip;
   }
 
-  if (next === cur) return;
+  saState.usageDateDrawerOpen = false;
+  if (next === cur) {
+    syncSuperadminUsageRangeUI();
+    return;
+  }
   saState.usageRange = next;
+  const todayIso = getSaIstTodayIso();
+  if (next === "today") saState.usageCustomDay = todayIso;
+  else if (next === "yesterday") {
+    saState.usageCustomDay = addSaIsoDays(todayIso, -1);
+  }
   saState.usageInactiveOpen = false;
   syncSuperadminUsageRangeUI();
   if (navigator.vibrate) navigator.vibrate(14);
@@ -2787,7 +3216,7 @@ async function loadSuperadminUsageAnalytics(force = false) {
   const listEl = document.getElementById("sa-usage-users-list");
   if (!sumEl || !listEl) return;
 
-  const { p_days, p_offset_days } = getSuperadminUsageQueryParams();
+  const { p_days, p_offset_days } = getSuperadminUsageQueryParams("tab");
   syncSuperadminUsageRangeUI();
 
   if (
@@ -2805,6 +3234,7 @@ async function loadSuperadminUsageAnalytics(force = false) {
     return;
   }
 
+  const seq = ++saState.usageReqSeq;
   listEl.innerHTML = `<div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>`;
 
   try {
@@ -2814,11 +3244,13 @@ async function loadSuperadminUsageAnalytics(force = false) {
       { p_days, p_offset_days }
     );
     if (error) throw error;
+    if (seq !== saState.usageReqSeq) return;
     saState.usageData = data || { summary: {}, prev_summary: null, users: [] };
     syncSuperadminUsageRangeUI();
     renderSuperadminUsageSummary();
     renderSuperadminUsageUsersList();
   } catch (err) {
+    if (seq !== saState.usageReqSeq) return;
     listEl.innerHTML = `<div class="list-empty" style="color:#ef4444;">${escapeHTML(
       err.message
     )}</div>`;
@@ -2851,10 +3283,7 @@ function renderSuperadminUsageSummary() {
   const prev =
     saState.usageRange === "today" ? saState.usageData?.prev_summary : null;
   const cfg = getUsagePlansConfig();
-  const rangeCfg =
-    SA_USAGE_RANGE_CONFIG[saState.usageRange] ||
-    SA_USAGE_RANGE_CONFIG.today_yesterday;
-  const periodLabel = rangeCfg.label;
+  const periodLabel = getSuperadminUsagePeriodLabel("tab");
   const totalLookups =
     Number(s.search_lookups || 0) + Number(s.directory_lookups || 0);
   const egressKb = Number(s.est_egress_kb || 0);
@@ -2884,6 +3313,18 @@ function renderSuperadminUsageSummary() {
     activeSub = `${Number(s.active_users_today || 0)} today • ${Number(
       s.active_users_yesterday || 0
     )} yest`;
+  } else if (
+    saState.usageRange === "month" ||
+    saState.usageRange === "custom_day" ||
+    saState.usageRange === "custom_range"
+  ) {
+    activeMain = `${Number(s.active_users_period || 0)} active`;
+    const st = formatSaIstDateShort(s.range_start);
+    const en = formatSaIstDateShort(s.range_end);
+    activeSub =
+      st && en && st !== en
+        ? `${st} – ${en} (IST)`
+        : `${st || en || "IST"} (IST)`;
   }
 
   sumEl.innerHTML = `
@@ -3353,21 +3794,17 @@ const saUsageDetailState = {
   userId: null,
   userName: "",
   range: "today_yesterday",
+  dateDrawerOpen: false,
+  dateMode: "day",
+  customDay: "",
+  customFrom: "",
+  customTo: "",
   data: null,
   reqSeq: 0,
 };
 
 function syncSuperadminUsageDetailRangeUI() {
-  const r = saUsageDetailState.range || "today_yesterday";
-  const activeSet = new Set(
-    r === "today_yesterday" ? ["today", "yesterday"] : [r]
-  );
-  document.querySelectorAll("[data-sa-udrange]").forEach((btn) => {
-    btn.classList.toggle(
-      "active",
-      activeSet.has(btn.getAttribute("data-sa-udrange"))
-    );
-  });
+  syncSuperadminUsageScopeUI("modal");
 }
 
 function openSuperadminUsageDetailModal(userId, userName = "User") {
@@ -3377,6 +3814,11 @@ function openSuperadminUsageDetailModal(userId, userName = "User") {
   saUsageDetailState.userId = String(userId);
   saUsageDetailState.userName = String(userName || "User").trim() || "User";
   saUsageDetailState.range = saState.usageRange || "today_yesterday";
+  saUsageDetailState.dateDrawerOpen = false;
+  saUsageDetailState.dateMode = saState.usageDateMode || "day";
+  saUsageDetailState.customDay = saState.usageCustomDay || "";
+  saUsageDetailState.customFrom = saState.usageCustomFrom || "";
+  saUsageDetailState.customTo = saState.usageCustomTo || "";
   saUsageDetailState.data = null;
 
   const titleEl = document.getElementById("sa-ud-title");
@@ -3395,6 +3837,7 @@ function openSuperadminUsageDetailModal(userId, userName = "User") {
 function closeSuperadminUsageDetailModal() {
   saUsageDetailState.reqSeq++;
   saUsageDetailState.userId = null;
+  saUsageDetailState.dateDrawerOpen = false;
   saUsageDetailState.data = null;
   document
     .getElementById("sa-usage-detail-modal-overlay")
@@ -3449,8 +3892,17 @@ function toggleSuperadminUsageDetailRange(chip) {
     next = chip;
   }
 
-  if (next === cur) return;
+  saUsageDetailState.dateDrawerOpen = false;
+  if (next === cur) {
+    syncSuperadminUsageDetailRangeUI();
+    return;
+  }
   saUsageDetailState.range = next;
+  const todayIso = getSaIstTodayIso();
+  if (next === "today") saUsageDetailState.customDay = todayIso;
+  else if (next === "yesterday") {
+    saUsageDetailState.customDay = addSaIsoDays(todayIso, -1);
+  }
   syncSuperadminUsageDetailRangeUI();
   if (navigator.vibrate) navigator.vibrate(14);
   loadSuperadminUsageDetail();
@@ -3474,9 +3926,7 @@ async function loadSuperadminUsageDetail() {
 
   try {
     await ensureSupabaseReady();
-    const { p_days, p_offset_days } = getSuperadminUsageQueryParams(
-      saUsageDetailState.range
-    );
+    const { p_days, p_offset_days } = getSuperadminUsageQueryParams("modal");
     const { data, error } = await supabaseClient.rpc(
       "superadmin_get_user_usage_detail",
       {
@@ -3489,6 +3939,7 @@ async function loadSuperadminUsageDetail() {
     if (seq !== saUsageDetailState.reqSeq) return;
 
     saUsageDetailState.data = data || null;
+    syncSuperadminUsageDetailRangeUI();
     renderSuperadminUsageDetailBody();
   } catch (err) {
     if (seq !== saUsageDetailState.reqSeq) return;

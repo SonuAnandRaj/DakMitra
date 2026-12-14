@@ -8652,9 +8652,16 @@
                   </div>
 
                   <div class="sa-usage-subbar">
-                    <span id="sa-usage-date-pill" class="sa-usage-date-pill">
+                    <button
+                      type="button"
+                      id="sa-usage-date-pill"
+                      class="sa-usage-date-pill is-clickable"
+                      onclick="toggleSuperadminUsageDateDrawer('tab')"
+                      aria-expanded="false"
+                      title="Tap to pick a specific date or range"
+                    >
                       Today &amp; Yesterday (IST)
-                    </span>
+                    </button>
                     <div class="sa-usage-topbar-actions">
                       <button
                         type="button"
@@ -8674,6 +8681,11 @@
                       </button>
                     </div>
                   </div>
+
+                  <div
+                    id="sa-usage-date-drawer"
+                    class="sa-usage-date-drawer hidden"
+                  ></div>
                 </div>
 
                 <!-- Collapsible Live Quota, Limits & UPI Settings Card -->
@@ -9602,6 +9614,24 @@
               30 Days
             </button>
           </div>
+
+          <div class="sa-ud-date-bar">
+            <button
+              type="button"
+              id="sa-ud-date-pill"
+              class="sa-usage-date-pill is-clickable"
+              onclick="toggleSuperadminUsageDateDrawer('modal')"
+              aria-expanded="false"
+              title="Tap to pick a specific date or range"
+            >
+              Today &amp; Yesterday (IST)
+            </button>
+          </div>
+
+          <div
+            id="sa-ud-date-drawer"
+            class="sa-usage-date-drawer is-modal hidden"
+          ></div>
 
           <div id="sa-ud-body" class="quota-modal-body"></div>
 
