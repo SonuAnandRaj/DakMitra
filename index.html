@@ -8338,6 +8338,17 @@
                   </button>
                   <button
                     type="button"
+                    class="dir-filter-chip"
+                    data-sa-ufilter="logged_out"
+                    onclick="setSuperadminUserFilter('logged_out')"
+                  >
+                    <span>⚪ Logged Out</span>
+                    <span class="dir-chip-count" id="sa-ucount-loggedout"
+                      >0</span
+                    >
+                  </button>
+                  <button
+                    type="button"
                     class="dir-filter-chip is-priority"
                     data-sa-ufilter="pending"
                     onclick="setSuperadminUserFilter('pending')"

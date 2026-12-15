@@ -767,12 +767,14 @@ function renderSuperadminUsersList() {
 
   // Update live filter chip counters
   let loggedInCount = 0;
+  let loggedOutCount = 0;
   let pendingCount = 0;
   let adminCount = 0;
   let blockedCount = 0;
   for (let i = 0; i < textMatched.length; i++) {
     const u = textMatched[i];
     if (u.is_logged_in) loggedInCount++;
+    else loggedOutCount++;
     if (u.approval_status === "PENDING") pendingCount++;
     if (u.is_admin || u.is_superadmin) adminCount++;
     if (u.approval_status === "REJECTED" || u.approval_status === "SUSPENDED") {
@@ -786,12 +788,16 @@ function renderSuperadminUsersList() {
   };
   setTxt("sa-ucount-all", textMatched.length);
   setTxt("sa-ucount-loggedin", loggedInCount);
+  setTxt("sa-ucount-loggedout", loggedOutCount);
   setTxt("sa-ucount-pending", pendingCount);
   setTxt("sa-ucount-admins", adminCount);
   setTxt("sa-ucount-blocked", blockedCount);
 
   const filtered = textMatched.filter((u) => {
     if (saState.userFilter === "logged_in" && !u.is_logged_in) {
+      return false;
+    }
+    if (saState.userFilter === "logged_out" && u.is_logged_in) {
       return false;
     }
     if (saState.userFilter === "pending" && u.approval_status !== "PENDING") {
@@ -1100,13 +1106,26 @@ function renderSuperadminUsersList() {
           : ""
         : `<span class="sa-user-chevron" aria-hidden="true">▾</span>`;
 
+      const avatarHtml = inBulk
+        ? `<div class="sa-user-avatar" aria-hidden="true">${escapeHTML(
+            initial
+          )}</div>`
+        : `<div
+                    class="sa-user-avatar"
+                    role="button"
+                    tabindex="0"
+                    style="cursor: pointer;"
+                    onclick="event.stopPropagation(); if (typeof openUserProfileModal === 'function') openUserProfileModal('${uid}', '${uname}');"
+                    onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();if(typeof openUserProfileModal==='function')openUserProfileModal('${uid}','${uname}');}"
+                    title="View ${escapeHTML(displayName)}'s profile"
+                    aria-label="View ${escapeHTML(displayName)}'s profile"
+                  >${escapeHTML(initial)}</div>`;
+
       return `
-            <div class="${cardClasses}" data-sa-uid="${escapeHTML(uidRaw)}">
-              <div ${headAttrs}>
-                <div class="sa-user-avatar" aria-hidden="true">${escapeHTML(
-                  initial
-                )}</div>
-                <div class="sa-user-main">
+              <div class="${cardClasses}" data-sa-uid="${escapeHTML(uidRaw)}">
+                <div ${headAttrs}>
+                  ${avatarHtml}
+                  <div class="sa-user-main">
                   <div class="sa-user-top-row">
                     <div class="sa-user-identity">
                       <span class="sa-user-name">${escapeHTML(
