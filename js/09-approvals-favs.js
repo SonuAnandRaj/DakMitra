@@ -192,6 +192,7 @@ let approvalsPinDebounce = null;
 let approvalsRealtimeTimer = null;
 let approvalsUsersLoadingPromise = null;
 let approvalsSkipNextViewSwitchLoad = false;
+let approvalsDateUiMode = null; // null | "specific" | "range"
 
 function hasActiveApprovalFilters(tab = currentApprovalTab) {
   if (approvalsFilters.search.trim().length > 0) return true;
@@ -449,18 +450,19 @@ function syncApprovalsFilterUI() {
   }
 
   // Sync Date presets & pickers
+  const activeDatePresetUI = approvalsDateUiMode || approvalsFilters.datePreset;
   document.querySelectorAll("[data-date-preset]").forEach((btn) => {
     btn.classList.toggle(
       "active",
-      btn.getAttribute("data-date-preset") === approvalsFilters.datePreset
+      btn.getAttribute("data-date-preset") === activeDatePresetUI
     );
   });
   document
     .getElementById("appr-specific-date-wrap")
-    ?.classList.toggle("hidden", approvalsFilters.datePreset !== "specific");
+    ?.classList.toggle("hidden", activeDatePresetUI !== "specific");
   document
     .getElementById("appr-range-date-wrap")
-    ?.classList.toggle("hidden", approvalsFilters.datePreset !== "range");
+    ?.classList.toggle("hidden", activeDatePresetUI !== "range");
 
   // Sync Vote Progress, Approval Source & Sort pills
   document.querySelectorAll("[data-vote-progress]").forEach((btn) => {
@@ -903,29 +905,37 @@ function setApprovalsUserRole(role) {
 
 // --- DATE, OFFICE, PIN, VOTE, SOURCE & SORT HANDLERS ---
 function setApprovalsDatePreset(preset) {
-  approvalsFilters.datePreset = preset || "any";
+  const nextPreset = preset || "any";
+  if (navigator.vibrate) navigator.vibrate(15);
 
-  const todayISO = (() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  })();
+  if (nextPreset === "specific") {
+    approvalsDateUiMode = "specific";
+    syncApprovalsFilterUI();
+    const singleEl = document.getElementById("appr-date-single");
+    if (singleEl) {
+      singleEl.value = "";
+      window.openNativeDatePicker?.(singleEl);
+    }
+    return;
+  }
 
-  if (preset === "specific") {
-    if (!approvalsFilters.dateSingle) {
-      approvalsFilters.dateSingle = todayISO;
-      const el = document.getElementById("appr-date-single");
-      if (el) el.value = todayISO;
+  if (nextPreset === "range") {
+    approvalsDateUiMode = "range";
+    syncApprovalsFilterUI();
+    const fromEl = document.getElementById("appr-date-from");
+    const toEl = document.getElementById("appr-date-to");
+    if (toEl) toEl.value = "";
+    if (fromEl) {
+      fromEl.value = "";
+      window.openNativeDatePicker?.(fromEl);
     }
-  } else if (preset === "range") {
-    if (!approvalsFilters.dateFrom && !approvalsFilters.dateTo) {
-      approvalsFilters.dateTo = todayISO;
-      const toEl = document.getElementById("appr-date-to");
-      if (toEl) toEl.value = todayISO;
-    }
-  } else if (preset === "any") {
+    return;
+  }
+
+  approvalsDateUiMode = null;
+  approvalsFilters.datePreset = nextPreset;
+
+  if (nextPreset === "any") {
     approvalsFilters.dateSingle = "";
     approvalsFilters.dateFrom = "";
     approvalsFilters.dateTo = "";
@@ -937,17 +947,61 @@ function setApprovalsDatePreset(preset) {
     if (t) t.value = "";
   }
 
-  if (navigator.vibrate) navigator.vibrate(15);
   applyApprovalsFilters(true);
 }
 
 function handleApprovalsDateInputChange() {
-  approvalsFilters.dateSingle =
-    document.getElementById("appr-date-single")?.value || "";
-  approvalsFilters.dateFrom =
-    document.getElementById("appr-date-from")?.value || "";
-  approvalsFilters.dateTo =
-    document.getElementById("appr-date-to")?.value || "";
+  const activeMode = approvalsDateUiMode || approvalsFilters.datePreset;
+
+  if (activeMode === "specific") {
+    const singleVal = document.getElementById("appr-date-single")?.value || "";
+    if (!singleVal) {
+      if (approvalsFilters.datePreset === "specific") {
+        approvalsDateUiMode = null;
+        approvalsFilters.datePreset = "any";
+        approvalsFilters.dateSingle = "";
+        applyApprovalsFilters(true);
+      }
+      return;
+    }
+    approvalsDateUiMode = null;
+    approvalsFilters.datePreset = "specific";
+    approvalsFilters.dateSingle = singleVal;
+    applyApprovalsFilters(true);
+    return;
+  }
+
+  const fromEl = document.getElementById("appr-date-from");
+  const toEl = document.getElementById("appr-date-to");
+  let fromVal = fromEl?.value || "";
+  let toVal = toEl?.value || "";
+
+  if (approvalsDateUiMode === "range" && fromVal && !toVal) {
+    window.openNativeDatePicker?.(toEl);
+    return;
+  }
+
+  if (!fromVal && !toVal) {
+    if (approvalsFilters.datePreset === "range") {
+      approvalsDateUiMode = null;
+      approvalsFilters.datePreset = "any";
+      approvalsFilters.dateFrom = "";
+      approvalsFilters.dateTo = "";
+      applyApprovalsFilters(true);
+    }
+    return;
+  }
+
+  if (fromVal && toVal && fromVal > toVal) {
+    [fromVal, toVal] = [toVal, fromVal];
+    if (fromEl) fromEl.value = fromVal;
+    if (toEl) toEl.value = toVal;
+  }
+
+  approvalsDateUiMode = null;
+  approvalsFilters.datePreset = "range";
+  approvalsFilters.dateFrom = fromVal;
+  approvalsFilters.dateTo = toVal;
   applyApprovalsFilters(true);
 }
 
@@ -1080,6 +1134,7 @@ function removeSingleApprovalFilter(key) {
 }
 
 function resetApprovalsFiltersStateOnly() {
+  approvalsDateUiMode = null;
   approvalsFilters.search = "";
   approvalsFilters.actionTypes.clear();
   approvalsFilters.userId = null;

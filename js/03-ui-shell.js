@@ -4236,6 +4236,25 @@ function filterHelpGuide(resetScroll = false) {
   });
 })();
 
+function openNativeDatePicker(inputEl) {
+  if (!inputEl) return;
+  try {
+    if (typeof inputEl.showPicker === "function") {
+      inputEl.showPicker();
+      return;
+    }
+  } catch (_) {}
+  try {
+    inputEl.focus({ preventScroll: true });
+  } catch (_) {
+    inputEl.focus();
+  }
+  try {
+    inputEl.click();
+  } catch (_) {}
+}
+window.openNativeDatePicker = openNativeDatePicker;
+
 // --- CONTEXTUAL IN-PLACE PAGE RESET CONTROLLER ---
 let _pageResetSyncRaf = null;
 
@@ -4854,7 +4873,7 @@ const VIEW_RESETTERS = {
           saState.userFilter !== "all" ||
           saState.alertFilter !== "open" ||
           saState.usageRange !== "today_yesterday" ||
-          saState.usageDateDrawerOpen ||
+          saState.usageDatePanelOpen ||
           saState.usageInactiveOpen ||
           saState.usageSettingsOpen ||
           saState.dbPage > 0 ||
@@ -4876,14 +4895,23 @@ const VIEW_RESETTERS = {
       saState.userFilter = "all";
       saState.alertFilter = "open";
       saState.usageRange = "today_yesterday";
-      saState.usageDateDrawerOpen = false;
-      saState.usageDateMode = "day";
+      saState.usageDatePanelOpen = false;
+      saState.usageDateUiMode = null;
       saState.usageCustomDay = "";
       saState.usageCustomFrom = "";
       saState.usageCustomTo = "";
       saState.usageInactiveOpen = false;
       saState.usageSettingsOpen = false;
       saState.dbPage = 0;
+
+      [
+        "sa-usage-date-single",
+        "sa-usage-date-from",
+        "sa-usage-date-to",
+      ].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+      });
 
       ["sa-users-search", "sa-usage-users-search", "sa-db-search"].forEach(
         (id) => {

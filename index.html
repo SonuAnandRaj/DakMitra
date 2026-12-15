@@ -8663,17 +8663,20 @@
                   </div>
 
                   <div class="sa-usage-subbar">
-                    <button
-                      type="button"
-                      id="sa-usage-date-pill"
-                      class="sa-usage-date-pill is-clickable"
-                      onclick="toggleSuperadminUsageDateDrawer('tab')"
-                      aria-expanded="false"
-                      title="Tap to pick a specific date or range"
-                    >
+                    <span id="sa-usage-date-pill" class="sa-usage-date-pill">
                       Today &amp; Yesterday (IST)
-                    </button>
+                    </span>
                     <div class="sa-usage-topbar-actions">
+                      <button
+                        type="button"
+                        id="sa-usage-date-toggle-btn"
+                        class="dm-btn dm-btn-secondary dm-btn-sm"
+                        onclick="toggleSuperadminUsageDatePanel('tab')"
+                        aria-expanded="false"
+                        title="Pick a specific date or range"
+                      >
+                        📅 Date
+                      </button>
                       <button
                         type="button"
                         id="sa-usage-settings-toggle-btn"
@@ -8694,9 +8697,86 @@
                   </div>
 
                   <div
-                    id="sa-usage-date-drawer"
-                    class="sa-usage-date-drawer hidden"
-                  ></div>
+                    id="sa-usage-date-panel"
+                    class="advanced-filters-panel hidden"
+                    style="margin-top: 0; text-align: left"
+                  >
+                    <div class="appr-filter-section" style="margin-bottom: 0">
+                      <span class="appr-filter-label"
+                        >Date (Last 90 Days IST)</span
+                      >
+                      <div class="appr-pill-row" id="sa-usage-date-presets">
+                        <button
+                          type="button"
+                          class="appr-mini-pill"
+                          data-sa-dpreset-tab="month"
+                          onclick="setSuperadminUsageDatePreset('tab', 'month')"
+                        >
+                          This Month
+                        </button>
+                        <button
+                          type="button"
+                          class="appr-mini-pill"
+                          data-sa-dpreset-tab="90d"
+                          onclick="setSuperadminUsageDatePreset('tab', '90d')"
+                        >
+                          Last 90 Days
+                        </button>
+                        <button
+                          type="button"
+                          class="appr-mini-pill"
+                          data-sa-dpreset-tab="specific"
+                          onclick="setSuperadminUsageDatePreset('tab', 'specific')"
+                        >
+                          Specific Date
+                        </button>
+                        <button
+                          type="button"
+                          class="appr-mini-pill"
+                          data-sa-dpreset-tab="range"
+                          onclick="setSuperadminUsageDatePreset('tab', 'range')"
+                        >
+                          Date Range
+                        </button>
+                      </div>
+
+                      <div
+                        id="sa-usage-specific-date-wrap"
+                        class="appr-date-inputs hidden"
+                      >
+                        <div class="appr-date-field">
+                          <label for="sa-usage-date-single">Select Date</label>
+                          <input
+                            type="date"
+                            id="sa-usage-date-single"
+                            onchange="handleSuperadminUsageDateInput('tab')"
+                          />
+                        </div>
+                      </div>
+
+                      <div
+                        id="sa-usage-range-date-wrap"
+                        class="appr-date-inputs hidden"
+                      >
+                        <div class="appr-date-field">
+                          <label for="sa-usage-date-from">From</label>
+                          <input
+                            type="date"
+                            id="sa-usage-date-from"
+                            onchange="handleSuperadminUsageDateInput('tab')"
+                          />
+                        </div>
+                        <div class="appr-date-field">
+                          <label for="sa-usage-date-to">To</label>
+                          <input
+                            type="date"
+                            id="sa-usage-date-to"
+                            onchange="handleSuperadminUsageDateInput('tab')"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 <!-- Collapsible Live Quota, Limits & UPI Settings Card -->
@@ -9626,23 +9706,106 @@
             </button>
           </div>
 
-          <div class="sa-ud-date-bar">
+          <div
+            class="sa-usage-subbar"
+            style="flex-shrink: 0; margin-bottom: 8px"
+          >
+            <span id="sa-ud-date-pill" class="sa-usage-date-pill">
+              Today &amp; Yesterday (IST)
+            </span>
             <button
               type="button"
-              id="sa-ud-date-pill"
-              class="sa-usage-date-pill is-clickable"
-              onclick="toggleSuperadminUsageDateDrawer('modal')"
+              id="sa-ud-date-toggle-btn"
+              class="dm-btn dm-btn-secondary dm-btn-sm"
+              onclick="toggleSuperadminUsageDatePanel('modal')"
               aria-expanded="false"
-              title="Tap to pick a specific date or range"
+              title="Pick a specific date or range"
             >
-              Today &amp; Yesterday (IST)
+              📅 Date
             </button>
           </div>
 
           <div
-            id="sa-ud-date-drawer"
-            class="sa-usage-date-drawer is-modal hidden"
-          ></div>
+            id="sa-ud-date-panel"
+            class="advanced-filters-panel hidden"
+            style="
+              flex-shrink: 0;
+              margin-top: 0;
+              margin-bottom: 10px;
+              text-align: left;
+            "
+          >
+            <div class="appr-filter-section" style="margin-bottom: 0">
+              <span class="appr-filter-label">Date (Last 90 Days IST)</span>
+              <div class="appr-pill-row" id="sa-ud-date-presets">
+                <button
+                  type="button"
+                  class="appr-mini-pill"
+                  data-sa-dpreset-modal="month"
+                  onclick="setSuperadminUsageDatePreset('modal', 'month')"
+                >
+                  This Month
+                </button>
+                <button
+                  type="button"
+                  class="appr-mini-pill"
+                  data-sa-dpreset-modal="90d"
+                  onclick="setSuperadminUsageDatePreset('modal', '90d')"
+                >
+                  Last 90 Days
+                </button>
+                <button
+                  type="button"
+                  class="appr-mini-pill"
+                  data-sa-dpreset-modal="specific"
+                  onclick="setSuperadminUsageDatePreset('modal', 'specific')"
+                >
+                  Specific Date
+                </button>
+                <button
+                  type="button"
+                  class="appr-mini-pill"
+                  data-sa-dpreset-modal="range"
+                  onclick="setSuperadminUsageDatePreset('modal', 'range')"
+                >
+                  Date Range
+                </button>
+              </div>
+
+              <div
+                id="sa-ud-specific-date-wrap"
+                class="appr-date-inputs hidden"
+              >
+                <div class="appr-date-field">
+                  <label for="sa-ud-date-single">Select Date</label>
+                  <input
+                    type="date"
+                    id="sa-ud-date-single"
+                    onchange="handleSuperadminUsageDateInput('modal')"
+                  />
+                </div>
+              </div>
+
+              <div id="sa-ud-range-date-wrap" class="appr-date-inputs hidden">
+                <div class="appr-date-field">
+                  <label for="sa-ud-date-from">From</label>
+                  <input
+                    type="date"
+                    id="sa-ud-date-from"
+                    onchange="handleSuperadminUsageDateInput('modal')"
+                  />
+                </div>
+                <div class="appr-date-field">
+                  <label for="sa-ud-date-to">To</label>
+                  <input
+                    type="date"
+                    id="sa-ud-date-to"
+                    onchange="handleSuperadminUsageDateInput('modal')"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
 
           <div id="sa-ud-body" class="quota-modal-body"></div>
 
