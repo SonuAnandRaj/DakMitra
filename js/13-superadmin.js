@@ -3078,10 +3078,11 @@ function handleSuperadminUsageDateInput(scope) {
     const picked = clampSaIsoDate(singleEl.value, minIso, todayIso);
     singleEl.value = picked;
     m.setDay(picked);
-    m.setUiMode("specific");
+    m.setUiMode(null);
     if (picked === todayIso) m.setRange("today");
     else if (picked === yestIso) m.setRange("yesterday");
     else m.setRange("custom_day");
+    m.setOpen(false);
     if (navigator.vibrate) navigator.vibrate(14);
     m.syncAndReload();
     return;
@@ -3104,8 +3105,9 @@ function handleSuperadminUsageDateInput(scope) {
 
   m.setFrom(from);
   m.setTo(to);
-  m.setUiMode("range");
+  m.setUiMode(null);
   m.setRange("custom_range");
+  m.setOpen(false);
   if (navigator.vibrate) navigator.vibrate(14);
   m.syncAndReload();
 }
