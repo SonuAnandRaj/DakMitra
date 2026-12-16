@@ -792,6 +792,22 @@
           ></button>
         </div>
 
+        <!-- Non-Blocking 0-pt Starter Nudge (Auto-hidden once user earns 1+ pt) -->
+        <button
+          type="button"
+          id="sidebar-contrib-nudge"
+          class="sidebar-contrib-nudge hidden"
+          onclick="openContribWelcomeSheet(true)"
+          title="Earn your first Level 1 badge"
+        >
+          <span class="sidebar-contrib-nudge-icon" aria-hidden="true">🎯</span>
+          <span class="sidebar-contrib-nudge-text">
+            <strong>Earn Level 1 • Dak Runner</strong>
+            <span>1 contribution unlocks your 1st crest</span>
+          </span>
+          <span class="sidebar-contrib-nudge-arrow" aria-hidden="true">›</span>
+        </button>
+
         <nav class="sidebar-nav">
           <button
             class="sidebar-menu-item"
@@ -9382,6 +9398,54 @@
 
     <!-- FLOATING DIRECTORY ACTION BAR -->
     <div id="directory-floating-bar" class="directory-floating-bar"></div>
+
+    <!-- CONTRIBUTION CELEBRATION & ONE-TIME WELCOME SHEET MODAL -->
+    <div
+      id="contrib-reward-modal-overlay"
+      class="modal-overlay"
+      onclick="if (event.target === this) closeContribRewardModal();"
+    >
+      <template>
+        <div
+          id="contrib-reward-card"
+          class="modal-card contrib-reward-card"
+          data-reward-kind="level1"
+        >
+          <div class="crm-sheet-handle" aria-hidden="true"></div>
+          <button
+            type="button"
+            class="dm-close-btn crm-close-btn"
+            onclick="closeContribRewardModal()"
+            title="Close"
+            aria-label="Close"
+          >
+            ✕
+          </button>
+
+          <div class="crm-stage" aria-hidden="true">
+            <div class="crm-spotlight-rays"></div>
+            <div id="crm-pulse-ring" class="crm-pulse-ring"></div>
+            <div id="crm-sparks" class="crm-sparks"></div>
+            <div id="crm-badge-wrap" class="crm-badge-wrap"></div>
+          </div>
+
+          <span id="crm-kicker" class="crm-kicker"></span>
+          <h3 id="crm-title" class="crm-title"></h3>
+          <p id="crm-subtitle" class="crm-subtitle"></p>
+          <div id="crm-meta-pill" class="crm-meta-pill hidden"></div>
+          <div
+            id="crm-welcome-options"
+            class="crm-welcome-options hidden"
+          ></div>
+          <div id="crm-actions" class="crm-actions"></div>
+          <button
+            type="button"
+            id="crm-dismiss-link"
+            class="crm-dismiss-link hidden"
+          ></button>
+        </div>
+      </template>
+    </div>
 
     <!-- ADDRESS INFO MODAL (DESCRIPTION, MAP & OFFICE STAFF) -->
     <div

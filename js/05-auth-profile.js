@@ -4080,7 +4080,7 @@ const CONTRIB_LB_CACHE_KEY = "dakmitra_contrib_lb_cache";
 const CONTRIB_CACHE_TTL_MS = 60 * 1000;
 
 const CONTRIB_LEVELS = [
-  { level: 1, title: "Dak Runner", minPts: 0 },
+  { level: 1, title: "Dak Runner", minPts: 1 },
   { level: 2, title: "Beat Helper", minPts: 25 },
   { level: 3, title: "Mail Sorter", minPts: 75 },
   { level: 4, title: "Route Mapper", minPts: 150 },
@@ -4280,7 +4280,25 @@ function ensureMembersContribStatsLoaded(forceRefresh = false) {
 
 function getContributorLevelInfo(rawPoints) {
   const pts = Math.max(0, Number(rawPoints || 0));
-  let cur = CONTRIB_LEVELS[0];
+  const first = CONTRIB_LEVELS[0];
+
+  if (pts < first.minPts) {
+    return {
+      points: pts,
+      level: 0,
+      isUnranked: true,
+      title: "Unranked",
+      minPts: 0,
+      nextLevel: first.level,
+      nextTitle: first.title,
+      nextPts: first.minPts,
+      remainingPts: Math.max(1, first.minPts - pts),
+      pct: 0,
+      tierCls: "",
+    };
+  }
+
+  let cur = first;
   let next = CONTRIB_LEVELS[1] || null;
 
   for (let i = 0; i < CONTRIB_LEVELS.length; i++) {
@@ -4314,6 +4332,7 @@ function getContributorLevelInfo(rawPoints) {
   return {
     points: pts,
     level: cur.level,
+    isUnranked: false,
     title: cur.title,
     minPts: cur.minPts,
     nextLevel: next ? next.level : null,
@@ -4370,6 +4389,7 @@ function evaluateContributorBadges(stats) {
 
 function renderContributorLevelPillHTML(points, includeTitle = false) {
   const info = getContributorLevelInfo(points);
+  if (info.isUnranked) return "";
   const label = includeTitle
     ? `★ Level ${info.level} • ${info.title}`
     : `★ Level ${info.level}`;
@@ -4387,6 +4407,7 @@ function buildUserModalAvatarCrestHTML(profile) {
   if (!c) return "";
   const pts = Math.max(0, Number(c.total_points || 0) || 0);
   const info = getContributorLevelInfo(pts);
+  if (info.isUnranked) return "";
   const isSelf =
     currentUserId &&
     profile?.id &&
@@ -4412,6 +4433,7 @@ function buildUserModalContributionHeaderHTML(profile) {
   if (!c) return "";
   const pts = Number(c.total_points || 0);
   const info = getContributorLevelInfo(pts);
+  if (info.isUnranked) return "";
   const isSelf =
     currentUserId &&
     profile?.id &&
@@ -4496,12 +4518,23 @@ function resetContributionsState() {
   myProfileContribState.selectedBadgeKey = null;
   myProfileContribState.isExpanded = false;
 
+  if (typeof resetContribRewardRuntime === "function") {
+    resetContribRewardRuntime();
+  }
+  document.getElementById("sidebar-contrib-nudge")?.classList.add("hidden");
+
   try {
     localStorage.removeItem(CONTRIB_LB_CACHE_KEY);
     const contribKeys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(CONTRIB_MY_CACHE_PREFIX)) contribKeys.push(k);
+      if (
+        k &&
+        (k.startsWith(CONTRIB_MY_CACHE_PREFIX) ||
+          k.startsWith(CONTRIB_MILESTONE_SEEN_PREFIX))
+      ) {
+        contribKeys.push(k);
+      }
     }
     contribKeys.forEach((k) => localStorage.removeItem(k));
   } catch (_) {}
@@ -4584,11 +4617,77 @@ function selectProfileContribBadge(badgeKey) {
   }
 }
 
+function jumpToQuickContribution(action = "verify") {
+  if (typeof closeContribRewardModal === "function") {
+    closeContribRewardModal(true);
+  }
+  if (typeof closeSidebar === "function") closeSidebar();
+
+  if (action === "vote") {
+    const openVoteQueue = () => {
+      if (typeof resetApprovalsFiltersStateOnly === "function") {
+        resetApprovalsFiltersStateOnly();
+      }
+      if (typeof setApprovalsPendingScope === "function") {
+        if (
+          currentApprovalTab !== "pending" &&
+          typeof switchApprovalTab === "function"
+        ) {
+          switchApprovalTab("pending", false);
+        }
+        setApprovalsPendingScope("needs_my_vote");
+      }
+    };
+    switchDashboardView("approvals");
+    if (typeof setApprovalsPendingScope === "function") {
+      openVoteQueue();
+    } else if (typeof ensureFeatureScript === "function") {
+      ensureFeatureScript("js/09-approvals-favs.js").then((ok) => {
+        if (ok) openVoteQueue();
+      });
+    }
+    showToast("🗳️ Tap Approve on any request to earn +2 pts!", "info");
+    return;
+  }
+
+  // Default: Verify 1 unverified address (+3 pts)
+  const hasUnverified =
+    Array.isArray(cachedPostOffices) &&
+    cachedPostOffices.some(
+      (r) => typeof isUnverifiedRecord === "function" && isUnverifiedRecord(r)
+    );
+
+  if (hasUnverified) {
+    switchDashboardView("search");
+    if (typeof resetSearchUniversalFilters === "function") {
+      resetSearchUniversalFilters(false);
+    }
+    if (typeof toggleSearchFilterChip === "function") {
+      toggleSearchFilterChip("unverified");
+    }
+    showToast("✓ Tap the green ✓ on any address to earn +3 pts!", "info");
+  } else {
+    switchDashboardView("upload");
+    showToast(
+      "✨ All addresses are verified! Add a new address to earn +10 pts.",
+      "info"
+    );
+  }
+}
+
 function renderSidebarLevelBadge(stats) {
   const badgeEl = document.getElementById("sidebar-level-badge");
+  const nudgeEl = document.getElementById("sidebar-contrib-nudge");
+  const lv = stats ? getContributorLevelInfo(stats.total_points) : null;
+  const isUnranked = Boolean(currentUserId && lv && lv.isUnranked);
+
+  if (nudgeEl) {
+    nudgeEl.classList.toggle("hidden", !isUnranked);
+  }
+
   if (!badgeEl) return;
 
-  if (!currentUserId || !stats) {
+  if (!currentUserId || !lv || lv.isUnranked) {
     badgeEl.className = "sidebar-level-badge hidden";
     badgeEl.innerHTML = "";
     badgeEl.removeAttribute("title");
@@ -4596,7 +4695,6 @@ function renderSidebarLevelBadge(stats) {
     return;
   }
 
-  const lv = getContributorLevelInfo(stats.total_points);
   const label = `Level ${lv.level} • ${lv.title} (${lv.points.toLocaleString(
     "en-IN"
   )} pts)`;
@@ -4628,7 +4726,8 @@ function renderProfileHeroLevel(stats) {
   const watermarkEl = document.getElementById("profile-banner-watermark");
   if (!cardEl) return;
 
-  if (!currentUserId || !stats) {
+  const lv = stats ? getContributorLevelInfo(stats.total_points) : null;
+  if (!currentUserId || !lv || lv.isUnranked) {
     cardEl.removeAttribute("data-level-tier");
     barEl?.classList.add("hidden");
     progWrap?.classList.add("hidden");
@@ -4638,7 +4737,6 @@ function renderProfileHeroLevel(stats) {
     return;
   }
 
-  const lv = getContributorLevelInfo(stats.total_points);
   const tier = getProfileHeroLevelTier(lv.level);
   const label = `Level ${lv.level} • ${lv.title} (${lv.points.toLocaleString(
     "en-IN"
@@ -4795,12 +4893,55 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
       </div>`;
   }
 
-  const nextLineLeft = lv.nextLevel
+  const isUnranked = Boolean(lv.isUnranked);
+  const nextLineLeft = isUnranked
+    ? `Unlock: Level ${lv.nextLevel} • ${lv.nextTitle}`
+    : lv.nextLevel
     ? `Next: Level ${lv.nextLevel} • ${lv.nextTitle}`
     : "Max Level Reached";
-  const nextLineRight = lv.nextLevel
+  const nextLineRight = isUnranked
+    ? "1st contribution to unlock"
+    : lv.nextLevel
     ? `${lv.remainingPts.toLocaleString("en-IN")} pts to go`
     : "🏆 Legend";
+
+  const heroCrestHtml = isUnranked
+    ? `<button
+        type="button"
+        class="contrib-level-crest is-tappable is-locked-preview"
+        onclick="event.stopPropagation(); openLevelCrestModal(1)"
+        title="Make 1 contribution to unlock Level 1 • Dak Runner"
+        aria-label="Preview locked Level 1 Dak Runner crest"
+      >${buildLevelCrestSVG(
+        1,
+        "pf"
+      )}<span class="contrib-crest-lock-pill" aria-hidden="true">🔒</span></button>`
+    : `<button
+        type="button"
+        class="contrib-level-crest is-tappable"
+        onclick="event.stopPropagation(); openLevelCrestModal(${lv.level})"
+        title="Tap to view Level ${lv.level} crest in large"
+        aria-label="View Level ${lv.level} crest in large"
+      >${buildLevelCrestSVG(lv.level, "pf")}</button>`;
+
+  const heroTitleText = isUnranked ? "No Badge Yet" : lv.title;
+  const heroSubText = isUnranked
+    ? "Contribute once to earn your 1st crest"
+    : `Level ${lv.level} of 10`;
+
+  const starterCardHtml = isUnranked
+    ? `<div class="contrib-starter-card">
+         <div class="contrib-starter-head">
+           <strong>🎯 Earn your first badge in 10 seconds</strong>
+           <span>Verify an unverified village or vote on a request to unlock <b>Level 1 • Dak Runner</b>.</span>
+         </div>
+         <div class="contrib-starter-actions">
+           <button type="button" class="dm-btn dm-btn-primary-soft dm-btn-sm" onclick="jumpToQuickContribution('verify')">✓ Verify 1 (+3 pts)</button>
+           <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="jumpToQuickContribution('vote')">🗳️ Vote 1 (+2 pts)</button>
+         </div>
+         <button type="button" class="contrib-starter-guide-link" onclick="openContribGuideModal('points')">See how points, levels &amp; badges work →</button>
+       </div>`
+    : "";
 
   const isOpen = Boolean(myProfileContribState.isExpanded);
 
@@ -4812,16 +4953,10 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
       >
       <div class="contrib-level-hero-top">
       <div class="contrib-level-identity">
-      <button
-        type="button"
-        class="contrib-level-crest is-tappable"
-        onclick="event.stopPropagation(); openLevelCrestModal(${lv.level})"
-        title="Tap to view Level ${lv.level} crest in large"
-        aria-label="View Level ${lv.level} crest in large"
-      >${buildLevelCrestSVG(lv.level, "pf")}</button>
+      ${heroCrestHtml}
       <div class="contrib-level-title-wrap">
-              <strong>${escapeHTML(lv.title)}</strong>
-              <span>Level ${lv.level} of 10</span>
+              <strong>${escapeHTML(heroTitleText)}</strong>
+              <span>${escapeHTML(heroSubText)}</span>
             </div>
           </div>
           <div class="contrib-pts-total">
@@ -4837,6 +4972,7 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
           <span>${escapeHTML(nextLineRight)}</span>
         </div>
       </div>
+      ${starterCardHtml}
   
       <button
         type="button"
@@ -4941,6 +5077,9 @@ async function loadMyProfileContributions(force = false, cacheOnly = false) {
           ?.classList.contains("show")
       ) {
         renderContribGuideBody();
+      }
+      if (typeof handleServerContributionsLoaded === "function") {
+        handleServerContributionsLoaded(row);
       }
     }
   } catch (err) {
@@ -5588,8 +5727,8 @@ function renderContribGuideLevelsTabHTML(myStats) {
     const isReached = Boolean(myLv && myLv.level > item.level);
     const crestShape = getContribLevelCrestMeta(item.level);
     const ptsText =
-      item.minPts === 0
-        ? "Start"
+      item.minPts === 1
+        ? "1+ pt"
         : `${item.minPts.toLocaleString("en-IN")} pts`;
 
     return `
@@ -5821,7 +5960,12 @@ function renderLevelCrestModalBody(animDir = "none") {
         statusCls = "is-unlocked";
       } else {
         const gap = Math.max(0, item.minPts - Number(refPts));
-        statusText = `🔒 ${gap.toLocaleString("en-IN")} pts to unlock`;
+        statusText =
+          Number(refPts) === 0 && item.level === 1
+            ? "🔒 1st contribution to unlock"
+            : `🔒 ${gap.toLocaleString("en-IN")} ${
+                gap === 1 ? "pt" : "pts"
+              } to unlock`;
         statusCls = "is-locked";
       }
     }
@@ -5855,6 +5999,466 @@ function renderLevelCrestModalBody(animDir = "none") {
   if (prevBtn) prevBtn.disabled = lv <= 1;
   if (nextBtn) nextBtn.disabled = lv >= 10;
 }
+
+// --- BADGE UNLOCK CELEBRATION & ONE-TIME 0-PT WELCOME SHEET ---
+const CONTRIB_MILESTONE_SEEN_PREFIX = "dakmitra_contrib_seen_";
+const CONTRIB_WELCOME_SEEN_PREFIX = "dakmitra_contrib_welcome_";
+
+let contribRewardQueue = [];
+let contribActiveReward = null;
+let contribMilestoneCheckTimer = null;
+let contribRewardRetryTimer = null;
+let contribWelcomeDelayTimer = null;
+let contribWelcomeScheduledForUser = null;
+
+function getContribSeenKey(uid = currentUserId) {
+  return `${CONTRIB_MILESTONE_SEEN_PREFIX}${uid || "guest"}`;
+}
+
+function getContribWelcomeKey(uid = currentUserId) {
+  return `${CONTRIB_WELCOME_SEEN_PREFIX}${uid || "guest"}`;
+}
+
+function resetContribRewardRuntime() {
+  contribRewardQueue = [];
+  contribActiveReward = null;
+  contribWelcomeScheduledForUser = null;
+  clearTimeout(contribMilestoneCheckTimer);
+  clearTimeout(contribRewardRetryTimer);
+  clearTimeout(contribWelcomeDelayTimer);
+  contribMilestoneCheckTimer = null;
+  contribRewardRetryTimer = null;
+  contribWelcomeDelayTimer = null;
+  document
+    .getElementById("contrib-reward-modal-overlay")
+    ?.classList.remove("show");
+}
+
+function buildContribMilestoneSnapshot(stats) {
+  const lv = getContributorLevelInfo(stats?.total_points || 0);
+  const badges = {};
+  evaluateContributorBadges(stats || {}).forEach((b) => {
+    badges[b.key] = Number(b.tierIndex || 0);
+  });
+  return {
+    v: 1,
+    level: Number(lv.level || 0),
+    badges,
+  };
+}
+
+function readContribSeenSnapshot() {
+  if (!currentUserId) return null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(getContribSeenKey()));
+    if (raw && typeof raw === "object" && typeof raw.level === "number") {
+      return raw;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function saveContribSeenSnapshot(snap) {
+  if (!currentUserId || !snap) return;
+  try {
+    localStorage.setItem(getContribSeenKey(), JSON.stringify(snap));
+  } catch (_) {}
+}
+
+function canAutoShowContribModal(forWelcome = false) {
+  if (!currentUserId) return false;
+  const dash = document.getElementById("dashboard-view");
+  if (!dash || dash.classList.contains("hidden")) return false;
+  if (
+    document.getElementById("maintenance-overlay")?.classList.contains("show")
+  ) {
+    return false;
+  }
+  if (
+    document.getElementById("view-learn")?.classList.contains("is-quiz-active")
+  ) {
+    return false;
+  }
+  if (document.body.classList.contains("keyboard-open")) return false;
+  if (document.getElementById("sidebar")?.classList.contains("open")) {
+    return false;
+  }
+  if (
+    document.querySelector(
+      ".modal-overlay.show:not(#contrib-reward-modal-overlay)"
+    )
+  ) {
+    return false;
+  }
+  if (forWelcome) {
+    const activeEl = document.activeElement;
+    if (
+      activeEl &&
+      (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buildRewardSparksHTML() {
+  const colors = [
+    "#f59e0b",
+    "#10b981",
+    "#6366f1",
+    "#06b6d4",
+    "#ec4899",
+    "#eab308",
+  ];
+  let html = "";
+  const count = 14;
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 + (i % 2 === 0 ? 0.12 : -0.08);
+    const dist = 54 + (i % 3) * 18;
+    const tx = Math.round(Math.cos(angle) * dist);
+    const ty = Math.round(Math.sin(angle) * dist);
+    const rot = Math.round((i * 47) % 180) - 90;
+    const delay = ((i % 4) * 0.045).toFixed(3);
+    const color = colors[i % colors.length];
+    html += `<span class="crm-spark" style="--tx:${tx}px;--ty:${ty}px;--rot:${rot}deg;--spark-delay:${delay}s;--spark-color:${color};"></span>`;
+  }
+  return html;
+}
+
+function replayRewardStageAnimations() {
+  const badgeWrap = document.getElementById("crm-badge-wrap");
+  const pulseRing = document.getElementById("crm-pulse-ring");
+  [badgeWrap, pulseRing].forEach((el) => {
+    if (!el) return;
+    el.style.animation = "none";
+    void el.offsetWidth;
+    el.style.animation = "";
+  });
+}
+
+function renderContribRewardItem(item) {
+  window.ensureModalMounted?.("contrib-reward-modal-overlay");
+  const cardEl = document.getElementById("contrib-reward-card");
+  const badgeWrap = document.getElementById("crm-badge-wrap");
+  const sparksEl = document.getElementById("crm-sparks");
+  const pulseRing = document.getElementById("crm-pulse-ring");
+  const kickerEl = document.getElementById("crm-kicker");
+  const titleEl = document.getElementById("crm-title");
+  const subEl = document.getElementById("crm-subtitle");
+  const metaEl = document.getElementById("crm-meta-pill");
+  const welcomeOptsEl = document.getElementById("crm-welcome-options");
+  const actionsEl = document.getElementById("crm-actions");
+  const dismissLinkEl = document.getElementById("crm-dismiss-link");
+  if (!cardEl || !badgeWrap) return;
+
+  contribActiveReward = item;
+  const remainingMore = contribRewardQueue.length;
+  const isWelcome = item.kind === "welcome";
+
+  cardEl.setAttribute("data-reward-kind", item.kind || "level1");
+  badgeWrap.classList.toggle("is-welcome-preview", isWelcome);
+
+  if (pulseRing) pulseRing.classList.toggle("hidden", isWelcome);
+  if (sparksEl) {
+    sparksEl.innerHTML = isWelcome ? "" : buildRewardSparksHTML();
+  }
+
+  if (isWelcome) {
+    badgeWrap.innerHTML = `${buildLevelCrestSVG(
+      1,
+      "rw"
+    )}<span class="contrib-crest-lock-pill" aria-hidden="true">🔒</span>`;
+    if (kickerEl) kickerEl.textContent = "🎯 Start Your Badge Journey";
+    if (titleEl) titleEl.textContent = "Unlock Level 1 • Dak Runner";
+    if (subEl) {
+      subEl.textContent =
+        "Badges are earned, not auto-given. Make just 1 contribution to unlock your first crest!";
+    }
+    if (metaEl) metaEl.classList.add("hidden");
+    if (welcomeOptsEl) {
+      welcomeOptsEl.innerHTML = `
+        <button type="button" class="crm-welcome-option-btn" onclick="jumpToQuickContribution('verify')">
+          <span class="crm-welcome-opt-ico" aria-hidden="true">✓</span>
+          <span class="crm-welcome-opt-copy">
+            <strong>Verify 1 Unverified Address</strong>
+            <span>Tap ✓ on any unverified village in Search</span>
+          </span>
+          <span class="crm-welcome-opt-pts">+3 pts</span>
+        </button>
+        <button type="button" class="crm-welcome-option-btn is-vote" onclick="jumpToQuickContribution('vote')">
+          <span class="crm-welcome-opt-ico" aria-hidden="true">🗳️</span>
+          <span class="crm-welcome-opt-copy">
+            <strong>Vote on 1 Colleague Request</strong>
+            <span>Help review a pending change in Approvals</span>
+          </span>
+          <span class="crm-welcome-opt-pts">+2 pts</span>
+        </button>`;
+      welcomeOptsEl.classList.remove("hidden");
+    }
+    if (actionsEl) {
+      actionsEl.classList.remove("is-single");
+      actionsEl.innerHTML = `
+        <button type="button" class="dm-btn dm-btn-secondary" onclick="closeContribRewardModal(true); openContribGuideModal('points');">
+          How Badges Work
+        </button>
+        <button type="button" class="dm-btn dm-btn-primary" onclick="closeContribRewardModal(true)">
+          Got It
+        </button>`;
+    }
+    if (dismissLinkEl) {
+      dismissLinkEl.textContent = "Maybe later — don't show this again";
+      dismissLinkEl.onclick = () => closeContribRewardModal(true);
+      dismissLinkEl.classList.remove("hidden");
+    }
+  } else {
+    if (welcomeOptsEl) {
+      welcomeOptsEl.classList.add("hidden");
+      welcomeOptsEl.innerHTML = "";
+    }
+    if (dismissLinkEl) dismissLinkEl.classList.add("hidden");
+
+    if (item.kind === "badge") {
+      const stars = "★".repeat(Math.max(1, Math.min(3, item.tierIndex || 1)));
+      badgeWrap.innerHTML = `
+        <div class="crm-specialist-medallion is-tier-${item.tierIndex || 1}">
+          <span class="crm-specialist-icon">${item.icon}</span>
+          <span class="crm-specialist-stars">${stars}</span>
+        </div>`;
+      if (kickerEl) {
+        kickerEl.textContent =
+          item.tierIndex > 1
+            ? "🏅 Badge Tier Upgraded!"
+            : "🏅 Specialist Badge Unlocked!";
+      }
+      if (titleEl) {
+        titleEl.textContent = `${item.name} • ${item.tierLabel}`;
+      }
+      if (subEl) {
+        subEl.textContent = `You reached ${item.value} ${item.unit}! ${item.desc}`;
+      }
+      if (metaEl) {
+        metaEl.textContent = `${stars} ${item.tierLabel} Tier • ${Number(
+          item.points || 0
+        ).toLocaleString("en-IN")} total pts`;
+        metaEl.classList.remove("hidden");
+      }
+    } else {
+      badgeWrap.innerHTML = buildLevelCrestSVG(item.level, "rw");
+      const isFirstUnlock = item.kind === "level1";
+      if (kickerEl) {
+        kickerEl.textContent = isFirstUnlock
+          ? "🎉 First Crest Unlocked!"
+          : "⬆️ Level Up!";
+      }
+      if (titleEl) {
+        titleEl.textContent = `Level ${item.level} • ${item.title}`;
+      }
+      if (subEl) {
+        subEl.textContent = isFirstUnlock
+          ? "Welcome to the contributors board! Your Level 1 crest is now live on your profile."
+          : item.prevLevel === 0
+          ? `Incredible start! Your contributions unlocked straight to Level ${item.level}!`
+          : `Awesome accuracy! Your crest evolved from Level ${item.prevLevel} to Level ${item.level}.`;
+      }
+      if (metaEl) {
+        metaEl.textContent = `⭐ ${Number(item.points || 0).toLocaleString(
+          "en-IN"
+        )} pts • ${getContribLevelCrestMeta(item.level)}`;
+        metaEl.classList.remove("hidden");
+      }
+    }
+
+    if (actionsEl) {
+      actionsEl.classList.remove("is-single");
+      if (remainingMore > 0) {
+        actionsEl.innerHTML = `
+          <button type="button" class="dm-btn dm-btn-secondary" onclick="openProfileFromContribReward()">
+            View Profile
+          </button>
+          <button type="button" class="dm-btn dm-btn-primary" onclick="advanceContribRewardQueue()">
+            Next (${remainingMore} more) →
+          </button>`;
+      } else {
+        actionsEl.innerHTML = `
+          <button type="button" class="dm-btn dm-btn-secondary" onclick="openProfileFromContribReward()">
+            View Profile
+          </button>
+          <button type="button" class="dm-btn dm-btn-primary" onclick="closeContribRewardModal(true)">
+            Awesome!
+          </button>`;
+      }
+    }
+  }
+
+  replayRewardStageAnimations();
+
+  const overlay = document.getElementById("contrib-reward-modal-overlay");
+  overlay?.classList.add("show");
+
+  if (typeof dmFeedback === "function") {
+    dmFeedback(isWelcome ? "tap" : "celebrate");
+  } else if (navigator.vibrate) {
+    navigator.vibrate(isWelcome ? 14 : [25, 40, 35]);
+  }
+}
+
+function flushContribRewardQueue(attempt = 0) {
+  clearTimeout(contribRewardRetryTimer);
+  contribRewardRetryTimer = null;
+  if (contribRewardQueue.length === 0) return;
+
+  const overlay = document.getElementById("contrib-reward-modal-overlay");
+  if (overlay?.classList.contains("show")) return;
+
+  if (!canAutoShowContribModal(false)) {
+    if (attempt < 14) {
+      contribRewardRetryTimer = setTimeout(
+        () => flushContribRewardQueue(attempt + 1),
+        1100
+      );
+    }
+    return;
+  }
+
+  const nextItem = contribRewardQueue.shift();
+  if (nextItem) renderContribRewardItem(nextItem);
+}
+
+function advanceContribRewardQueue() {
+  if (contribRewardQueue.length === 0) {
+    closeContribRewardModal(true);
+    return;
+  }
+  const nextItem = contribRewardQueue.shift();
+  if (nextItem) renderContribRewardItem(nextItem);
+}
+
+function closeContribRewardModal(clearQueue = true) {
+  document
+    .getElementById("contrib-reward-modal-overlay")
+    ?.classList.remove("show");
+  contribActiveReward = null;
+  if (clearQueue) {
+    contribRewardQueue = [];
+    clearTimeout(contribRewardRetryTimer);
+    contribRewardRetryTimer = null;
+  }
+}
+
+function openProfileFromContribReward() {
+  closeContribRewardModal(true);
+  myProfileContribState.isExpanded = true;
+  if (typeof switchDashboardView === "function") {
+    switchDashboardView("profile");
+  }
+  if (myProfileContribState.data) {
+    renderMyProfileContributionsCard(myProfileContribState.data, false);
+  }
+}
+
+function openContribWelcomeSheet(isManual = false) {
+  if (!currentUserId) return;
+  if (isManual && typeof closeSidebar === "function") closeSidebar();
+  try {
+    localStorage.setItem(getContribWelcomeKey(), "1");
+  } catch (_) {}
+  contribRewardQueue = [];
+  renderContribRewardItem({ kind: "welcome" });
+}
+
+function maybeScheduleOneTimeContribWelcome(stats) {
+  if (!currentUserId || !stats) return;
+  const pts = Math.max(0, Number(stats.total_points || 0));
+  if (pts > 0) return;
+  if (localStorage.getItem(getContribWelcomeKey()) === "1") return;
+  if (contribWelcomeScheduledForUser === String(currentUserId)) return;
+
+  contribWelcomeScheduledForUser = String(currentUserId);
+  clearTimeout(contribWelcomeDelayTimer);
+  contribWelcomeDelayTimer = setTimeout(() => {
+    contribWelcomeDelayTimer = null;
+    if (!currentUserId) return;
+    if (localStorage.getItem(getContribWelcomeKey()) === "1") return;
+    const latestPts = Number(myProfileContribState.data?.total_points || 0);
+    if (latestPts > 0) return;
+    if (!canAutoShowContribModal(true)) return;
+    openContribWelcomeSheet(false);
+  }, 2200);
+}
+
+function handleServerContributionsLoaded(stats) {
+  if (!currentUserId || !stats) return;
+
+  const curSnap = buildContribMilestoneSnapshot(stats);
+  const prevSnap = readContribSeenSnapshot();
+
+  if (!prevSnap) {
+    // First sync on this device: establish silent baseline (0 for new users, current level for existing users)
+    saveContribSeenSnapshot(curSnap);
+    if (curSnap.level === 0) {
+      maybeScheduleOneTimeContribWelcome(stats);
+    }
+    return;
+  }
+
+  const unlocked = [];
+  const lv = getContributorLevelInfo(stats.total_points || 0);
+
+  if (curSnap.level > Number(prevSnap.level || 0)) {
+    unlocked.push({
+      kind: prevSnap.level === 0 && curSnap.level === 1 ? "level1" : "levelup",
+      level: lv.level,
+      prevLevel: Number(prevSnap.level || 0),
+      title: lv.title,
+      points: lv.points,
+    });
+  }
+
+  const evaluatedBadges = evaluateContributorBadges(stats);
+  evaluatedBadges.forEach((b) => {
+    const prevTier = Number(prevSnap.badges?.[b.key] || 0);
+    if (b.tierIndex > prevTier) {
+      unlocked.push({
+        kind: "badge",
+        badgeKey: b.key,
+        icon: b.icon,
+        name: b.name,
+        tierIndex: b.tierIndex,
+        tierLabel: b.tierLabel,
+        value: b.value,
+        unit: b.unit,
+        desc: b.desc,
+        points: lv.points,
+      });
+    }
+  });
+
+  // Always persist updated snapshot (also handles downward adjustments if admin undid an edit)
+  saveContribSeenSnapshot(curSnap);
+
+  if (unlocked.length > 0) {
+    try {
+      localStorage.setItem(getContribWelcomeKey(), "1");
+    } catch (_) {}
+    contribRewardQueue.push(...unlocked);
+    flushContribRewardQueue(0);
+  } else if (curSnap.level === 0) {
+    maybeScheduleOneTimeContribWelcome(stats);
+  }
+}
+
+function scheduleContribMilestoneCheck(delayMs = 350) {
+  if (!currentUserId || !navigator.onLine) return;
+  clearTimeout(contribMilestoneCheckTimer);
+  contribMilestoneCheckTimer = setTimeout(() => {
+    contribMilestoneCheckTimer = null;
+    if (typeof loadMyProfileContributions === "function") {
+      loadMyProfileContributions(true, false);
+    }
+  }, Math.max(100, Number(delayMs) || 350));
+}
+window.scheduleContribMilestoneCheck = scheduleContribMilestoneCheck;
 
 // =========================================================
 // USER USAGE & PLAN UI (SIDEBAR PILL, PROFILE CARD & UPGRADE SHEET)

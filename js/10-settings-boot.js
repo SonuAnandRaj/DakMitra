@@ -1484,6 +1484,9 @@ async function checkUserSession() {
         if (typeof syncLearningProgressInBackground === "function") {
           syncLearningProgressInBackground();
         }
+        if (typeof loadMyProfileContributions === "function") {
+          setTimeout(() => loadMyProfileContributions(false, false), 1400);
+        }
       });
     } else if (
       retryableSessionError &&

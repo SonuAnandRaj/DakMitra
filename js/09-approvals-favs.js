@@ -2572,6 +2572,10 @@ async function executeApproveRequest(reqId) {
         officeActivityModalState.loaded = false;
       }
     }
+    if (typeof invalidateContributionsCache === "function") {
+      invalidateContributionsCache();
+    }
+    window.scheduleContribMilestoneCheck?.(350);
     invalidateApprovalsCache();
     refreshApprovalsInPlace();
   } catch (err) {

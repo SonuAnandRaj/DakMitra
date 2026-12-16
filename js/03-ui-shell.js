@@ -1690,6 +1690,7 @@ function renderDirectoryLink(
     "user-profile-modal-overlay": "closeUserProfileModal",
     "contrib-guide-modal-overlay": "closeContribGuideModal",
     "level-crest-modal-overlay": "closeLevelCrestModal",
+    "contrib-reward-modal-overlay": "closeContribRewardModal",
     "quota-plan-modal-overlay": "closeQuotaPlanModal",
     "office-activity-modal-overlay": "closeOfficeActivityModal",
     "mnemonic-recall-modal-overlay": "closeMnemonicRecallModal",

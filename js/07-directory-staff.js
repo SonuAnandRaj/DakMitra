@@ -3821,6 +3821,10 @@ async function executeQuickAddSubmit({
         });
         if (error) throw error;
         await fetchAllPostOffices(true);
+        if (typeof invalidateContributionsCache === "function") {
+          invalidateContributionsCache();
+        }
+        window.scheduleContribMilestoneCheck?.(400);
         showToast(
           `✨ Added ${addrSnapshot.length} ${prioText}${addrWord} (${batch.id})!`
         );
@@ -4487,6 +4491,7 @@ async function verifySingleRecord(recordId) {
     if (typeof invalidateContributionsCache === "function") {
       invalidateContributionsCache();
     }
+    window.scheduleContribMilestoneCheck?.(300);
     refreshContributionBonusQuotaIfNeeded();
   } catch (err) {
     const rollbackRow = cachedPostOffices.find(
@@ -5641,6 +5646,7 @@ async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
         invalidateContributionsCache();
       }
       if (verifySnap.length > 0) {
+        window.scheduleContribMilestoneCheck?.(350);
         refreshContributionBonusQuotaIfNeeded();
       }
 
@@ -7064,6 +7070,7 @@ async function executeResolveDuplicateGroup(matchKey, status, note = "") {
     if (typeof invalidateContributionsCache === "function") {
       invalidateContributionsCache();
     }
+    window.scheduleContribMilestoneCheck?.(350);
 
     if (status === "VALID_HOMONYM") {
       const vCnt = Number(data?.verified_count || 0);
