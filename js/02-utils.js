@@ -3068,6 +3068,7 @@ const USAGE_STORAGE_PREFIX = "dakmitra_usage_state_";
 const USAGE_IDB_NAME = "dakmitra_quota_vault";
 const USAGE_IDB_STORE = "kv";
 const IST_OFFSET_MS = 330 * 60 * 1000;
+const USAGE_SHIFT_OFFSET_MS = 17 * 60 * 60 * 1000; // Operational Set: 5:00 PM -> 4:59:59 PM IST
 
 let _usageIdbPromise = null;
 let _usageFlushInFlight = false;
@@ -3089,18 +3090,20 @@ function createEmptyUsageCounters() {
 }
 
 function getClientIstDateKey(tsMs = Date.now()) {
-  const d = new Date(Number(tsMs || Date.now()) + IST_OFFSET_MS);
+  const netOffsetMs = IST_OFFSET_MS - USAGE_SHIFT_OFFSET_MS;
+  const d = new Date(Number(tsMs || Date.now()) + netOffsetMs);
   return d.toISOString().slice(0, 10);
 }
 
 function getNextIstMidnightMs(nowMs = Date.now()) {
-  const shifted = new Date(Number(nowMs || Date.now()) + IST_OFFSET_MS);
-  const nextDayUtc = Date.UTC(
+  const netOffsetMs = IST_OFFSET_MS - USAGE_SHIFT_OFFSET_MS;
+  const shifted = new Date(Number(nowMs || Date.now()) + netOffsetMs);
+  const nextShiftUtc = Date.UTC(
     shifted.getUTCFullYear(),
     shifted.getUTCMonth(),
     shifted.getUTCDate() + 1
   );
-  return nextDayUtc - IST_OFFSET_MS;
+  return nextShiftUtc - netOffsetMs;
 }
 
 function formatTimeUntilIstRefill(nowMs = Date.now()) {

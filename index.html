@@ -8801,23 +8801,23 @@
                   <div
                     class="dir-filter-chips sa-usage-range-chips"
                     role="group"
-                    aria-label="Filter usage date range"
+                    aria-label="Filter usage shift range"
                   >
                     <button
                       type="button"
                       class="dir-filter-chip is-office active"
-                      data-sa-urange="today"
-                      onclick="toggleSuperadminUsageRange('today')"
+                      data-sa-urange="set"
+                      onclick="toggleSuperadminUsageRange('set')"
                     >
-                      Today
+                      Set
                     </button>
                     <button
                       type="button"
-                      class="dir-filter-chip is-office active"
-                      data-sa-urange="yesterday"
-                      onclick="toggleSuperadminUsageRange('yesterday')"
+                      class="dir-filter-chip is-office"
+                      data-sa-urange="last"
+                      onclick="toggleSuperadminUsageRange('last')"
                     >
-                      Yesterday
+                      Last
                     </button>
                     <button
                       type="button"
@@ -8839,7 +8839,7 @@
 
                   <div class="sa-usage-subbar">
                     <span id="sa-usage-date-pill" class="sa-usage-date-pill">
-                      Today &amp; Yesterday (IST)
+                      Set (5 PM – 5 PM IST)
                     </span>
                     <div class="sa-usage-topbar-actions">
                       <button
@@ -8878,7 +8878,7 @@
                   >
                     <div class="appr-filter-section" style="margin-bottom: 0">
                       <span class="appr-filter-label"
-                        >Date (Last 90 Days IST)</span
+                        >Shift Date (5 PM – 5 PM IST • Last 90d)</span
                       >
                       <div class="appr-pill-row" id="sa-usage-date-presets">
                         <button
@@ -9845,23 +9845,23 @@
           <div
             class="dir-filter-chips sa-usage-range-chips sa-ud-range-row"
             role="group"
-            aria-label="Filter user usage range"
+            aria-label="Filter user usage shift range"
           >
             <button
               type="button"
-              class="dir-filter-chip is-office"
-              data-sa-udrange="today"
-              onclick="toggleSuperadminUsageDetailRange('today')"
+              class="dir-filter-chip is-office active"
+              data-sa-udrange="set"
+              onclick="toggleSuperadminUsageDetailRange('set')"
             >
-              Today
+              Set
             </button>
             <button
               type="button"
               class="dir-filter-chip is-office"
-              data-sa-udrange="yesterday"
-              onclick="toggleSuperadminUsageDetailRange('yesterday')"
+              data-sa-udrange="last"
+              onclick="toggleSuperadminUsageDetailRange('last')"
             >
-              Yesterday
+              Last
             </button>
             <button
               type="button"
@@ -9886,7 +9886,7 @@
             style="flex-shrink: 0; margin-bottom: 8px"
           >
             <span id="sa-ud-date-pill" class="sa-usage-date-pill">
-              Today &amp; Yesterday (IST)
+              Set (5 PM – 5 PM IST)
             </span>
             <button
               type="button"
@@ -9911,7 +9911,9 @@
             "
           >
             <div class="appr-filter-section" style="margin-bottom: 0">
-              <span class="appr-filter-label">Date (Last 90 Days IST)</span>
+              <span class="appr-filter-label"
+                >Shift Date (5 PM – 5 PM IST • Last 90d)</span
+              >
               <div class="appr-pill-row" id="sa-ud-date-presets">
                 <button
                   type="button"
@@ -10001,7 +10003,7 @@
               style="flex: 0.7"
               onclick="saResetQuotaFromUsageDetail()"
             >
-              ↺ Reset Today
+              ↺ Reset Set
             </button>
           </div>
         </div>

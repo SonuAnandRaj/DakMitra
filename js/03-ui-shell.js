@@ -4879,7 +4879,7 @@ const VIEW_RESETTERS = {
           saState.expandedUserId !== null ||
           saState.userFilter !== "all" ||
           saState.alertFilter !== "open" ||
-          saState.usageRange !== "today_yesterday" ||
+          saState.usageRange !== "set" ||
           saState.usageDatePanelOpen ||
           saState.usageInactiveOpen ||
           saState.usageSettingsOpen ||
@@ -4901,7 +4901,7 @@ const VIEW_RESETTERS = {
       saState.expandedUserId = null;
       saState.userFilter = "all";
       saState.alertFilter = "open";
-      saState.usageRange = "today_yesterday";
+      saState.usageRange = "set";
       saState.usageDatePanelOpen = false;
       saState.usageDateUiMode = null;
       saState.usageCustomDay = "";

@@ -26,7 +26,7 @@ const saState = {
   dbSearchTimer: null,
   dbModalOp: "UPDATE",
   dbModalRow: null,
-  usageRange: "today_yesterday", // "today" | "yesterday" | "today_yesterday" | "7d" | "30d" | "month" | "90d" | "custom_day" | "custom_range"
+  usageRange: "set", // "set" | "last" | "7d" | "30d" | "month" | "90d" | "custom_day" | "custom_range"
   usageDatePanelOpen: false,
   usageDateUiMode: null, // null | "specific" | "range"
   usageCustomDay: "",
@@ -62,7 +62,7 @@ function resetSuperadminState() {
   saState.dbSortCol = null;
   saState.dbSortDir = "desc";
   saState.dbModalRow = null;
-  saState.usageRange = "today_yesterday";
+  saState.usageRange = "set";
   saState.usageDatePanelOpen = false;
   saState.usageDateUiMode = null;
   saState.usageCustomDay = "";
@@ -2732,9 +2732,8 @@ async function saveSuperadminUsageConfig() {
 }
 
 const SA_USAGE_RANGE_CONFIG = {
-  today: { days: 1, offset: 0, label: "Today (IST)" },
-  yesterday: { days: 1, offset: 1, label: "Yesterday (IST)" },
-  today_yesterday: { days: 2, offset: 0, label: "Today & Yesterday" },
+  set: { days: 1, offset: 0, label: "Set" },
+  last: { days: 1, offset: 1, label: "Last" },
   "7d": { days: 7, offset: 0, label: "Last 7d" },
   "30d": { days: 30, offset: 0, label: "Last 30d" },
   "90d": { days: 90, offset: 0, label: "Last 90d" },
@@ -2746,7 +2745,9 @@ function getSaIstTodayIso() {
   const fromModal = saUsageDetailState?.data?.today_ist;
   if (fromModal && /^\d{4}-\d{2}-\d{2}$/.test(fromModal)) return fromModal;
   if (typeof getClientIstDateKey === "function") return getClientIstDateKey();
-  return new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+  return new Date(Date.now() + (330 - 17 * 60) * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
 }
 
 function addSaIsoDays(isoStr, deltaDays) {
@@ -2834,7 +2835,7 @@ function getSaUsageScopeModel(scope) {
 
 function getSuperadminUsageQueryParams(scope = "tab") {
   const m = getSaUsageScopeModel(scope);
-  const r = m.getRange() || "today_yesterday";
+  const r = m.getRange() || "set";
   const todayIso = getSaIstTodayIso();
   const minIso = addSaIsoDays(todayIso, -89);
 
@@ -2869,7 +2870,7 @@ function getSuperadminUsageQueryParams(scope = "tab") {
     };
   }
 
-  const cfg = SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.today_yesterday;
+  const cfg = SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.set;
   return { p_days: cfg.days, p_offset_days: cfg.offset };
 }
 
@@ -2883,78 +2884,113 @@ function formatSaIstDateShort(isoDateStr) {
   });
 }
 
+function formatSaShiftSpan(shiftIso, includeTime = true) {
+  if (!shiftIso || !/^\d{4}-\d{2}-\d{2}$/.test(shiftIso)) return "";
+  const nextIso = addSaIsoDays(shiftIso, 1);
+  const [, m1, d1] = shiftIso.split("-").map(Number);
+  const [, m2] = nextIso.split("-").map(Number);
+  const sTxt = formatSaIstDateShort(shiftIso);
+  const eTxt = formatSaIstDateShort(nextIso);
+  const span = m1 === m2 ? `${d1}–${eTxt}` : `${sTxt}–${eTxt}`;
+  return includeTime ? `${span} (5 PM)` : span;
+}
+
 function getSuperadminUsagePeriodLabel(scope = "tab") {
   const m = getSaUsageScopeModel(scope);
-  const r = m.getRange() || "today_yesterday";
+  const r = m.getRange() || "set";
   const { start, end } = m.getServerBounds();
   const sTxt = formatSaIstDateShort(start || m.getFrom() || m.getDay());
   const eTxt = formatSaIstDateShort(end || m.getTo() || m.getDay());
 
   if (r === "month") return "This Month";
-  if (r === "custom_day")
-    return formatSaIstDateShort(m.getDay()) || sTxt || "Custom Day";
-  if (r === "custom_range") {
-    const fTxt = formatSaIstDateShort(m.getFrom()) || sTxt;
-    const tTxt = formatSaIstDateShort(m.getTo()) || eTxt;
-    return fTxt && tTxt && fTxt !== tTxt
-      ? `${fTxt} – ${tTxt}`
-      : fTxt || tTxt || "Custom Range";
+  if (r === "custom_day") {
+    return (
+      formatSaShiftSpan(m.getDay() || start, false) || sTxt || "Custom Shift"
+    );
   }
-  return (SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.today_yesterday)
-    .label;
+  if (r === "custom_range") {
+    const fIso = m.getFrom() || start;
+    const tIso = m.getTo() || end;
+    if (fIso && tIso && fIso === tIso) {
+      return formatSaShiftSpan(fIso, false) || "Custom Shift";
+    }
+    const fTxt = formatSaIstDateShort(fIso);
+    const tTxt = formatSaIstDateShort(tIso);
+    return fTxt && tTxt ? `${fTxt} – ${tTxt}` : fTxt || tTxt || "Custom Range";
+  }
+  return (SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.set).label;
 }
 
 function syncSuperadminUsageScopeUI(scope) {
   const m = getSaUsageScopeModel(scope);
-  const r = m.getRange() || "today_yesterday";
+  const r = m.getRange() || "set";
   const todayIso = getSaIstTodayIso();
   const minIso = addSaIsoDays(todayIso, -89);
 
-  // 1. Top quick chips
-  const activeSet = new Set(
-    r === "today_yesterday" ? ["today", "yesterday"] : [r]
-  );
+  // 1. Top quick chips (1-tap single select)
   document.querySelectorAll(`[${m.chipAttr}]`).forEach((btn) => {
-    btn.classList.toggle("active", activeSet.has(btn.getAttribute(m.chipAttr)));
+    btn.classList.toggle("active", btn.getAttribute(m.chipAttr) === r);
   });
 
-  // 2. Active period pill
+  // 2. Active shift/period pill
   const pillEl = document.getElementById(`${m.prefix}-date-pill`);
   if (pillEl) {
     const { start, end } = m.getServerBounds();
     const startTxt = formatSaIstDateShort(start);
     const endTxt = formatSaIstDateShort(end);
-    const cfg =
-      SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.today_yesterday;
+    const cfg = SA_USAGE_RANGE_CONFIG[r] || SA_USAGE_RANGE_CONFIG.set;
 
     let text = cfg.label;
-    if (r === "today") {
-      text = `Today • ${endTxt || formatSaIstDateShort(todayIso)} (IST)`;
-    } else if (r === "yesterday") {
-      text = `Yesterday • ${
-        startTxt || formatSaIstDateShort(addSaIsoDays(todayIso, -1))
-      } (IST)`;
-    } else if (r === "today_yesterday") {
-      const sT = startTxt || formatSaIstDateShort(addSaIsoDays(todayIso, -1));
-      const eT = endTxt || formatSaIstDateShort(todayIso);
-      text = `${sT} – ${eT} (IST)`;
+    let tooltip = "5:00 PM – 4:59:59 PM IST shift";
+
+    if (r === "set") {
+      const shiftIso = end || todayIso;
+      const shiftStartTxt = formatSaIstDateShort(shiftIso);
+      const shiftEndTxt = formatSaIstDateShort(addSaIsoDays(shiftIso, 1));
+      text = `${shiftStartTxt} 5 PM → Now`;
+      tooltip = `Set: ${shiftStartTxt}, 5:00 PM – ${shiftEndTxt}, 4:59:59 PM IST`;
+    } else if (r === "last") {
+      const shiftIso = start || addSaIsoDays(todayIso, -1);
+      const shiftStartTxt = formatSaIstDateShort(shiftIso);
+      const shiftEndTxt = formatSaIstDateShort(addSaIsoDays(shiftIso, 1));
+      text = formatSaShiftSpan(shiftIso, true);
+      tooltip = `Last: ${shiftStartTxt}, 5:00 PM – ${shiftEndTxt}, 4:59:59 PM IST`;
     } else if (r === "7d" || r === "30d" || r === "90d") {
       text =
         startTxt && endTxt
           ? `${cfg.label} • ${startTxt} – ${endTxt}`
           : cfg.label;
+      tooltip = `${cfg.label} (5:00 PM IST shifts)`;
     } else if (r === "month") {
       const sT = startTxt || formatSaIstDateShort(`${todayIso.slice(0, 7)}-01`);
       const eT = endTxt || formatSaIstDateShort(todayIso);
       text = `This Month • ${sT} – ${eT}`;
+      tooltip = `This Month shifts (${sT} – ${eT}, 5:00 PM IST)`;
     } else if (r === "custom_day") {
-      text = `${formatSaIstDateShort(m.getDay()) || startTxt} (IST)`;
+      const shiftIso = m.getDay() || start || todayIso;
+      const shiftStartTxt = formatSaIstDateShort(shiftIso);
+      const shiftEndTxt = formatSaIstDateShort(addSaIsoDays(shiftIso, 1));
+      text = formatSaShiftSpan(shiftIso, true);
+      tooltip = `Shift: ${shiftStartTxt}, 5:00 PM – ${shiftEndTxt}, 4:59:59 PM IST`;
     } else if (r === "custom_range") {
-      const fT = formatSaIstDateShort(m.getFrom()) || startTxt;
-      const tT = formatSaIstDateShort(m.getTo()) || endTxt;
-      text =
-        fT && tT && fT !== tT ? `${fT} – ${tT} (IST)` : `${fT || tT} (IST)`;
+      const fIso = m.getFrom() || start;
+      const tIso = m.getTo() || end;
+      if (fIso && tIso && fIso === tIso) {
+        const shiftStartTxt = formatSaIstDateShort(fIso);
+        const shiftEndTxt = formatSaIstDateShort(addSaIsoDays(fIso, 1));
+        text = formatSaShiftSpan(fIso, true);
+        tooltip = `Shift: ${shiftStartTxt}, 5:00 PM – ${shiftEndTxt}, 4:59:59 PM IST`;
+      } else {
+        const fT = formatSaIstDateShort(fIso);
+        const tT = formatSaIstDateShort(tIso);
+        text = `${fT} – ${tT} (5 PM)`;
+        tooltip = `Shifts from ${fT} 5:00 PM to ${formatSaIstDateShort(
+          addSaIsoDays(tIso, 1)
+        )} 4:59:59 PM IST`;
+      }
     }
+
+    pillEl.title = tooltip;
     pillEl.innerHTML = `${SA_ICON_CLOCK}<span>${escapeHTML(text)}</span>`;
   }
 
@@ -3079,8 +3115,8 @@ function handleSuperadminUsageDateInput(scope) {
     singleEl.value = picked;
     m.setDay(picked);
     m.setUiMode(null);
-    if (picked === todayIso) m.setRange("today");
-    else if (picked === yestIso) m.setRange("yesterday");
+    if (picked === todayIso) m.setRange("set");
+    else if (picked === yestIso) m.setRange("last");
     else m.setRange("custom_day");
     m.setOpen(false);
     if (navigator.vibrate) navigator.vibrate(14);
@@ -3117,28 +3153,15 @@ function syncSuperadminUsageRangeUI() {
 }
 
 function toggleSuperadminUsageRange(chip) {
-  const cur = saState.usageRange || "today_yesterday";
-  let next = cur;
-
-  if (chip === "today") {
-    if (cur === "today_yesterday") next = "yesterday";
-    else if (cur === "yesterday") next = "today_yesterday";
-    else next = "today";
-  } else if (chip === "yesterday") {
-    if (cur === "today_yesterday") next = "today";
-    else if (cur === "today") next = "today_yesterday";
-    else next = "yesterday";
-  } else if (chip === "7d" || chip === "30d") {
-    next = chip;
-  }
-
+  if (!["set", "last", "7d", "30d"].includes(chip)) return;
+  const cur = saState.usageRange || "set";
   saState.usageDatePanelOpen = false;
   saState.usageDateUiMode = null;
-  if (next === cur) {
+  if (chip === cur) {
     syncSuperadminUsageRangeUI();
     return;
   }
-  saState.usageRange = next;
+  saState.usageRange = chip;
   saState.usageInactiveOpen = false;
   syncSuperadminUsageRangeUI();
   if (navigator.vibrate) navigator.vibrate(14);
@@ -3203,7 +3226,7 @@ function buildSaUsageDeltaHTML(curVal, prevVal, isEgress = false) {
   const prev = Number(prevVal || 0);
   const diff = cur - prev;
   if (diff === 0) {
-    return `<span class="sa-usage-delta">= same as yest</span>`;
+    return `<span class="sa-usage-delta">= same as last</span>`;
   }
   const cls = diff > 0 ? "is-up" : "is-down";
   const arrow = diff > 0 ? "▲ +" : "▼ -";
@@ -3212,7 +3235,7 @@ function buildSaUsageDeltaHTML(curVal, prevVal, isEgress = false) {
     : Math.abs(diff).toLocaleString("en-IN");
   return `<span class="sa-usage-delta ${cls}">${arrow}${escapeHTML(
     mag
-  )} vs yest</span>`;
+  )} vs last</span>`;
 }
 
 function renderSuperadminUsageSummary() {
@@ -3221,7 +3244,7 @@ function renderSuperadminUsageSummary() {
 
   const s = saState.usageData?.summary || {};
   const prev =
-    saState.usageRange === "today" ? saState.usageData?.prev_summary : null;
+    saState.usageRange === "set" ? saState.usageData?.prev_summary : null;
   const cfg = getUsagePlansConfig();
   const periodLabel = getSuperadminUsagePeriodLabel("tab");
   const totalLookups =
@@ -3236,25 +3259,19 @@ function renderSuperadminUsageSummary() {
     hard_limit: "🔒 Hard Limit",
   };
 
-  let activeMain = `${Number(s.active_users_today || 0)} today`;
+  let activeMain = `${Number(s.active_users_today || 0)} in set`;
   let activeSub = `${Number(s.active_users_period || 0)} in ${periodLabel}`;
-  if (saState.usageRange === "today") {
-    activeMain = `${Number(s.active_users_period || 0)} today`;
+  if (saState.usageRange === "set") {
+    activeMain = `${Number(s.active_users_period || 0)} in set`;
     activeSub = prev
-      ? `${Number(prev.active_users || 0)} yesterday`
-      : "IST today";
-  } else if (saState.usageRange === "yesterday") {
-    activeMain = `${Number(s.active_users_period || 0)} yesterday`;
-    activeSub = formatSaIstDateShort(s.range_start)
-      ? `${formatSaIstDateShort(s.range_start)} (IST)`
-      : "Yesterday (IST)";
-  } else if (saState.usageRange === "today_yesterday") {
-    activeMain = `${Number(s.active_users_period || 0)} active`;
-    activeSub = `${Number(s.active_users_today || 0)} today • ${Number(
-      s.active_users_yesterday || 0
-    )} yest`;
+      ? `${Number(prev.active_users || 0)} in last`
+      : "Active Set (5 PM)";
+  } else if (saState.usageRange === "last") {
+    activeMain = `${Number(s.active_users_period || 0)} in last`;
+    activeSub = formatSaShiftSpan(s.range_start, true) || "Last Set (5 PM)";
   } else if (
     saState.usageRange === "month" ||
+    saState.usageRange === "90d" ||
     saState.usageRange === "custom_day" ||
     saState.usageRange === "custom_range"
   ) {
@@ -3262,9 +3279,9 @@ function renderSuperadminUsageSummary() {
     const st = formatSaIstDateShort(s.range_start);
     const en = formatSaIstDateShort(s.range_end);
     activeSub =
-      st && en && st !== en
-        ? `${st} – ${en} (IST)`
-        : `${st || en || "IST"} (IST)`;
+      s.range_start && s.range_end && s.range_start !== s.range_end
+        ? `${st} – ${en} (5 PM)`
+        : formatSaShiftSpan(s.range_start || s.range_end, true) || "5 PM IST";
   }
 
   sumEl.innerHTML = `
@@ -3399,7 +3416,7 @@ function buildSuperadminUsageUserCardHTML(u) {
           type="button"
           class="dm-btn dm-btn-secondary dm-btn-sm"
           onclick="saResetUserUsageToday('${uid}', '${uname}')"
-        >↺ Reset Today</button>
+        >↺ Reset Set</button>
       </div>
     </div>`;
 }
@@ -3690,9 +3707,9 @@ function saOpenGrantPlanModal(userId, userName) {
 
 function saResetUserUsageToday(userId, userName) {
   showCustomConfirm(
-    `Reset Today's Quota?`,
-    `Clear today's usage counters for ${userName} so they get a fresh daily quota immediately?`,
-    "Reset Today",
+    `Reset Current Set Quota?`,
+    `Clear current Set's usage counters for ${userName} so they get a fresh quota immediately?`,
+    "Reset Set",
     async () => {
       if (!(await ensureOnline("Connect to internet to reset quota."))) return;
       try {
@@ -3702,7 +3719,7 @@ function saResetUserUsageToday(userId, userName) {
           { p_target_user_id: userId }
         );
         if (error) throw error;
-        showToast(`↺ Today's quota reset for ${userName}!`, "success");
+        showToast(`↺ Current Set quota reset for ${userName}!`, "success");
         if (saState.usageData) loadSuperadminUsageAnalytics(true);
         refreshOpenSuperadminUsageDetail(userId);
       } catch (err) {
@@ -3733,7 +3750,7 @@ const SA_USAGE_AREA_LABELS = {
 const saUsageDetailState = {
   userId: null,
   userName: "",
-  range: "today_yesterday",
+  range: "set",
   datePanelOpen: false,
   dateUiMode: null,
   customDay: "",
@@ -3753,7 +3770,7 @@ function openSuperadminUsageDetailModal(userId, userName = "User") {
 
   saUsageDetailState.userId = String(userId);
   saUsageDetailState.userName = String(userName || "User").trim() || "User";
-  saUsageDetailState.range = saState.usageRange || "today_yesterday";
+  saUsageDetailState.range = saState.usageRange || "set";
   saUsageDetailState.datePanelOpen = false;
   saUsageDetailState.dateUiMode =
     saUsageDetailState.range === "custom_day"
@@ -3830,28 +3847,15 @@ function saResetQuotaFromUsageDetail() {
 }
 
 function toggleSuperadminUsageDetailRange(chip) {
-  const cur = saUsageDetailState.range || "today_yesterday";
-  let next = cur;
-
-  if (chip === "today") {
-    if (cur === "today_yesterday") next = "yesterday";
-    else if (cur === "yesterday") next = "today_yesterday";
-    else next = "today";
-  } else if (chip === "yesterday") {
-    if (cur === "today_yesterday") next = "today";
-    else if (cur === "today") next = "today_yesterday";
-    else next = "yesterday";
-  } else if (chip === "7d" || chip === "30d") {
-    next = chip;
-  }
-
+  if (!["set", "last", "7d", "30d"].includes(chip)) return;
+  const cur = saUsageDetailState.range || "set";
   saUsageDetailState.datePanelOpen = false;
   saUsageDetailState.dateUiMode = null;
-  if (next === cur) {
+  if (chip === cur) {
     syncSuperadminUsageDetailRangeUI();
     return;
   }
-  saUsageDetailState.range = next;
+  saUsageDetailState.range = chip;
   syncSuperadminUsageDetailRangeUI();
   if (navigator.vibrate) navigator.vibrate(14);
   loadSuperadminUsageDetail();
@@ -3974,9 +3978,9 @@ function renderSuperadminUsageDetailBody() {
   const startTxt = formatSaIstDateShort(d.range_start);
   const endTxt = formatSaIstDateShort(d.range_end);
   const rangeLabel =
-    startTxt && endTxt && startTxt !== endTxt
-      ? `${startTxt} – ${endTxt} (IST)`
-      : `${startTxt || endTxt || "IST"} (IST)`;
+    d.range_start && d.range_end && d.range_start !== d.range_end
+      ? `${startTxt} – ${endTxt} (5 PM shifts)`
+      : formatSaShiftSpan(d.range_start || d.range_end, true) || "5 PM IST";
 
   const metaStripHtml = `
     <div class="sa-ud-meta-strip">
@@ -4103,7 +4107,9 @@ function renderSuperadminUsageDetailBody() {
       <div class="sa-usage-kpi-tile">
         <span>⏱ Active Time</span>
         <strong>${escapeHTML(formatSaDuration(secsTotal))}</strong>
-        <small>${activeDays} active ${activeDays === 1 ? "day" : "days"}</small>
+        <small>${activeDays} active ${
+    activeDays === 1 ? "shift" : "shifts"
+  }</small>
       </div>
       <div class="sa-usage-kpi-tile is-egress">
         <span>☁️ Est. Egress</span>
@@ -4172,12 +4178,13 @@ function renderSuperadminUsageDetailBody() {
       ? `<div class="list-empty" style="margin:0; padding:18px 12px; font-size:12.5px;">No activity recorded in this period.</div>`
       : `<div class="sa-ud-day-list">${activeDailyRows
           .map((r) => {
-            const dateStr = formatSaIstDateShort(r.usage_date) || r.usage_date;
+            const dateStr =
+              formatSaShiftSpan(r.usage_date, false) || r.usage_date;
             const dayTag =
               r.usage_date === todayIso
-                ? " (Today)"
+                ? " (Set)"
                 : r.usage_date === yestIso
-                ? " (Yesterday)"
+                ? " (Last)"
                 : "";
             const sL = Number(r.search_lookups || 0);
             const dL = Number(r.directory_lookups || 0);
@@ -4237,14 +4244,14 @@ function renderSuperadminUsageDetailBody() {
           .join("")}</div>`;
 
   bodyEl.innerHTML = `
-    ${metaStripHtml}
-    <div class="cguide-section-label">📊 Today's Quota Status</div>
-    ${quotaBarsHtml}
-    <div class="cguide-section-label">📈 Selected Period Summary</div>
-    ${periodKpiHtml}
-    ${areaHtml}
-    <div class="cguide-section-label">📅 Day-by-Day Activity</div>
-    ${dailyLogHtml}
-  `;
+          ${metaStripHtml}
+          <div class="cguide-section-label">📊 Current Set Quota Status</div>
+          ${quotaBarsHtml}
+          <div class="cguide-section-label">📈 Selected Period Summary</div>
+          ${periodKpiHtml}
+          ${areaHtml}
+          <div class="cguide-section-label">📅 Shift-by-Shift Activity (5 PM – 5 PM)</div>
+          ${dailyLogHtml}
+        `;
   bodyEl.scrollTop = 0;
 }
