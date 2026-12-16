@@ -3009,7 +3009,7 @@ function goToNextFlashcard(fromSwipe = false) {
   if (learnState.fcIsTransitioning || !learnState.fcCurrentRecord) return;
 
   if (learnState.fcHistoryIndex < learnState.fcHistory.length - 1) {
-    if (navigator.vibrate) navigator.vibrate(15);
+    dmFeedback("tap");
     animateFlashcardExit("left", () => {
       learnState.fcHistoryIndex += 1;
       renderFlashcardEntry(
@@ -3021,12 +3021,13 @@ function goToNextFlashcard(fromSwipe = false) {
   }
 
   if (!canAdvanceLearnDeck()) {
+    dmFeedback("warning", { hapticOnly: true });
     bounceFlashcardEdge("left");
     if (fromSwipe) showToast("Only 1 card in this deck", "info");
     return;
   }
 
-  if (navigator.vibrate) navigator.vibrate(15);
+  dmFeedback("tap");
   animateFlashcardExit("left", () => {
     loadNextFlashcard("left");
   });
@@ -3036,12 +3037,13 @@ function goToPrevFlashcard(fromSwipe = false) {
   if (learnState.fcIsTransitioning || !learnState.fcCurrentRecord) return;
 
   if (learnState.fcHistoryIndex <= 0) {
+    dmFeedback("warning", { hapticOnly: true });
     bounceFlashcardEdge("right");
     if (fromSwipe) showToast("Already at first card", "info");
     return;
   }
 
-  if (navigator.vibrate) navigator.vibrate(15);
+  dmFeedback("tap");
   animateFlashcardExit("right", () => {
     learnState.fcHistoryIndex -= 1;
     renderFlashcardEntry(
@@ -3267,7 +3269,7 @@ function flipLearnCard() {
   learnState.fcFlipped = !learnState.fcFlipped;
   cardEl.classList.toggle("is-flipped", learnState.fcFlipped);
   updateFlashcardActionBars();
-  if (navigator.vibrate) navigator.vibrate(18);
+  dmFeedback("flip");
 }
 
 function rateLearnCard(rating) {
@@ -3339,14 +3341,16 @@ function rateLearnCard(rating) {
   );
   if (rating === "again") {
     triggerLearnFeedbackFx("wrong", rateBtn);
+    dmFeedback("quiz_wrong");
   } else {
     triggerLearnFeedbackFx("correct", rateBtn, {
       intense: rating === "easy" || (outcome.hitDailyGoal && !isReRating),
     });
-  }
-
-  if (navigator.vibrate) {
-    navigator.vibrate(rating === "again" ? [35, 35, 35] : 25);
+    if (outcome.hitDailyGoal && !isReRating) {
+      dmFeedback("celebrate");
+    } else {
+      dmFeedback("quiz_correct", { streak: rating === "easy" ? 3 : 1 });
+    }
   }
 
   if (outcome.hitDailyGoal && !isReRating) {
@@ -3465,6 +3469,9 @@ function startQuizQuestionTimer() {
     if (timerPill) {
       timerPill.textContent = `⏱ ${Math.max(0, q.timeLeft)}s`;
       timerPill.classList.toggle("is-urgent", q.timeLeft <= 3);
+    }
+    if (q.timeLeft > 0 && q.timeLeft <= 3) {
+      dmFeedback("tick");
     }
     if (q.timeLeft <= 0) {
       handleQuizTimeout();
@@ -4446,7 +4453,36 @@ function startLearnQuiz(customOptions = null) {
         : baseModeLabel;
   }
 
+  syncQuizMuteBtnUI();
+  dmFeedback("jingle_start");
+  if (typeof dmSyncMusicForView === "function") {
+    dmSyncMusicForView("learn", true);
+  }
   renderQuizQuestion();
+}
+
+function syncQuizMuteBtnUI() {
+  const btn = document.getElementById("quiz-mute-btn");
+  if (!btn || typeof getSensoryPrefs !== "function") return;
+  const prefs = getSensoryPrefs();
+  const isMuted =
+    (typeof dmIsSessionMuted === "function" && dmIsSessionMuted()) ||
+    (prefs.sfx === "off" && prefs.music === "off");
+  btn.textContent = isMuted ? "🔇" : "🔊";
+  btn.setAttribute("aria-pressed", isMuted ? "true" : "false");
+  btn.title = isMuted ? "Unmute quiz audio" : "Mute quiz audio";
+}
+
+function toggleQuizSoundMute() {
+  if (typeof getSensoryPrefs !== "function") return;
+  const prefs = getSensoryPrefs();
+  if (prefs.sfx === "off" && prefs.music === "off") {
+    dmHaptic("tap");
+    return showToast("🔇 Sound & music are off in Settings.", "info");
+  }
+  const muted = dmToggleSessionMute();
+  syncQuizMuteBtnUI();
+  showToast(muted ? "🔇 Quiz audio muted" : "🔊 Quiz audio on", "info");
 }
 
 function renderQuizQuestion() {
@@ -4858,7 +4894,6 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText, anchorEl = null) {
     q.score += 1;
     q.streak += 1;
     if (q.streak > q.bestStreak) q.bestStreak = q.streak;
-    if (navigator.vibrate) navigator.vibrate(28);
     triggerLearnFeedbackFx("correct", anchorEl, { intense: q.streak >= 3 });
   } else {
     q.streak = 0;
@@ -4868,7 +4903,6 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText, anchorEl = null) {
     ) {
       q.missedRecords.push(targetRecord);
     }
-    if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
     triggerLearnFeedbackFx("wrong", anchorEl);
   }
 
@@ -4878,6 +4912,14 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText, anchorEl = null) {
     elapsedMs,
     "quiz"
   );
+
+  if (isCorrect) {
+    dmFeedback(outcome.hitDailyGoal ? "celebrate" : "quiz_correct", {
+      streak: q.streak,
+    });
+  } else {
+    dmFeedback("quiz_wrong");
+  }
   q.xpEarned += outcome.xpDelta;
   if (typeof trackAndCheckQuota === "function") {
     trackAndCheckQuota("learn", 1);
@@ -5071,6 +5113,7 @@ function finishLearnQuiz() {
   // Celebratory summary FX
   const scoreEl = document.getElementById("quiz-sum-score");
   if (acc >= 75) {
+    dmFeedback("celebrate");
     const rect = scoreEl?.getBoundingClientRect();
     const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
     const cy = rect ? rect.top + rect.height / 2 : window.innerHeight * 0.32;
@@ -5096,8 +5139,10 @@ function finishLearnQuiz() {
       );
     }
   } else if (acc >= 50) {
+    dmFeedback("success");
     triggerLearnFeedbackFx("correct", scoreEl);
   } else {
+    dmFeedback("warning");
     triggerLearnFeedbackFx("wrong", scoreEl, { skipAnchorAnim: true });
   }
 

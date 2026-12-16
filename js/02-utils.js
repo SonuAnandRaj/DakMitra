@@ -240,8 +240,16 @@ function showToast(message, type = null) {
     window.scheduleSyncPageResetButton?.();
   });
 
-  if (navigator.vibrate) {
-    navigator.vibrate(resolvedType === "error" ? [40, 40, 40] : 50);
+  if (Date.now() - (_dmSensory.lastFeedbackAt || 0) > 250) {
+    const fbType =
+      resolvedType === "error"
+        ? "error"
+        : resolvedType === "warning"
+        ? "warning"
+        : resolvedType === "success"
+        ? "success"
+        : "tap";
+    dmFeedback(fbType);
   }
 }
 
@@ -390,7 +398,7 @@ function showCustomConfirm(
   }
 
   overlayEl?.classList.add("show");
-  if (navigator.vibrate) navigator.vibrate(18);
+  dmFeedback(tone === "danger" ? "warning" : "tap");
 }
 
 function closeConfirmModal() {
@@ -403,7 +411,7 @@ function showCustomAlert(title, message, icon = "⚠️") {
   document.getElementById("alert-modal-message").textContent = message;
   document.getElementById("alert-modal-overlay").classList.add("show");
 
-  if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
+  dmFeedback("warning");
 }
 
 function closeAlertModal() {
@@ -3847,3 +3855,516 @@ document.addEventListener("visibilitychange", () => {
     _usageAreaTimer.startedAt = Date.now();
   }
 });
+
+// =========================================================
+// UNIFIED HAPTICS, WEB AUDIO SFX & SHORT MUSIC ENGINE
+// =========================================================
+const DM_SENSORY_STORAGE_KEY = "dakmitra_sensory_prefs";
+const DM_SENSORY_DEFAULTS = {
+  haptics: "strong", // "off" | "light" | "strong"
+  sfx: "all", // "off" | "quiz" | "all"
+  music: "off", // "off" | "learn" | "all"
+};
+
+const _dmSensory = {
+  prefs: null,
+  ctx: null,
+  sessionMuted: false,
+  musicTimer: null,
+  musicStep: 0,
+  musicCyclesPlayed: 0,
+  musicActive: false,
+  lastInteractionMs: 0,
+  iosSwitchLabel: null,
+};
+
+function getSensoryPrefs() {
+  if (_dmSensory.prefs) return _dmSensory.prefs;
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(DM_SENSORY_STORAGE_KEY));
+  } catch (_) {}
+
+  const h = ["off", "light", "strong"].includes(saved?.haptics)
+    ? saved.haptics
+    : DM_SENSORY_DEFAULTS.haptics;
+  const s = ["off", "quiz", "all"].includes(saved?.sfx)
+    ? saved.sfx
+    : DM_SENSORY_DEFAULTS.sfx;
+  const m = ["off", "learn", "all"].includes(saved?.music)
+    ? saved.music
+    : DM_SENSORY_DEFAULTS.music;
+
+  _dmSensory.prefs = { haptics: h, sfx: s, music: m };
+  return _dmSensory.prefs;
+}
+
+function setSensoryPref(key, value) {
+  const prefs = getSensoryPrefs();
+  if (key === "haptics" && ["off", "light", "strong"].includes(value)) {
+    prefs.haptics = value;
+  } else if (key === "sfx" && ["off", "quiz", "all"].includes(value)) {
+    prefs.sfx = value;
+  } else if (key === "music" && ["off", "learn", "all"].includes(value)) {
+    prefs.music = value;
+  } else {
+    return prefs;
+  }
+
+  try {
+    localStorage.setItem(DM_SENSORY_STORAGE_KEY, JSON.stringify(prefs));
+  } catch (_) {}
+
+  if (key === "music") {
+    _dmSensory.musicCyclesPlayed = 0;
+    dmSyncMusicForView();
+  }
+  return prefs;
+}
+
+function dmIsSessionMuted() {
+  return Boolean(_dmSensory.sessionMuted);
+}
+
+function dmToggleSessionMute() {
+  _dmSensory.sessionMuted = !_dmSensory.sessionMuted;
+  if (_dmSensory.sessionMuted) {
+    dmStopShortMusic();
+  } else {
+    _dmSensory.musicCyclesPlayed = 0;
+    dmSyncMusicForView();
+  }
+  dmHaptic("toggle");
+  return _dmSensory.sessionMuted;
+}
+
+function _dmIsVoiceOrTtsBusy() {
+  return Boolean(
+    window.activeRecognition ||
+      window.speechSynthesis?.speaking ||
+      window.speechSynthesis?.pending
+  );
+}
+
+function _dmEnsureAudioContext() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!_dmSensory.ctx) {
+    try {
+      _dmSensory.ctx = new AudioCtx();
+    } catch (_) {
+      return null;
+    }
+  }
+  if (_dmSensory.ctx.state === "suspended") {
+    _dmSensory.ctx.resume().catch(() => {});
+  }
+  return _dmSensory.ctx;
+}
+
+function _dmTriggerIosTapticFallback() {
+  if (!window.matchMedia?.("(pointer: coarse)").matches) return;
+  try {
+    if (!_dmSensory.iosSwitchLabel) {
+      const lbl = document.createElement("label");
+      lbl.setAttribute("aria-hidden", "true");
+      lbl.style.cssText =
+        "position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;";
+      const inp = document.createElement("input");
+      inp.type = "checkbox";
+      inp.setAttribute("switch", "");
+      inp.tabIndex = -1;
+      lbl.appendChild(inp);
+      document.body.appendChild(lbl);
+      _dmSensory.iosSwitchLabel = lbl;
+    }
+    _dmSensory.iosSwitchLabel.click();
+  } catch (_) {}
+}
+
+// --- HAPTICS ---
+const DM_HAPTIC_PATTERNS = {
+  light: {
+    tap: 20,
+    toggle: 26,
+    flip: 24,
+    pop: 28,
+    tick: 16,
+    success: [20, 34, 30],
+    quiz_correct: [22, 32, 30],
+    warning: [28, 40, 28],
+    error: [42, 42, 42],
+    quiz_wrong: [42, 42, 42],
+    celebrate: [22, 32, 22, 32, 52],
+  },
+  strong: {
+    tap: 32,
+    toggle: 42,
+    flip: 36,
+    pop: 45,
+    tick: 24,
+    success: [28, 38, 44],
+    quiz_correct: [30, 36, 46],
+    warning: [42, 48, 42],
+    error: [60, 52, 60],
+    quiz_wrong: [60, 52, 60],
+    celebrate: [32, 38, 32, 38, 72],
+  },
+};
+
+const _dmNativeVibrate =
+  typeof navigator !== "undefined" && typeof navigator.vibrate === "function"
+    ? navigator.vibrate.bind(navigator)
+    : null;
+
+function dmHaptic(type = "tap") {
+  const mode = getSensoryPrefs().haptics;
+  if (mode === "off") return;
+
+  const bank = DM_HAPTIC_PATTERNS[mode] || DM_HAPTIC_PATTERNS.strong;
+  const pattern = bank[type] ?? bank.tap;
+
+  if (_dmNativeVibrate) {
+    try {
+      _dmNativeVibrate(pattern);
+    } catch (_) {}
+  } else {
+    _dmTriggerIosTapticFallback();
+  }
+}
+
+// --- WEB AUDIO SYNTHESIZED SFX ---
+function _dmPlayTone(
+  ctx,
+  {
+    freq = 440,
+    endFreq = null,
+    type = "sine",
+    gain = 0.08,
+    duration = 0.08,
+    delay = 0,
+    filterFreq = 2600,
+  }
+) {
+  const now = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  const amp = ctx.createGain();
+  const flt = ctx.createBiquadFilter();
+
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  if (endFreq && endFreq !== freq) {
+    osc.frequency.exponentialRampToValueAtTime(
+      Math.max(40, endFreq),
+      now + duration
+    );
+  }
+
+  flt.type = "lowpass";
+  flt.frequency.setValueAtTime(filterFreq, now);
+
+  amp.gain.setValueAtTime(0.0001, now);
+  amp.gain.linearRampToValueAtTime(gain, now + Math.min(0.012, duration * 0.3));
+  amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  osc.connect(flt);
+  flt.connect(amp);
+  amp.connect(ctx.destination);
+
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
+}
+
+const DM_QUIZ_SFX_TYPES = new Set([
+  "flip",
+  "tick",
+  "quiz_correct",
+  "quiz_wrong",
+  "celebrate",
+  "jingle_start",
+]);
+
+function dmPlaySfx(type = "tap", opts = {}) {
+  if (_dmSensory.sessionMuted || _dmIsVoiceOrTtsBusy()) return;
+  const mode = getSensoryPrefs().sfx;
+  if (mode === "off") return;
+  if (mode === "quiz" && !opts.force && !DM_QUIZ_SFX_TYPES.has(type)) return;
+
+  const ctx = _dmEnsureAudioContext();
+  if (!ctx || ctx.state !== "running") return;
+
+  try {
+    if (type === "tap") {
+      _dmPlayTone(ctx, {
+        freq: 540,
+        endFreq: 280,
+        gain: 0.055,
+        duration: 0.036,
+      });
+    } else if (type === "toggle") {
+      _dmPlayTone(ctx, {
+        freq: 440,
+        endFreq: 620,
+        gain: 0.065,
+        duration: 0.055,
+      });
+    } else if (type === "flip") {
+      _dmPlayTone(ctx, {
+        freq: 310,
+        endFreq: 660,
+        type: "triangle",
+        gain: 0.07,
+        duration: 0.085,
+        filterFreq: 1800,
+      });
+    } else if (type === "pop") {
+      _dmPlayTone(ctx, {
+        freq: 480,
+        endFreq: 780,
+        gain: 0.085,
+        duration: 0.07,
+      });
+    } else if (type === "tick") {
+      _dmPlayTone(ctx, {
+        freq: 920,
+        endFreq: 760,
+        type: "triangle",
+        gain: 0.075,
+        duration: 0.032,
+      });
+    } else if (type === "success") {
+      _dmPlayTone(ctx, { freq: 523.25, gain: 0.085, duration: 0.11, delay: 0 });
+      _dmPlayTone(ctx, {
+        freq: 783.99,
+        gain: 0.095,
+        duration: 0.17,
+        delay: 0.075,
+      });
+    } else if (type === "quiz_correct") {
+      const step = Math.min(7, Math.max(0, Number(opts.streak || 1) - 1));
+      const root = 523.25 * Math.pow(2, step / 12);
+      _dmPlayTone(ctx, { freq: root, gain: 0.09, duration: 0.11, delay: 0 });
+      _dmPlayTone(ctx, {
+        freq: root * 1.498,
+        type: "triangle",
+        gain: 0.095,
+        duration: 0.19,
+        delay: 0.07,
+      });
+    } else if (type === "warning") {
+      _dmPlayTone(ctx, {
+        freq: 400,
+        endFreq: 330,
+        type: "triangle",
+        gain: 0.075,
+        duration: 0.13,
+      });
+    } else if (type === "error" || type === "quiz_wrong") {
+      _dmPlayTone(ctx, {
+        freq: 250,
+        endFreq: 175,
+        type: "triangle",
+        gain: 0.095,
+        duration: 0.16,
+        filterFreq: 1100,
+      });
+    } else if (type === "celebrate") {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        _dmPlayTone(ctx, {
+          freq: f,
+          type: idx === 3 ? "triangle" : "sine",
+          gain: 0.09,
+          duration: idx === 3 ? 0.3 : 0.13,
+          delay: idx * 0.085,
+        });
+      });
+    } else if (type === "jingle_start") {
+      [392.0, 523.25, 659.25].forEach((f, idx) => {
+        _dmPlayTone(ctx, {
+          freq: f,
+          type: "sine",
+          gain: 0.07,
+          duration: 0.16,
+          delay: idx * 0.07,
+        });
+      });
+    }
+  } catch (_) {}
+}
+
+// Unified entry point for all modules
+function dmFeedback(type = "tap", opts = {}) {
+  _dmSensory.lastInteractionMs = Date.now();
+  _dmSensory.lastFeedbackAt = _dmSensory.lastInteractionMs;
+  if (!opts.soundOnly) dmHaptic(type);
+  if (!opts.hapticOnly) dmPlaySfx(type, opts);
+}
+
+// --- SHORT AMBIENT MUSIC ENGINE (Soft 12s motif, auto-stops after 2 short cycles / 45s idle) ---
+const DM_SHORT_MUSIC_NOTES = [
+  { f: 261.63, pad: 196.0 }, // C4 + G3
+  { f: 329.63, pad: 0 }, // E4
+  { f: 392.0, pad: 246.94 }, // G4 + B3
+  { f: 440.0, pad: 0 }, // A4
+  { f: 392.0, pad: 220.0 }, // G4 + A3
+  { f: 329.63, pad: 0 }, // E4
+  { f: 293.66, pad: 196.0 }, // D4 + G3
+  { f: 392.0, pad: 0 }, // G4
+];
+const DM_SHORT_MUSIC_STEP_MS = 1450; // 8 notes ≈ 11.6s per short cycle
+const DM_SHORT_MUSIC_MAX_CYCLES = 2; // Plays ~23s per active burst, then rests until next interaction
+const DM_SHORT_MUSIC_IDLE_MS = 45 * 1000;
+
+function dmStopShortMusic() {
+  clearTimeout(_dmSensory.musicTimer);
+  _dmSensory.musicTimer = null;
+  _dmSensory.musicActive = false;
+}
+
+function _dmShouldMusicPlayForView(viewId = null) {
+  if (_dmSensory.sessionMuted || document.visibilityState === "hidden") {
+    return false;
+  }
+  const mode = getSensoryPrefs().music;
+  if (mode === "off") return false;
+  const activeId =
+    viewId ||
+    document.querySelector(".view-section.active")?.id?.replace(/^view-/, "") ||
+    "search";
+  if (mode === "learn") return activeId === "learn";
+  return true; // "all"
+}
+
+function _dmScheduleNextMusicNote() {
+  if (!_dmSensory.musicActive) return;
+  if (!_dmShouldMusicPlayForView()) {
+    dmStopShortMusic();
+    return;
+  }
+  if (
+    _dmSensory.lastInteractionMs > 0 &&
+    Date.now() - _dmSensory.lastInteractionMs > DM_SHORT_MUSIC_IDLE_MS
+  ) {
+    dmStopShortMusic();
+    return;
+  }
+
+  const ctx = _dmEnsureAudioContext();
+  if (ctx && ctx.state === "running" && !_dmIsVoiceOrTtsBusy()) {
+    const step = DM_SHORT_MUSIC_NOTES[_dmSensory.musicStep];
+    try {
+      _dmPlayTone(ctx, {
+        freq: step.f,
+        type: "sine",
+        gain: 0.042,
+        duration: 1.25,
+        filterFreq: 1400,
+      });
+      if (step.pad > 0) {
+        _dmPlayTone(ctx, {
+          freq: step.pad,
+          type: "triangle",
+          gain: 0.024,
+          duration: 2.3,
+          filterFreq: 900,
+        });
+      }
+    } catch (_) {}
+  }
+
+  _dmSensory.musicStep++;
+  if (_dmSensory.musicStep >= DM_SHORT_MUSIC_NOTES.length) {
+    _dmSensory.musicStep = 0;
+    _dmSensory.musicCyclesPlayed++;
+    if (_dmSensory.musicCyclesPlayed >= DM_SHORT_MUSIC_MAX_CYCLES) {
+      dmStopShortMusic();
+      return;
+    }
+  }
+
+  _dmSensory.musicTimer = setTimeout(
+    _dmScheduleNextMusicNote,
+    DM_SHORT_MUSIC_STEP_MS
+  );
+}
+
+function dmSyncMusicForView(viewId = null, resetBurst = false) {
+  if (resetBurst) _dmSensory.musicCyclesPlayed = 0;
+  if (!_dmShouldMusicPlayForView(viewId)) {
+    dmStopShortMusic();
+    return;
+  }
+  if (_dmSensory.musicActive) return;
+  if (_dmSensory.musicCyclesPlayed >= DM_SHORT_MUSIC_MAX_CYCLES) return;
+
+  const ctx = _dmEnsureAudioContext();
+  if (!ctx || ctx.state !== "running") return;
+
+  _dmSensory.musicActive = true;
+  _dmSensory.musicStep = 0;
+  _dmSensory.lastInteractionMs = Date.now();
+  _dmScheduleNextMusicNote();
+}
+
+function dmTestSensoryFeedback() {
+  _dmEnsureAudioContext();
+  _dmSensory.sessionMuted = false;
+  dmHaptic("celebrate");
+  dmPlaySfx("celebrate", { force: true });
+  if (getSensoryPrefs().music !== "off") {
+    _dmSensory.musicCyclesPlayed = 0;
+    dmSyncMusicForView();
+  }
+}
+
+// Unlock Web Audio cleanly on first user gesture & gently wake short music when user returns
+(function initDmSensoryLifecycle() {
+  // Route all existing navigator.vibrate() calls through the user's Off / Light / Strong setting
+  if (_dmNativeVibrate) {
+    try {
+      navigator.vibrate = function (pattern) {
+        const mode = getSensoryPrefs().haptics;
+        if (mode === "off") return false;
+        if (typeof pattern === "number") {
+          const minMs = mode === "strong" ? 32 : 20;
+          return _dmNativeVibrate(Math.max(pattern, minMs));
+        }
+        return _dmNativeVibrate(pattern);
+      };
+    } catch (_) {}
+  }
+
+  const onUserGesture = () => {
+    const now = Date.now();
+    const wasIdle =
+      _dmSensory.lastInteractionMs > 0 &&
+      now - _dmSensory.lastInteractionMs > DM_SHORT_MUSIC_IDLE_MS;
+    _dmSensory.lastInteractionMs = now;
+
+    const ctx = _dmEnsureAudioContext();
+    if (ctx && ctx.state === "running") {
+      if (wasIdle) _dmSensory.musicCyclesPlayed = 0;
+      if (!_dmSensory.musicActive && _dmShouldMusicPlayForView()) {
+        dmSyncMusicForView();
+      }
+    }
+  };
+
+  document.addEventListener("pointerdown", onUserGesture, {
+    capture: true,
+    passive: true,
+  });
+  document.addEventListener("keydown", onUserGesture, {
+    capture: true,
+    passive: true,
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      dmStopShortMusic();
+      if (_dmSensory.ctx && _dmSensory.ctx.state === "running") {
+        _dmSensory.ctx.suspend().catch(() => {});
+      }
+    }
+  });
+})();

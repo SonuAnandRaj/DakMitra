@@ -3966,6 +3966,171 @@
                 </div>
               </div>
 
+              <!-- Sound & Haptics Card -->
+              <div class="dm-surface settings-card">
+                <div class="dm-header" style="margin-bottom: 14px">
+                  <div class="dm-header-left">
+                    <div class="dm-icon-badge">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <polygon
+                          points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"
+                        ></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                      </svg>
+                    </div>
+                    <div>
+                      <h3 class="settings-card-title">Sound &amp; Haptics</h3>
+                      <span class="settings-card-sub"
+                        >Touch vibration, UI chimes &amp; short music</span
+                      >
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 1. Vibration Strength -->
+                <div class="settings-row settings-row-stack">
+                  <div class="settings-row-info">
+                    <strong>Vibration Feedback</strong>
+                    <span>Tactile feel on taps, flips, and alerts</span>
+                  </div>
+                  <div
+                    class="auth-segmented-tabs settings-theme-tabs"
+                    id="settings-haptics-tabs"
+                    role="group"
+                    aria-label="Vibration strength"
+                  >
+                    <div class="auth-tab-slider" aria-hidden="true"></div>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="haptics-opt-off"
+                      onclick="saveSensorySetting('haptics', 'off')"
+                    >
+                      🔇 Off
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="haptics-opt-light"
+                      onclick="saveSensorySetting('haptics', 'light')"
+                    >
+                      〰️ Light
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="haptics-opt-strong"
+                      onclick="saveSensorySetting('haptics', 'strong')"
+                    >
+                      📳 Strong
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 2. Sound Effects -->
+                <div class="settings-row settings-row-stack">
+                  <div class="settings-row-info">
+                    <strong>Sound Effects</strong>
+                    <span>Soft clicks, card flips &amp; quiz chimes</span>
+                  </div>
+                  <div
+                    class="auth-segmented-tabs settings-theme-tabs"
+                    id="settings-sfx-tabs"
+                    role="group"
+                    aria-label="Sound effects"
+                  >
+                    <div class="auth-tab-slider" aria-hidden="true"></div>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="sfx-opt-off"
+                      onclick="saveSensorySetting('sfx', 'off')"
+                    >
+                      🔇 Off
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="sfx-opt-quiz"
+                      onclick="saveSensorySetting('sfx', 'quiz')"
+                    >
+                      🎯 Quiz
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="sfx-opt-all"
+                      onclick="saveSensorySetting('sfx', 'all')"
+                    >
+                      🔊 All App
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 3. Short Ambient Music -->
+                <div class="settings-row settings-row-stack">
+                  <div class="settings-row-info">
+                    <strong>Short Focus Music</strong>
+                    <span
+                      >Calm ~20s ambient tune (auto-pauses on idle, voice &amp;
+                      lock)</span
+                    >
+                  </div>
+                  <div
+                    class="auth-segmented-tabs settings-theme-tabs"
+                    id="settings-music-tabs"
+                    role="group"
+                    aria-label="Short focus music"
+                  >
+                    <div class="auth-tab-slider" aria-hidden="true"></div>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="music-opt-off"
+                      onclick="saveSensorySetting('music', 'off')"
+                    >
+                      🔇 Off
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="music-opt-learn"
+                      onclick="saveSensorySetting('music', 'learn')"
+                    >
+                      🎓 Learn
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="music-opt-all"
+                      onclick="saveSensorySetting('music', 'all')"
+                    >
+                      🎵 All App
+                    </button>
+                  </div>
+                </div>
+
+                <div style="margin-top: 12px">
+                  <button
+                    type="button"
+                    class="dm-btn dm-btn-primary-soft dm-btn-full"
+                    onclick="dmTestSensoryFeedback()"
+                  >
+                    <span>✨ Test Vibration &amp; Sound</span>
+                  </button>
+                </div>
+              </div>
+
               <!-- Offline Data & Sync Card -->
               <div class="dm-surface settings-card">
                 <div class="dm-header" style="margin-bottom: 14px">
@@ -7446,6 +7611,16 @@
                         ></div>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      id="quiz-mute-btn"
+                      class="dm-close-btn"
+                      onclick="toggleQuizSoundMute()"
+                      title="Mute or unmute quiz audio"
+                      aria-label="Toggle quiz sound"
+                    >
+                      🔊
+                    </button>
                   </div>
 
                   <!-- Timer & Streak Pills -->

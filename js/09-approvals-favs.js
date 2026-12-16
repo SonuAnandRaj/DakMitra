@@ -8,6 +8,9 @@ function toggleFavorite(id, address, office, pin, btnElement) {
   const existingIndex = favorites.findIndex((f) => String(f.id) === String(id));
   const isFavNow = existingIndex === -1;
 
+  if (typeof dmFeedback === "function") {
+    dmFeedback(isFavNow ? "pop" : "tap");
+  }
   if (existingIndex > -1) {
     favorites.splice(existingIndex, 1);
     showToast("Removed from favorites");

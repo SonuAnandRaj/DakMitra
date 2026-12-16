@@ -145,7 +145,7 @@ function toggleSearchFilterChip(type) {
       searchRefOnly
     );
   }
-  if (navigator.vibrate) navigator.vibrate(18);
+  if (typeof dmFeedback === "function") dmFeedback("tap");
   triggerSearch(false, { isTyping: true });
 }
 
@@ -750,6 +750,8 @@ function toggleVoiceInput({
   activeVoiceMeta = { micBtnId, inputId, defaultPlaceholder };
 
   recognition.onstart = () => {
+    if (typeof dmStopShortMusic === "function") dmStopShortMusic();
+    if (typeof dmHaptic === "function") dmHaptic("toggle");
     micBtn.classList.add("listening");
     inputEl.placeholder = "Listening...";
     inputEl.value = "";

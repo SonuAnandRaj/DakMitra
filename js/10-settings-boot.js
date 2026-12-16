@@ -36,11 +36,72 @@ function updateSettingsStatusUI() {
   if (typeof syncSettingsThemeUI === "function") {
     syncSettingsThemeUI(localStorage.getItem("app-theme") || "system");
   }
+  if (typeof syncSettingsSensoryUI === "function") {
+    syncSettingsSensoryUI();
+  }
   if (typeof updateReferenceFilesCacheUI === "function") {
     updateReferenceFilesCacheUI();
   }
   if (typeof renderUsagePlanUI === "function") {
     renderUsagePlanUI();
+  }
+}
+
+function syncSettingsSensoryUI() {
+  if (typeof getSensoryPrefs !== "function") return;
+  const prefs = getSensoryPrefs();
+
+  const hIdx =
+    prefs.haptics === "light" ? 1 : prefs.haptics === "strong" ? 2 : 0;
+  const hTabs = document.getElementById("settings-haptics-tabs");
+  if (hTabs) {
+    hTabs.classList.toggle("is-tab-1", hIdx === 1);
+    hTabs.classList.toggle("is-tab-2", hIdx === 2);
+  }
+  ["off", "light", "strong"].forEach((val) => {
+    document
+      .getElementById(`haptics-opt-${val}`)
+      ?.classList.toggle("active", prefs.haptics === val);
+  });
+
+  const sIdx = prefs.sfx === "quiz" ? 1 : prefs.sfx === "all" ? 2 : 0;
+  const sTabs = document.getElementById("settings-sfx-tabs");
+  if (sTabs) {
+    sTabs.classList.toggle("is-tab-1", sIdx === 1);
+    sTabs.classList.toggle("is-tab-2", sIdx === 2);
+  }
+  ["off", "quiz", "all"].forEach((val) => {
+    document
+      .getElementById(`sfx-opt-${val}`)
+      ?.classList.toggle("active", prefs.sfx === val);
+  });
+
+  const mIdx = prefs.music === "learn" ? 1 : prefs.music === "all" ? 2 : 0;
+  const mTabs = document.getElementById("settings-music-tabs");
+  if (mTabs) {
+    mTabs.classList.toggle("is-tab-1", mIdx === 1);
+    mTabs.classList.toggle("is-tab-2", mIdx === 2);
+  }
+  ["off", "learn", "all"].forEach((val) => {
+    document
+      .getElementById(`music-opt-${val}`)
+      ?.classList.toggle("active", prefs.music === val);
+  });
+}
+
+function saveSensorySetting(key, value) {
+  if (typeof setSensoryPref !== "function") return;
+  setSensoryPref(key, value);
+  syncSettingsSensoryUI();
+
+  if (key === "haptics") {
+    if (value !== "off") dmHaptic("toggle");
+  } else if (key === "sfx") {
+    dmHaptic("tap");
+    if (value !== "off") dmPlaySfx("toggle", { force: true });
+  } else if (key === "music") {
+    dmHaptic("tap");
+    if (value === "learn") dmPlaySfx("jingle_start", { force: true });
   }
 }
 

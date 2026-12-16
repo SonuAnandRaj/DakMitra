@@ -585,6 +585,7 @@ function toggleSidebar() {
   const willOpen = !sidebar.classList.contains("open");
   sidebar.classList.toggle("open");
   document.getElementById("sidebar-overlay").classList.toggle("show");
+  if (typeof dmFeedback === "function") dmFeedback("tap");
   if (willOpen && typeof loadMyProfileContributions === "function") {
     loadMyProfileContributions(false, false);
   }
@@ -1062,6 +1063,12 @@ function switchDashboardView(viewId) {
   document.getElementById("nav-" + viewId)?.classList.add("active");
   document.getElementById("bottom-nav-" + viewId)?.classList.add("active");
   updateAppBarHeader(viewId);
+  if (prevViewId && prevViewId !== viewId && typeof dmFeedback === "function") {
+    dmFeedback("tap");
+  }
+  if (typeof dmSyncMusicForView === "function") {
+    dmSyncMusicForView(viewId, viewId === "learn");
+  }
   if (typeof setActiveUsageArea === "function") {
     setActiveUsageArea(viewId);
   }

@@ -2333,7 +2333,7 @@ function positionAndOpenFloatingBar(anchorEl, bar, shouldPushHistory = true) {
   if (shouldPushHistory && typeof window.pushPwaNavStep === "function") {
     window.pushPwaNavStep("popover");
   }
-  if (navigator.vibrate) navigator.vibrate(30);
+  if (typeof dmFeedback === "function") dmFeedback("tap");
 }
 
 function openDirectoryOfficeActions(rowEl) {
@@ -4474,6 +4474,7 @@ async function verifySingleRecord(recordId) {
   if (typeof highlightUpdatedRecord === "function") {
     highlightUpdatedRecord(recordId);
   }
+  if (typeof dmFeedback === "function") dmFeedback("success");
   showToast("✅ Address verified! (+3 pts)", "success");
 
   try {
@@ -4539,6 +4540,9 @@ async function toggleRecordPriority(recordId, btnEl) {
   if (typeof onLearnDatabaseUpdated === "function") onLearnDatabaseUpdated();
   if (typeof highlightUpdatedRecord === "function") {
     highlightUpdatedRecord(recordId);
+  }
+  if (typeof dmFeedback === "function") {
+    dmFeedback(nextPriority === 1 ? "pop" : "tap");
   }
 
   showToast(
