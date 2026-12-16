@@ -6766,7 +6766,130 @@ function buildPlanUpgradePaymentDetails(plan) {
   return { name, empId, email, price, label, days, note, waBody };
 }
 
-function launchPlanUpiPayment() {
+const UPI_QR_LIB_URL =
+  "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js";
+let upiQrLibPromise = null;
+const upiQrDataUrlCache = new Map();
+
+function ensureUpiQrLibLoaded() {
+  if (typeof window.qrcode === "function")
+    return Promise.resolve(window.qrcode);
+  if (upiQrLibPromise) return upiQrLibPromise;
+
+  upiQrLibPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = UPI_QR_LIB_URL;
+    script.async = true;
+    script.onload = () => {
+      if (typeof window.qrcode === "function") {
+        resolve(window.qrcode);
+      } else {
+        upiQrLibPromise = null;
+        reject(new Error("QR generator unavailable"));
+      }
+    };
+    script.onerror = () => {
+      upiQrLibPromise = null;
+      reject(new Error("Failed to load QR generator"));
+    };
+    document.head.appendChild(script);
+  });
+  return upiQrLibPromise;
+}
+
+// Static P2P-safe UPI QR (omits &am= so PhonePe/GPay gallery scanners never block it)
+function buildStaticUpiQrPayload(upiId, upiName) {
+  return (
+    `upi://pay?pa=${encodeURIComponent(upiId)}` +
+    `&pn=${encodeURIComponent(upiName || "DakMitra")}` +
+    `&cu=INR`
+  );
+}
+
+function drawQrModulesOnCanvas(ctx, qr, x, y, boxSize) {
+  const count = qr.getModuleCount();
+  const quiet = 4;
+  const total = count + quiet * 2;
+  const cell = Math.max(2, Math.floor(boxSize / total));
+  const actualSize = cell * total;
+  const offsetX = x + Math.floor((boxSize - actualSize) / 2);
+  const offsetY = y + Math.floor((boxSize - actualSize) / 2);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, boxSize, boxSize);
+
+  ctx.fillStyle = "#000000";
+  for (let r = 0; r < count; r++) {
+    for (let c = 0; c < count; c++) {
+      if (qr.isDark(r, c)) {
+        ctx.fillRect(
+          offsetX + (c + quiet) * cell,
+          offsetY + (r + quiet) * cell,
+          cell,
+          cell
+        );
+      }
+    }
+  }
+}
+
+function createUpiQrMatrix(upiId, upiName) {
+  const qr = window.qrcode(0, "M");
+  qr.addData(buildStaticUpiQrPayload(upiId, upiName));
+  qr.make();
+  return qr;
+}
+
+function getOrBuildUpiQrDataUrl(upiId, upiName) {
+  const key = `${upiId}|${upiName}`;
+  if (upiQrDataUrlCache.has(key)) return upiQrDataUrlCache.get(key);
+  if (typeof window.qrcode !== "function") return null;
+
+  const qr = createUpiQrMatrix(upiId, upiName);
+  const canvas = document.createElement("canvas");
+  const size = 280;
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  drawQrModulesOnCanvas(ctx, qr, 0, 0, size);
+
+  const dataUrl = canvas.toDataURL("image/png");
+  upiQrDataUrlCache.set(key, dataUrl);
+  return dataUrl;
+}
+
+async function hydratePlanUpiQrImage(upiId, upiName) {
+  if (!upiId) return;
+  const frameEl = document.getElementById("quota-upi-qr-frame");
+  if (!frameEl) return;
+
+  const key = `${upiId}|${upiName}`;
+  const existing = getOrBuildUpiQrDataUrl(upiId, upiName);
+  if (existing) {
+    frameEl.innerHTML = `<img src="${existing}" alt="UPI QR Code for ${escapeHTML(
+      upiId
+    )}" class="quota-upi-qr-img" />`;
+    return;
+  }
+
+  try {
+    await ensureUpiQrLibLoaded();
+    const url = getOrBuildUpiQrDataUrl(upiId, upiName);
+    const liveFrame = document.getElementById("quota-upi-qr-frame");
+    if (url && liveFrame && liveFrame.dataset.qrKey === key) {
+      liveFrame.innerHTML = `<img src="${url}" alt="UPI QR Code for ${escapeHTML(
+        upiId
+      )}" class="quota-upi-qr-img" />`;
+    }
+  } catch (_) {
+    const liveFrame = document.getElementById("quota-upi-qr-frame");
+    if (liveFrame && liveFrame.dataset.qrKey === key) {
+      liveFrame.innerHTML = `<span class="quota-upi-qr-fallback">QR offline<br/>Copy UPI ID</span>`;
+    }
+  }
+}
+
+async function savePlanUpiQrImage(btnEl = null) {
   const cfg = getUsagePlansConfig();
   const plan = getSelectedUpgradePlanObj(cfg);
   const upiId = String(cfg.pricing?.upi_id || "").trim();
@@ -6775,13 +6898,85 @@ function launchPlanUpiPayment() {
   }
   const upiName = String(cfg.pricing?.upi_name || "DakMitra").trim();
   const info = buildPlanUpgradePaymentDetails(plan);
-  const upiUrl =
-    `upi://pay?pa=${encodeURIComponent(upiId)}` +
-    `&pn=${encodeURIComponent(upiName)}` +
-    `&am=${encodeURIComponent(String(info.price))}` +
-    `&cu=INR` +
-    `&tn=${encodeURIComponent(info.note)}`;
-  window.location.href = upiUrl;
+
+  if (btnEl) setButtonState(btnEl, "loading", "Saving...");
+
+  try {
+    await ensureUpiQrLibLoaded();
+    const qr = createUpiQrMatrix(upiId, upiName);
+
+    // Export a crisp white card so PhonePe/GPay Scan -> Gallery reads it reliably
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 820;
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#4f46e5";
+    ctx.fillRect(0, 0, canvas.width, 12);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 30px Inter, system-ui, sans-serif";
+    ctx.fillText("DakMitra Pro • UPI QR", canvas.width / 2, 68);
+
+    ctx.fillStyle = "#475569";
+    ctx.font = "600 22px Inter, system-ui, sans-serif";
+    ctx.fillText(upiName, canvas.width / 2, 106);
+
+    drawQrModulesOnCanvas(ctx, qr, 100, 134, 440);
+
+    ctx.fillStyle = "#047857";
+    ctx.font = "bold 36px Inter, system-ui, sans-serif";
+    ctx.fillText(`Pay ₹${info.price}`, canvas.width / 2, 626);
+
+    ctx.fillStyle = "#334155";
+    ctx.font = "600 21px Inter, system-ui, sans-serif";
+    ctx.fillText(`${info.label} (${info.days} days)`, canvas.width / 2, 664);
+
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "600 22px ui-monospace, SFMono-Regular, monospace";
+    ctx.fillText(upiId, canvas.width / 2, 710);
+
+    ctx.fillStyle = "#64748b";
+    ctx.font = "500 18px Inter, system-ui, sans-serif";
+    ctx.fillText(
+      "Open PhonePe / GPay / Paytm → Scan → Gallery",
+      canvas.width / 2,
+      764
+    );
+
+    const fileName = `DakMitra_UPI_QR_${info.price}.png`;
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/png")
+    );
+
+    const dlUrl = blob
+      ? URL.createObjectURL(blob)
+      : canvas.toDataURL("image/png");
+    const a = document.createElement("a");
+    a.href = dlUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (blob) setTimeout(() => URL.revokeObjectURL(dlUrl), 4000);
+
+    if (typeof dmFeedback === "function") dmFeedback("success");
+    showToast(
+      `📥 QR saved! Open PhonePe/GPay → Scan → Gallery & pay ₹${info.price}.`,
+      "success"
+    );
+  } catch (err) {
+    showToast(
+      "⚠️ Could not save QR right now. Copy UPI ID to pay instead.",
+      "warning"
+    );
+  } finally {
+    if (btnEl && btnEl.isConnected) setButtonState(btnEl, "idle");
+  }
 }
 
 function requestPlanActivationContact() {
@@ -7054,59 +7249,109 @@ function renderQuotaPlanModalBody() {
       ? "✉️ Request Activation via Email"
       : "🛟 Contact Admin to Activate";
 
+    const upiName = String(cfg.pricing?.upi_name || "DakMitra").trim();
+    const payInfo = selectedPlan
+      ? buildPlanUpgradePaymentDetails(selectedPlan)
+      : null;
+    const qrKey = `${upiId}|${upiName}`;
+    const cachedQrUrl = upiId ? getOrBuildUpiQrDataUrl(upiId, upiName) : null;
+
     const upiBlockHtml = upiId
       ? `
-        <div class="quota-upi-id-row">
-          <code>${escapeHTML(upiId)}</code>
-          <button
-            type="button"
-            class="dm-btn dm-btn-secondary dm-btn-sm"
-            onclick="copySupportValue('${escapeForOnclick(upiId)}', 'UPI ID')"
-          >📋 Copy</button>
-        </div>
-        <div class="quota-upi-actions">
-          <button
-            type="button"
-            class="dm-btn dm-btn-primary dm-btn-full"
-            onclick="launchPlanUpiPayment()"
-          >💳 Pay ₹${Number(selectedPlan?.price_inr || 0)} via UPI App</button>
-          <button
-            type="button"
-            class="dm-btn dm-btn-success-soft dm-btn-full"
-            onclick="requestPlanActivationContact()"
-          >${activateLabel}</button>
-        </div>`
+          <div class="quota-upi-qr-card">
+            <div
+              id="quota-upi-qr-frame"
+              class="quota-upi-qr-frame"
+              data-qr-key="${escapeHTML(qrKey)}"
+              onclick="savePlanUpiQrImage()"
+              title="Tap to save QR code to gallery"
+            >
+              ${
+                cachedQrUrl
+                  ? `<img src="${cachedQrUrl}" alt="UPI QR Code for ${escapeHTML(
+                      upiId
+                    )}" class="quota-upi-qr-img" />`
+                  : `<span class="quota-upi-qr-loading">Loading QR...</span>`
+              }
+            </div>
+            <div class="quota-upi-meta-col">
+              <span class="quota-upi-amount-pill">Pay ₹${Number(
+                selectedPlan?.price_inr || 0
+              )}</span>
+              <span class="quota-upi-payee">${escapeHTML(upiName)}</span>
+              <code class="quota-upi-vpa">${escapeHTML(upiId)}</code>
+              ${
+                payInfo?.note
+                  ? `<button
+                       type="button"
+                       class="quota-upi-note-copy"
+                       onclick="copySupportValue('${escapeForOnclick(
+                         payInfo.note
+                       )}', 'Payment note')"
+                       title="Copy payment note to paste in UPI remarks"
+                     >📋 Copy Note: ${escapeHTML(payInfo.empId)}</button>`
+                  : ""
+              }
+            </div>
+          </div>
+          <div class="quota-upi-btn-row">
+            <button
+              type="button"
+              class="dm-btn dm-btn-primary"
+              onclick="copySupportValue('${escapeForOnclick(upiId)}', 'UPI ID')"
+            >📋 Copy UPI ID</button>
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary"
+              onclick="savePlanUpiQrImage(this)"
+            >📥 Save QR</button>
+          </div>
+          <div class="quota-upi-actions">
+            <button
+              type="button"
+              class="dm-btn dm-btn-success-soft dm-btn-full"
+              onclick="requestPlanActivationContact()"
+            >${activateLabel}</button>
+          </div>`
       : `
-        <div class="quota-upi-actions">
-          <button
-            type="button"
-            class="dm-btn dm-btn-primary dm-btn-full"
-            onclick="requestPlanActivationContact()"
-          >${activateLabel}</button>
-        </div>`;
+          <div class="quota-upi-actions">
+            <button
+              type="button"
+              class="dm-btn dm-btn-primary dm-btn-full"
+              onclick="requestPlanActivationContact()"
+            >${activateLabel}</button>
+          </div>`;
 
     upgradeSectionHtml = `
-        <div class="cguide-section-label">⭐ Upgrade to DakMitra Pro</div>
-        <div class="quota-plan-list">${planCardsHtml}</div>
-        <div class="quota-upi-box">
-          <span style="font-size: 12px; font-weight: 700; color: var(--text-light);">
-            1. Pay via UPI • 2. Share screenshot for quick activation
-          </span>
-          ${upiBlockHtml}
-          <button
-            type="button"
-            class="dm-btn dm-btn-secondary dm-btn-full"
-            style="height: 42px; font-size: 13px;"
-            onclick="checkPlanStatusFromModal(this)"
-          >🔄 Already Paid? Check Plan Status</button>
-        </div>`;
+          <div class="cguide-section-label">⭐ Upgrade to DakMitra Pro</div>
+          <div class="quota-plan-list">${planCardsHtml}</div>
+          <div class="quota-upi-box">
+            <span class="quota-upi-steps-hint">
+              1. Pay ₹${Number(
+                selectedPlan?.price_inr || 0
+              )} via UPI ID or Save QR (Scan → Gallery) • 2. Send screenshot
+            </span>
+            ${upiBlockHtml}
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary dm-btn-full"
+              style="height: 42px; font-size: 13px;"
+              onclick="checkPlanStatusFromModal(this)"
+            >🔄 Already Paid? Check Plan Status</button>
+          </div>`;
   }
 
   bodyEl.innerHTML = `
-      ${alertBannerHtml}
-      ${refillStripHtml}
-      ${bucketsHtml}
-      ${upgradeSectionHtml}`;
+        ${alertBannerHtml}
+        ${refillStripHtml}
+        ${bucketsHtml}
+        ${upgradeSectionHtml}`;
+
+  const activeUpiId = String(cfg.pricing?.upi_id || "").trim();
+  if (activeUpiId && !snap.isExempt && snap.effectivePlan !== "unlimited") {
+    const activeUpiName = String(cfg.pricing?.upi_name || "DakMitra").trim();
+    hydratePlanUpiQrImage(activeUpiId, activeUpiName);
+  }
 }
 
 function openQuotaPlanModal(context = null) {
