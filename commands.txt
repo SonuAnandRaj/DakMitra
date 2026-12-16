@@ -69,6 +69,8 @@ Click the Play (Run) button on the cell (first-time setup takes ~30 seconds).
 
 When the input box appears, paste your Session pooler URI and press Enter.
 
+postgresql://postgres.mbaxhhpktidwkxvnvcgx:[password]@aws-0-ap-south-1.pooler.supabase.com:5432/postgres
+
 Your browser will automatically download supabase_backup.sql. 
 
 When finished, go to Runtime → Disconnect and delete runtime to immediately wipe the temporary server.
