@@ -29,7 +29,7 @@
       "src": "splash-round.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "maskable"
+      "purpose": "any"
     }
   ]
 }
