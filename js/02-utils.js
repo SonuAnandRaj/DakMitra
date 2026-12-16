@@ -3951,7 +3951,22 @@ function _dmEnsureAudioContext() {
   if (!AudioCtx) return null;
   if (!_dmSensory.ctx) {
     try {
-      _dmSensory.ctx = new AudioCtx();
+      const ctx = new AudioCtx();
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 18;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.14;
+
+      const master = ctx.createGain();
+      master.gain.value = 0.95;
+
+      comp.connect(master);
+      master.connect(ctx.destination);
+
+      _dmSensory.ctx = ctx;
+      _dmSensory.masterOut = comp;
     } catch (_) {
       return null;
     }
@@ -4033,17 +4048,18 @@ function dmHaptic(type = "tap") {
   }
 }
 
-// --- WEB AUDIO SYNTHESIZED SFX ---
+// --- WEB AUDIO SYNTHESIZED SFX (PHONE-SPEAKER TUNED) ---
 function _dmPlayTone(
   ctx,
   {
     freq = 440,
     endFreq = null,
     type = "sine",
-    gain = 0.08,
-    duration = 0.08,
+    gain = 0.24,
+    duration = 0.12,
     delay = 0,
-    filterFreq = 2600,
+    attack = 0.006,
+    filterFreq = 6400,
   }
 ) {
   const now = ctx.currentTime + delay;
@@ -4063,16 +4079,64 @@ function _dmPlayTone(
   flt.type = "lowpass";
   flt.frequency.setValueAtTime(filterFreq, now);
 
+  const atk = Math.min(attack, duration * 0.28);
   amp.gain.setValueAtTime(0.0001, now);
-  amp.gain.linearRampToValueAtTime(gain, now + Math.min(0.012, duration * 0.3));
+  amp.gain.linearRampToValueAtTime(gain, now + atk);
   amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
   osc.connect(flt);
   flt.connect(amp);
-  amp.connect(ctx.destination);
+  amp.connect(_dmSensory.masterOut || ctx.destination);
 
   osc.start(now);
-  osc.stop(now + duration + 0.02);
+  osc.stop(now + duration + 0.03);
+}
+
+// Layered bright bell/marimba chime (rich harmonics so it sparkles on phone speakers)
+function _dmPlayBellChime(ctx, freq, delay = 0, duration = 0.28, gain = 0.3) {
+  _dmPlayTone(ctx, {
+    freq,
+    type: "sine",
+    gain,
+    duration,
+    delay,
+    attack: 0.005,
+    filterFreq: 7200,
+  });
+  _dmPlayTone(ctx, {
+    freq: freq * 2,
+    type: "triangle",
+    gain: gain * 0.34,
+    duration: duration * 0.65,
+    delay,
+    attack: 0.004,
+    filterFreq: 8000,
+  });
+  _dmPlayTone(ctx, {
+    freq: freq * 3,
+    type: "sine",
+    gain: gain * 0.12,
+    duration: Math.min(0.11, duration * 0.4),
+    delay,
+    attack: 0.003,
+    filterFreq: 9000,
+  });
+}
+
+// Subtle sparkling glints synced with green cracker fireworks
+function _dmPlayCrackerSparkles(ctx, rootFreq = 523.25, baseDelay = 0.15) {
+  const glints = [rootFreq * 2, rootFreq * 2.5, rootFreq * 3];
+  glints.forEach((f, idx) => {
+    _dmPlayTone(ctx, {
+      freq: Math.min(3400, f),
+      type: "sine",
+      gain: 0.16,
+      duration: 0.14,
+      delay: baseDelay + idx * 0.055,
+      attack: 0.004,
+      filterFreq: 9500,
+    });
+  });
 }
 
 const DM_QUIZ_SFX_TYPES = new Set([
@@ -4081,8 +4145,126 @@ const DM_QUIZ_SFX_TYPES = new Set([
   "quiz_correct",
   "quiz_wrong",
   "celebrate",
+  "cracker_sparkle",
   "jingle_start",
 ]);
+
+function _dmRunSfx(ctx, type, opts = {}) {
+  try {
+    if (type === "tap") {
+      _dmPlayTone(ctx, {
+        freq: 620,
+        endFreq: 360,
+        gain: 0.16,
+        duration: 0.036,
+      });
+    } else if (type === "toggle") {
+      _dmPlayTone(ctx, { freq: 500, endFreq: 740, gain: 0.2, duration: 0.058 });
+    } else if (type === "flip") {
+      _dmPlayTone(ctx, {
+        freq: 360,
+        endFreq: 760,
+        type: "triangle",
+        gain: 0.22,
+        duration: 0.085,
+        filterFreq: 3200,
+      });
+    } else if (type === "pop") {
+      _dmPlayTone(ctx, {
+        freq: 520,
+        endFreq: 920,
+        gain: 0.24,
+        duration: 0.075,
+      });
+    } else if (type === "tick") {
+      _dmPlayTone(ctx, {
+        freq: 1150,
+        endFreq: 860,
+        type: "triangle",
+        gain: 0.24,
+        duration: 0.038,
+      });
+    } else if (type === "success") {
+      _dmPlayBellChime(ctx, 523.25, 0, 0.2, 0.26);
+      _dmPlayBellChime(ctx, 783.99, 0.075, 0.3, 0.28);
+    } else if (type === "quiz_correct") {
+      const step = Math.min(7, Math.max(0, Number(opts.streak || 1) - 1));
+      const root = 523.25 * Math.pow(2, step / 12);
+      _dmPlayBellChime(ctx, root, 0, 0.22, 0.28);
+      _dmPlayBellChime(ctx, root * 1.25, 0.065, 0.24, 0.28);
+      _dmPlayBellChime(ctx, root * 1.5, 0.13, 0.38, 0.32);
+      if (opts.intense) {
+        _dmPlayCrackerSparkles(ctx, root, 0.18);
+      }
+    } else if (type === "cracker_sparkle") {
+      _dmPlayCrackerSparkles(ctx, 587.33, 0);
+    } else if (type === "warning") {
+      _dmPlayTone(ctx, {
+        freq: 420,
+        endFreq: 340,
+        type: "triangle",
+        gain: 0.22,
+        duration: 0.14,
+        filterFreq: 2000,
+      });
+    } else if (type === "quiz_wrong" || type === "error") {
+      const isQuiz = type === "quiz_wrong";
+      // Clear two-step descending negative tone ("buh-buh")
+      _dmPlayTone(ctx, {
+        freq: 330,
+        endFreq: 300,
+        type: "sawtooth",
+        gain: 0.18,
+        duration: 0.11,
+        delay: 0,
+        filterFreq: 1350,
+      });
+      _dmPlayTone(ctx, {
+        freq: 330,
+        endFreq: 300,
+        type: "triangle",
+        gain: 0.2,
+        duration: 0.11,
+        delay: 0,
+        filterFreq: 1500,
+      });
+      _dmPlayTone(ctx, {
+        freq: 247,
+        endFreq: 196,
+        type: "sawtooth",
+        gain: isQuiz ? 0.22 : 0.18,
+        duration: isQuiz ? 0.24 : 0.18,
+        delay: 0.115,
+        filterFreq: 1150,
+      });
+      _dmPlayTone(ctx, {
+        freq: 247,
+        endFreq: 196,
+        type: "triangle",
+        gain: isQuiz ? 0.24 : 0.2,
+        duration: isQuiz ? 0.24 : 0.18,
+        delay: 0.115,
+        filterFreq: 1350,
+      });
+    } else if (type === "celebrate") {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((f, idx) => {
+        _dmPlayBellChime(
+          ctx,
+          f,
+          idx * 0.08,
+          idx === 3 ? 0.52 : 0.24,
+          idx === 3 ? 0.34 : 0.28
+        );
+      });
+      _dmPlayCrackerSparkles(ctx, 523.25, 0.28);
+    } else if (type === "jingle_start") {
+      [392.0, 523.25, 659.25].forEach((f, idx) => {
+        _dmPlayBellChime(ctx, f, idx * 0.075, 0.24, 0.24);
+      });
+    }
+  } catch (_) {}
+}
 
 function dmPlaySfx(type = "tap", opts = {}) {
   if (_dmSensory.sessionMuted || _dmIsVoiceOrTtsBusy()) return;
@@ -4091,105 +4273,21 @@ function dmPlaySfx(type = "tap", opts = {}) {
   if (mode === "quiz" && !opts.force && !DM_QUIZ_SFX_TYPES.has(type)) return;
 
   const ctx = _dmEnsureAudioContext();
-  if (!ctx || ctx.state !== "running") return;
+  if (!ctx) return;
 
-  try {
-    if (type === "tap") {
-      _dmPlayTone(ctx, {
-        freq: 540,
-        endFreq: 280,
-        gain: 0.055,
-        duration: 0.036,
-      });
-    } else if (type === "toggle") {
-      _dmPlayTone(ctx, {
-        freq: 440,
-        endFreq: 620,
-        gain: 0.065,
-        duration: 0.055,
-      });
-    } else if (type === "flip") {
-      _dmPlayTone(ctx, {
-        freq: 310,
-        endFreq: 660,
-        type: "triangle",
-        gain: 0.07,
-        duration: 0.085,
-        filterFreq: 1800,
-      });
-    } else if (type === "pop") {
-      _dmPlayTone(ctx, {
-        freq: 480,
-        endFreq: 780,
-        gain: 0.085,
-        duration: 0.07,
-      });
-    } else if (type === "tick") {
-      _dmPlayTone(ctx, {
-        freq: 920,
-        endFreq: 760,
-        type: "triangle",
-        gain: 0.075,
-        duration: 0.032,
-      });
-    } else if (type === "success") {
-      _dmPlayTone(ctx, { freq: 523.25, gain: 0.085, duration: 0.11, delay: 0 });
-      _dmPlayTone(ctx, {
-        freq: 783.99,
-        gain: 0.095,
-        duration: 0.17,
-        delay: 0.075,
-      });
-    } else if (type === "quiz_correct") {
-      const step = Math.min(7, Math.max(0, Number(opts.streak || 1) - 1));
-      const root = 523.25 * Math.pow(2, step / 12);
-      _dmPlayTone(ctx, { freq: root, gain: 0.09, duration: 0.11, delay: 0 });
-      _dmPlayTone(ctx, {
-        freq: root * 1.498,
-        type: "triangle",
-        gain: 0.095,
-        duration: 0.19,
-        delay: 0.07,
-      });
-    } else if (type === "warning") {
-      _dmPlayTone(ctx, {
-        freq: 400,
-        endFreq: 330,
-        type: "triangle",
-        gain: 0.075,
-        duration: 0.13,
-      });
-    } else if (type === "error" || type === "quiz_wrong") {
-      _dmPlayTone(ctx, {
-        freq: 250,
-        endFreq: 175,
-        type: "triangle",
-        gain: 0.095,
-        duration: 0.16,
-        filterFreq: 1100,
-      });
-    } else if (type === "celebrate") {
-      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
-        _dmPlayTone(ctx, {
-          freq: f,
-          type: idx === 3 ? "triangle" : "sine",
-          gain: 0.09,
-          duration: idx === 3 ? 0.3 : 0.13,
-          delay: idx * 0.085,
-        });
-      });
-    } else if (type === "jingle_start") {
-      [392.0, 523.25, 659.25].forEach((f, idx) => {
-        _dmPlayTone(ctx, {
-          freq: f,
-          type: "sine",
-          gain: 0.07,
-          duration: 0.16,
-          delay: idx * 0.07,
-        });
-      });
-    }
-  } catch (_) {}
+  if (ctx.state === "suspended") {
+    ctx
+      .resume()
+      .then(() => {
+        if (!_dmSensory.sessionMuted && !_dmIsVoiceOrTtsBusy()) {
+          _dmRunSfx(ctx, type, opts);
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
+  _dmRunSfx(ctx, type, opts);
 }
 
 // Unified entry point for all modules
@@ -4200,19 +4298,31 @@ function dmFeedback(type = "tap", opts = {}) {
   if (!opts.hapticOnly) dmPlaySfx(type, opts);
 }
 
-// --- SHORT AMBIENT MUSIC ENGINE (Soft 12s motif, auto-stops after 2 short cycles / 45s idle) ---
+// --- SHORT FOCUS MUSIC ENGINE (Warm plucked 4-chord kalimba phrase, ~10s auto-stop) ---
 const DM_SHORT_MUSIC_NOTES = [
-  { f: 261.63, pad: 196.0 }, // C4 + G3
-  { f: 329.63, pad: 0 }, // E4
-  { f: 392.0, pad: 246.94 }, // G4 + B3
-  { f: 440.0, pad: 0 }, // A4
-  { f: 392.0, pad: 220.0 }, // G4 + A3
-  { f: 329.63, pad: 0 }, // E4
-  { f: 293.66, pad: 196.0 }, // D4 + G3
-  { f: 392.0, pad: 0 }, // G4
+  // Bar 1: Cmaj7
+  { f: 523.25, bass: 130.81, h: 329.63 },
+  { f: 659.25 },
+  { f: 783.99 },
+  { f: 659.25 },
+  // Bar 2: Am7
+  { f: 440.0, bass: 110.0, h: 329.63 },
+  { f: 523.25 },
+  { f: 659.25 },
+  { f: 523.25 },
+  // Bar 3: Fmaj7
+  { f: 440.0, bass: 174.61, h: 261.63 },
+  { f: 523.25 },
+  { f: 659.25 },
+  { f: 587.33 },
+  // Bar 4: G6 -> resolve
+  { f: 392.0, bass: 196.0, h: 293.66 },
+  { f: 493.88 },
+  { f: 587.33 },
+  { f: 523.25, h: 392.0 },
 ];
-const DM_SHORT_MUSIC_STEP_MS = 1450; // 8 notes ≈ 11.6s per short cycle
-const DM_SHORT_MUSIC_MAX_CYCLES = 2; // Plays ~23s per active burst, then rests until next interaction
+const DM_SHORT_MUSIC_STEP_MS = 320; // 16 steps ≈ 5.1s per phrase
+const DM_SHORT_MUSIC_MAX_CYCLES = 2; // Plays ~10.2s per active burst, then resolves & rests
 const DM_SHORT_MUSIC_IDLE_MS = 45 * 1000;
 
 function dmStopShortMusic() {
@@ -4250,23 +4360,50 @@ function _dmScheduleNextMusicNote() {
   }
 
   const ctx = _dmEnsureAudioContext();
+  const isFinalStep =
+    _dmSensory.musicCyclesPlayed === DM_SHORT_MUSIC_MAX_CYCLES - 1 &&
+    _dmSensory.musicStep === DM_SHORT_MUSIC_NOTES.length - 1;
+
   if (ctx && ctx.state === "running" && !_dmIsVoiceOrTtsBusy()) {
     const step = DM_SHORT_MUSIC_NOTES[_dmSensory.musicStep];
     try {
+      // Plucked kalimba melody note
       _dmPlayTone(ctx, {
         freq: step.f,
         type: "sine",
-        gain: 0.042,
-        duration: 1.25,
-        filterFreq: 1400,
+        gain: 0.13,
+        duration: isFinalStep ? 0.95 : 0.42,
+        attack: 0.008,
+        filterFreq: 2600,
       });
-      if (step.pad > 0) {
+      _dmPlayTone(ctx, {
+        freq: step.f * 2,
+        type: "triangle",
+        gain: 0.032,
+        duration: 0.16,
+        attack: 0.005,
+        filterFreq: 3200,
+      });
+      // Soft chord harmony
+      if (step.h) {
         _dmPlayTone(ctx, {
-          freq: step.pad,
+          freq: step.h,
+          type: "sine",
+          gain: 0.075,
+          duration: isFinalStep ? 1.0 : 0.65,
+          attack: 0.015,
+          filterFreq: 1800,
+        });
+      }
+      // Warm bass anchor on each bar
+      if (step.bass) {
+        _dmPlayTone(ctx, {
+          freq: step.bass,
           type: "triangle",
-          gain: 0.024,
-          duration: 2.3,
-          filterFreq: 900,
+          gain: 0.11,
+          duration: 1.15,
+          attack: 0.02,
+          filterFreq: 700,
         });
       }
     } catch (_) {}

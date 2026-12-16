@@ -3349,7 +3349,10 @@ function rateLearnCard(rating) {
     if (outcome.hitDailyGoal && !isReRating) {
       dmFeedback("celebrate");
     } else {
-      dmFeedback("quiz_correct", { streak: rating === "easy" ? 3 : 1 });
+      dmFeedback("quiz_correct", {
+        streak: rating === "easy" ? 3 : 1,
+        intense: true,
+      });
     }
   }
 
@@ -4916,6 +4919,7 @@ function finishQuizAnswer(isCorrect, targetRecord, noteText, anchorEl = null) {
   if (isCorrect) {
     dmFeedback(outcome.hitDailyGoal ? "celebrate" : "quiz_correct", {
       streak: q.streak,
+      intense: true,
     });
   } else {
     dmFeedback("quiz_wrong");
@@ -5120,6 +5124,7 @@ function finishLearnQuiz() {
     triggerLearnFeedbackFx("correct", scoreEl, { intense: true });
     learnFxTimers.push(
       setTimeout(() => {
+        dmFeedback("cracker_sparkle", { soundOnly: true });
         triggerLearnFeedbackFx("correct", null, {
           x: cx - 64,
           y: cy - 22,
@@ -5130,6 +5135,7 @@ function finishLearnQuiz() {
     if (acc >= 90) {
       learnFxTimers.push(
         setTimeout(() => {
+          dmFeedback("cracker_sparkle", { soundOnly: true });
           triggerLearnFeedbackFx("correct", null, {
             x: cx + 64,
             y: cy - 18,
@@ -5139,10 +5145,10 @@ function finishLearnQuiz() {
       );
     }
   } else if (acc >= 50) {
-    dmFeedback("success");
+    dmFeedback("quiz_correct", { streak: 2, intense: true });
     triggerLearnFeedbackFx("correct", scoreEl);
   } else {
-    dmFeedback("warning");
+    dmFeedback("quiz_wrong");
     triggerLearnFeedbackFx("wrong", scoreEl, { skipAnchorAnim: true });
   }
 
