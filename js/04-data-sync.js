@@ -3582,7 +3582,12 @@ window.addEventListener("offline", () => {
   wasOffline = true;
   clearTimeout(onlineRetryTimer);
   teardownRealtimeSync();
-  showOfflineToast("Switched to offline cache.");
+  if (typeof enforceOfflineExpiryWhileOpen === "function") {
+    enforceOfflineExpiryWhileOpen();
+  }
+  if (!window._dmOfflineGateActive) {
+    showOfflineToast("Switched to offline cache.");
+  }
 });
 
 function isRetryableAuthError(err) {
@@ -3717,6 +3722,23 @@ async function hydrateOnlineState(attempt = 1) {
     const client = await ensureSupabaseReady();
     if (!client) throw new Error("Supabase client failed to initialize.");
 
+    if (window._dmOfflineGateActive || window._dmPendingOnlineVerify) {
+      if (typeof checkUserSession === "function") {
+        await checkUserSession();
+      }
+      const unlocked =
+        !window._dmOfflineGateActive &&
+        !window._dmPendingOnlineVerify &&
+        !document
+          .getElementById("dashboard-view")
+          ?.classList.contains("hidden");
+      if (unlocked && wasOffline) {
+        wasOffline = false;
+        showToast("🌐 Back online — verified & synced!", "success");
+      }
+      return;
+    }
+
     const resolved = await resolveActiveSupabaseSession(client);
     if (resolved.retryable) {
       throw new Error("Transient auth refresh failure during reconnect.");
@@ -3814,6 +3836,9 @@ async function hydrateOnlineState(attempt = 1) {
           : null;
         await forceLogoutBlockedUser(blocked || devMismatch, alertMeta);
         return;
+      }
+      if (typeof markOfflineSessionVerified === "function") {
+        markOfflineSessionVerified(session.user.id);
       }
     }
 
@@ -3942,12 +3967,24 @@ document.addEventListener("visibilitychange", () => {
 
   if (!navigator.onLine) return;
 
+  if (window._dmOfflineGateActive || window._dmPendingOnlineVerify) {
+    hydrateOnlineState(1);
+    return;
+  }
+
   const isLoggedIn = !document
     .getElementById("dashboard-view")
     ?.classList.contains("hidden");
   if (!isLoggedIn) return;
 
-  if (wasOffline || !supabaseClient) {
+  const needsPeriodicDeviceVerify =
+    typeof getLastOfflineVerifiedTimestamp === "function" &&
+    typeof isOfflineExpiryBypassed === "function" &&
+    !isOfflineExpiryBypassed() &&
+    Date.now() - getLastOfflineVerifiedTimestamp(currentUserId) >=
+      12 * 60 * 60 * 1000;
+
+  if (wasOffline || !supabaseClient || needsPeriodicDeviceVerify) {
     realtimePausedAt = 0;
     hydrateOnlineState(1);
     return;

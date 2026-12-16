@@ -1721,6 +1721,7 @@ async function handleAuth() {
           is_superadmin: isSuper,
         })
       );
+      markOfflineSessionVerified(signUpUser.id);
 
       showToast("🎉 Account created! Signing you in...");
       checkUserSession();
@@ -1857,6 +1858,7 @@ async function handleAuth() {
         is_superadmin: isSuper,
       })
     );
+    markOfflineSessionVerified(authData.user.id);
     checkUserSession();
   }
 }
@@ -1907,9 +1909,11 @@ function getAccountBlockReason(profileData, isSuper = false) {
   return null;
 }
 
+const DEVICE_ID_PATTERN = /^dev_[a-z0-9]{10,64}$/;
+
 function getOrCreateLocalDeviceId() {
   let localDeviceId = localStorage.getItem("dakmitra_device_id");
-  if (!localDeviceId) {
+  if (!localDeviceId || !DEVICE_ID_PATTERN.test(localDeviceId)) {
     localDeviceId =
       "dev_" + Math.random().toString(36).substring(2) + Date.now();
     localStorage.setItem("dakmitra_device_id", localDeviceId);
@@ -1959,12 +1963,162 @@ async function enforceAndBindDeviceOnSignIn(
   return { ok: true, device_id: localDeviceId };
 }
 
+// --- OFFLINE SESSION EXPIRY (48H SOFT GATE MATCHING USAGE GRACE) ---
+const OFFLINE_AUTH_VERIFIED_KEY = "dakmitra_offline_verified_at";
+const OFFLINE_CLOCK_HWM_KEY = "dakmitra_offline_clock_hwm";
+const OFFLINE_CLOCK_BACKWARD_TOLERANCE_MS = 10 * 60 * 1000;
+window._dmOfflineGateActive = false;
+
+function getOfflineAuthGraceHours() {
+  const fromUsageCfg =
+    typeof getUsagePlansConfig === "function"
+      ? Number(getUsagePlansConfig()?.offline_grace_hours)
+      : Number(appConfig?.usage_plans_config?.offline_grace_hours);
+  return Number.isFinite(fromUsageCfg) && fromUsageCfg >= 1 ? fromUsageCfg : 48;
+}
+
+function isOfflineExpiryBypassed(profileData = null, isSuperFlag = false) {
+  if (isSuperFlag || isCurrentUserSuperadmin) return true;
+  let prof = profileData;
+  if (!prof) {
+    try {
+      prof = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
+    } catch (_) {}
+  }
+  return Boolean(prof?.is_superadmin || prof?.device_id === "NO_LOCK");
+}
+
+function getLastOfflineVerifiedTimestamp(userId) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(OFFLINE_AUTH_VERIFIED_KEY));
+    if (
+      raw &&
+      Number.isFinite(Number(raw.ts)) &&
+      Number(raw.ts) > 0 &&
+      (!userId || !raw.userId || String(raw.userId) === String(userId))
+    ) {
+      return Number(raw.ts);
+    }
+  } catch (_) {}
+
+  // Smooth first-rollout fallback for already signed-in users
+  const lastPingTs = Number(localStorage.getItem(LAST_SEEN_PING_KEY) || 0);
+  return Number.isFinite(lastPingTs) && lastPingTs > 0 ? lastPingTs : 0;
+}
+
+function markOfflineSessionVerified(userId = null) {
+  const uid = userId || currentUserId || null;
+  const now = Date.now();
+  window._dmOfflineGateActive = false;
+  try {
+    localStorage.setItem(
+      OFFLINE_AUTH_VERIFIED_KEY,
+      JSON.stringify({ userId: uid ? String(uid) : null, ts: now })
+    );
+    localStorage.setItem(OFFLINE_CLOCK_HWM_KEY, String(now));
+  } catch (_) {}
+}
+
+function getOfflineSessionExpiryReason(
+  userId,
+  profileData = null,
+  isSuperFlag = false
+) {
+  if (isOfflineExpiryBypassed(profileData, isSuperFlag)) return null;
+
+  const now = Date.now();
+  const hwm = Number(localStorage.getItem(OFFLINE_CLOCK_HWM_KEY) || 0);
+  if (hwm > 0 && now < hwm - OFFLINE_CLOCK_BACKWARD_TOLERANCE_MS) {
+    return "Device date/time changed while offline. Connect to the internet to verify your account and continue.";
+  }
+  if (now > hwm) {
+    try {
+      localStorage.setItem(OFFLINE_CLOCK_HWM_KEY, String(now));
+    } catch (_) {}
+  }
+
+  const graceHours = getOfflineAuthGraceHours();
+  const lastVerifiedTs = getLastOfflineVerifiedTimestamp(userId);
+  if (!lastVerifiedTs || now - lastVerifiedTs >= graceHours * 3600 * 1000) {
+    return `Offline session expired (${graceHours}h limit). Connect to the internet to verify your device and continue.`;
+  }
+  return null;
+}
+
+function showOfflineExpirySoftGate(reasonMsg = null, userEmail = null) {
+  const msg =
+    reasonMsg ||
+    `Offline session expired (${getOfflineAuthGraceHours()}h limit). Connect to the internet to verify your device and continue.`;
+
+  window._dmOfflineGateActive = true;
+  if (typeof teardownRealtimeSync === "function") teardownRealtimeSync();
+  if (typeof closeSidebar === "function") closeSidebar();
+  document
+    .querySelectorAll(".modal-overlay.show:not(#maintenance-overlay)")
+    .forEach((m) => m.classList.remove("show"));
+
+  document.getElementById("dashboard-view")?.classList.add("hidden");
+  document.getElementById("auth-view")?.classList.remove("hidden");
+  document.getElementById("splash-screen")?.classList.add("hidden-splash");
+  switchTab("signin");
+
+  if (userEmail) {
+    const emailEl = document.getElementById("email");
+    if (emailEl && !emailEl.value.trim()) emailEl.value = userEmail;
+  }
+
+  showAlert(msg, "error", {
+    label: "🔄 Verify & Continue",
+    onClick: () => retryOfflineSessionVerify(),
+  });
+}
+
+async function retryOfflineSessionVerify() {
+  if (
+    !(await ensureOnline(
+      "Connect to the internet to verify your device and continue."
+    ))
+  ) {
+    return;
+  }
+  hideAlert();
+  showSplashScreen();
+  if (typeof checkUserSession === "function") {
+    await checkUserSession();
+  }
+}
+
+function enforceOfflineExpiryWhileOpen() {
+  if (navigator.onLine) return;
+  const dash = document.getElementById("dashboard-view");
+  if (!dash || dash.classList.contains("hidden")) return;
+  if (!currentUserId) return;
+
+  const reason = getOfflineSessionExpiryReason(currentUserId);
+  if (reason) {
+    let email = null;
+    try {
+      email =
+        JSON.parse(localStorage.getItem("dakmitra_cached_profile"))?.email ||
+        null;
+    } catch (_) {}
+    showOfflineExpirySoftGate(reason, email);
+  }
+}
+
+setInterval(() => {
+  if (document.visibilityState === "visible") {
+    enforceOfflineExpiryWhileOpen();
+  }
+}, 5 * 60 * 1000);
+
 function clearSessionCachesAndState() {
   isCurrentUserAdmin = false;
   isCurrentUserSuperadmin = false;
   currentUserId = null;
   currentUserOfficeId = null;
   currentUserOfficeAdminId = null;
+  window._dmOfflineGateActive = false;
   signupOfficesCache = [];
   signupBosCacheByParent.clear();
 
@@ -1976,6 +2130,8 @@ function clearSessionCachesAndState() {
   localStorage.removeItem("dakmitra_approvals_cache_pending");
   localStorage.removeItem("dakmitra_approvals_cache_resolved");
   localStorage.removeItem("dakmitra_last_seen_ping_ts");
+  localStorage.removeItem(OFFLINE_AUTH_VERIFIED_KEY);
+  localStorage.removeItem(OFFLINE_CLOCK_HWM_KEY);
   clearAllCachedRecordHistories();
 
   if (typeof invalidateApprovalsCache === "function") {
@@ -2254,6 +2410,7 @@ async function signInWithDevice() {
         is_superadmin: isSuper,
       })
     );
+    markOfflineSessionVerified(user.id);
 
     showToast("🔓 Verified by Device");
     checkUserSession();
@@ -2303,6 +2460,7 @@ async function pingUserLastSeen(force = false) {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
+    enforceOfflineExpiryWhileOpen();
     pingUserLastSeen(false);
   }
 });

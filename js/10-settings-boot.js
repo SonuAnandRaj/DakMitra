@@ -979,8 +979,42 @@ function bootAppInstantly() {
     (typeof hasRecoveryUrlParams === "function" && hasRecoveryUrlParams());
 
   const localSession = isRecovery ? null : getInstantLocalSession();
+  let holdSplashForOnlineVerify = false;
 
   if (localSession) {
+    const userEmail = localSession.user.email || "user@example.com";
+    let profileData = null;
+    try {
+      profileData = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
+    } catch (e) {}
+
+    const offlineExpiryReason =
+      typeof getOfflineSessionExpiryReason === "function"
+        ? getOfflineSessionExpiryReason(
+            localSession.user.id,
+            profileData,
+            Boolean(profileData?.is_superadmin)
+          )
+        : null;
+
+    if (offlineExpiryReason) {
+      currentUserId = null;
+      _bootedSessionUserId = null;
+      if (navigator.onLine) {
+        holdSplashForOnlineVerify = true;
+        window._dmPendingOnlineVerify = true;
+        authView.classList.remove("hidden");
+        dashboardView.classList.add("hidden");
+      } else {
+        window._dmPendingOnlineVerify = false;
+        showOfflineExpirySoftGate(offlineExpiryReason, userEmail);
+      }
+      loadSearchHistory();
+      return;
+    }
+
+    window._dmPendingOnlineVerify = false;
+    window._dmOfflineGateActive = false;
     currentUserId = localSession.user.id;
     _bootedSessionUserId = currentUserId;
     authView.classList.add("hidden");
@@ -991,12 +1025,6 @@ function bootAppInstantly() {
     if (typeof setActiveUsageArea === "function") {
       setActiveUsageArea("search");
     }
-
-    const userEmail = localSession.user.email || "user@example.com";
-    let profileData = null;
-    try {
-      profileData = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
-    } catch (e) {}
 
     isCurrentUserSuperadmin = Boolean(profileData?.is_superadmin);
     isCurrentUserAdmin =
@@ -1152,17 +1180,155 @@ async function checkUserSession() {
   const splashScreen = document.getElementById("splash-screen");
 
   if (session) {
-    currentUserId = session.user.id;
-    authView.classList.add("hidden");
-    dashboardView.classList.remove("hidden");
-    hideSplashScreen();
-
     const userEmail = session.user.email || "user@example.com";
 
     let cachedProf = null;
     try {
       cachedProf = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
     } catch (e) {}
+
+    const offlineExpiryReason =
+      typeof getOfflineSessionExpiryReason === "function"
+        ? getOfflineSessionExpiryReason(
+            session.user.id,
+            cachedProf,
+            Boolean(cachedProf?.is_superadmin)
+          )
+        : null;
+
+    const canVerifyOnline = Boolean(
+      navigator.onLine &&
+        supabaseClient &&
+        !usedLocalFallback &&
+        !retryableSessionError
+    );
+
+    const fetchOnlineBootResult = () =>
+      typeof fetchBootState === "function"
+        ? fetchBootState().then(async (bootState) => {
+            if (bootState) {
+              return {
+                isSuper: Boolean(bootState.is_superadmin),
+                isAdmin: Boolean(bootState.is_admin),
+                officeAdminId: bootState.office_admin_office_id
+                  ? Number(bootState.office_admin_office_id)
+                  : null,
+                prof: bootState.profile || null,
+                appSettings: bootState.app_settings || null,
+                bootState,
+              };
+            }
+            fetchAndApplyAppConfig();
+            const [isSuper, isAdmin, profRes] = await Promise.all([
+              Promise.resolve(checkIfSuperadmin(session.user.id)).catch(
+                () => isCurrentUserSuperadmin
+              ),
+              Promise.resolve(checkIfAdmin(session.user.id)).catch(
+                () => isCurrentUserAdmin
+              ),
+              Promise.resolve(
+                supabaseClient
+                  .from("profiles")
+                  .select(
+                    "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
+                  )
+                  .eq("id", session.user.id)
+                  .single()
+              ).catch(() => ({ data: null })),
+            ]);
+            const pData = profRes?.data || null;
+            const eligible =
+              pData &&
+              !pData.branch_office_id &&
+              Boolean(pData.office_id) &&
+              Boolean(pData.office_admin_verified) &&
+              ((pData.designation === "Post Master (PM)" &&
+                pData.office_type === "HO") ||
+                (pData.designation === "Sub Post Master (SPM)" &&
+                  pData.office_type === "SO"));
+            return {
+              isSuper: Boolean(isSuper),
+              isAdmin: Boolean(isAdmin),
+              officeAdminId: eligible ? Number(pData.office_id) : null,
+              prof: pData,
+              appSettings: null,
+            };
+          })
+        : Promise.resolve(null);
+
+    let preVerifiedRes = null;
+    if (offlineExpiryReason) {
+      if (!canVerifyOnline) {
+        window._dmPendingOnlineVerify = false;
+        currentUserId = null;
+        _bootedSessionUserId = null;
+        const alertBox = document.getElementById("alert-box");
+        const hasAlertText = Boolean(alertBox && alertBox.textContent.trim());
+        if (
+          !window._dmOfflineGateActive ||
+          !dashboardView.classList.contains("hidden") ||
+          !hasAlertText
+        ) {
+          showOfflineExpirySoftGate(offlineExpiryReason, userEmail);
+        } else {
+          hideSplashScreen();
+        }
+        return;
+      }
+
+      preVerifiedRes = await fetchOnlineBootResult();
+      if (!preVerifiedRes || !preVerifiedRes.prof) {
+        window._dmPendingOnlineVerify = false;
+        currentUserId = null;
+        _bootedSessionUserId = null;
+        showOfflineExpirySoftGate(offlineExpiryReason, userEmail);
+        return;
+      }
+
+      const preSuper = Boolean(preVerifiedRes.isSuper);
+      const blocked =
+        typeof getAccountBlockReason === "function"
+          ? getAccountBlockReason(preVerifiedRes.prof, preSuper)
+          : null;
+      const devMismatch =
+        !blocked && typeof getDeviceLockMismatchReason === "function"
+          ? getDeviceLockMismatchReason(preVerifiedRes.prof, preSuper)
+          : null;
+      if (
+        (blocked || devMismatch) &&
+        typeof forceLogoutBlockedUser === "function"
+      ) {
+        window._dmPendingOnlineVerify = false;
+        const alertMeta = blocked
+          ? {
+              eventType: "ACCOUNT_BLOCKED",
+              email: userEmail,
+              source: "session_boot",
+            }
+          : preVerifiedRes.prof.device_id
+          ? {
+              eventType: "SESSION_LOCKED",
+              email: userEmail,
+              source: "session_boot",
+            }
+          : null;
+        await forceLogoutBlockedUser(blocked || devMismatch, alertMeta);
+        hideSplashScreen();
+        return;
+      }
+
+      if (typeof markOfflineSessionVerified === "function") {
+        markOfflineSessionVerified(session.user.id);
+      }
+    }
+
+    window._dmPendingOnlineVerify = false;
+    window._dmOfflineGateActive = false;
+    currentUserId = session.user.id;
+    authView.classList.add("hidden");
+    dashboardView.classList.remove("hidden");
+    if (typeof hideAlert === "function") hideAlert();
+    hideSplashScreen();
 
     const alreadyBootedSameUser =
       _bootedSessionUserId && _bootedSessionUserId === session.user.id;
@@ -1197,157 +1363,113 @@ async function checkUserSession() {
       applyAppConfigUI();
     }
 
-    if (navigator.onLine && supabaseClient && !usedLocalFallback) {
-      const resolveBootPromise =
-        typeof fetchBootState === "function"
-          ? fetchBootState().then(async (bootState) => {
-              if (bootState) {
-                return {
-                  isSuper: Boolean(bootState.is_superadmin),
-                  isAdmin: Boolean(bootState.is_admin),
-                  officeAdminId: bootState.office_admin_office_id
-                    ? Number(bootState.office_admin_office_id)
-                    : null,
-                  prof: bootState.profile || null,
-                  appSettings: bootState.app_settings || null,
-                  bootState,
-                };
+    const applyVerifiedBootResult = async (res) => {
+      if (!res) return;
+      const { isSuper, isAdmin, officeAdminId, prof, appSettings } = res;
+      isCurrentUserSuperadmin = Boolean(isSuper);
+      isCurrentUserAdmin = isCurrentUserSuperadmin || Boolean(isAdmin);
+      currentUserOfficeId = prof?.office_id ? Number(prof.office_id) : null;
+      currentUserOfficeAdminId = officeAdminId || null;
+      if (appSettings) {
+        applyRawAppSettingsMap(appSettings, false);
+      }
+
+      if (prof) {
+        const blocked =
+          typeof getAccountBlockReason === "function"
+            ? getAccountBlockReason(prof, isCurrentUserSuperadmin)
+            : null;
+        const devMismatch =
+          !blocked && typeof getDeviceLockMismatchReason === "function"
+            ? getDeviceLockMismatchReason(prof, isCurrentUserSuperadmin)
+            : null;
+        if (
+          (blocked || devMismatch) &&
+          typeof forceLogoutBlockedUser === "function"
+        ) {
+          const alertMeta = blocked
+            ? {
+                eventType: "ACCOUNT_BLOCKED",
+                email: userEmail,
+                source: "session_boot",
               }
-              fetchAndApplyAppConfig();
-              const [isSuper, isAdmin, profRes] = await Promise.all([
-                Promise.resolve(checkIfSuperadmin(session.user.id)).catch(
-                  () => isCurrentUserSuperadmin
-                ),
-                Promise.resolve(checkIfAdmin(session.user.id)).catch(
-                  () => isCurrentUserAdmin
-                ),
-                Promise.resolve(
-                  supabaseClient
-                    .from("profiles")
-                    .select(
-                      "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
-                    )
-                    .eq("id", session.user.id)
-                    .single()
-                ).catch(() => ({ data: null })),
-              ]);
-              const pData = profRes?.data || null;
-              const eligible =
-                pData &&
-                !pData.branch_office_id &&
-                Boolean(pData.office_id) &&
-                Boolean(pData.office_admin_verified) &&
-                ((pData.designation === "Post Master (PM)" &&
-                  pData.office_type === "HO") ||
-                  (pData.designation === "Sub Post Master (SPM)" &&
-                    pData.office_type === "SO"));
-              return {
-                isSuper: Boolean(isSuper),
-                isAdmin: Boolean(isAdmin),
-                officeAdminId: eligible ? Number(pData.office_id) : null,
-                prof: pData,
-                appSettings: null,
-              };
-            })
-          : Promise.resolve(null);
-
-      resolveBootPromise.then(async (res) => {
-        if (!res) return;
-        const { isSuper, isAdmin, officeAdminId, prof, appSettings } = res;
-        isCurrentUserSuperadmin = Boolean(isSuper);
-        isCurrentUserAdmin = isCurrentUserSuperadmin || Boolean(isAdmin);
-        currentUserOfficeId = prof?.office_id ? Number(prof.office_id) : null;
-        currentUserOfficeAdminId = officeAdminId || null;
-        if (appSettings) {
-          applyRawAppSettingsMap(appSettings, false);
-        }
-
-        if (prof) {
-          const blocked =
-            typeof getAccountBlockReason === "function"
-              ? getAccountBlockReason(prof, isCurrentUserSuperadmin)
-              : null;
-          const devMismatch =
-            !blocked && typeof getDeviceLockMismatchReason === "function"
-              ? getDeviceLockMismatchReason(prof, isCurrentUserSuperadmin)
-              : null;
-          if (
-            (blocked || devMismatch) &&
-            typeof forceLogoutBlockedUser === "function"
-          ) {
-            const alertMeta = blocked
-              ? {
-                  eventType: "ACCOUNT_BLOCKED",
-                  email: userEmail,
-                  source: "session_boot",
-                }
-              : prof.device_id
-              ? {
-                  eventType: "SESSION_LOCKED",
-                  email: userEmail,
-                  source: "session_boot",
-                }
-              : null;
-            await forceLogoutBlockedUser(blocked || devMismatch, alertMeta);
-            return;
-          }
-        }
-
-        applyAdminUI();
-        if (res.bootState && typeof applyOfficeAdminBootCounts === "function") {
-          applyOfficeAdminBootCounts(res.bootState);
-        }
-        if (res.bootState && typeof hydrateUsageFromServer === "function") {
-          hydrateUsageFromServer(res.bootState);
-          if (
-            typeof hasPendingUsageDeltas === "function" &&
-            hasPendingUsageDeltas() &&
-            typeof flushUsageToServer === "function"
-          ) {
-            flushUsageToServer(false);
-          }
-        }
-
-        let existing = {};
-        try {
-          existing =
-            JSON.parse(localStorage.getItem("dakmitra_cached_profile")) || {};
-        } catch (e) {}
-
-        const resolvedNames =
-          prof && typeof resolveProfileOfficeNames === "function"
-            ? resolveProfileOfficeNames(prof, existing)
-            : {};
-
-        const merged = {
-          ...existing,
-          ...(prof || {}),
-          ...resolvedNames,
-          email: userEmail,
-          is_admin: isCurrentUserAdmin,
-          is_superadmin: isCurrentUserSuperadmin,
-          office_admin_office_id: currentUserOfficeAdminId,
-        };
-        localStorage.setItem("dakmitra_cached_profile", JSON.stringify(merged));
-        if (prof) renderUserProfileUI(merged, userEmail);
-
-        if (isCurrentUserSuperadmin) {
-          setTimeout(() => {
-            ensureFeatureScript("js/13-superadmin.js").then((ok) => {
-              if (!ok || !isCurrentUserSuperadmin) return;
-              if (typeof refreshSuperadminPendingBadge === "function") {
-                refreshSuperadminPendingBadge();
+            : prof.device_id
+            ? {
+                eventType: "SESSION_LOCKED",
+                email: userEmail,
+                source: "session_boot",
               }
-              if (typeof refreshSuperadminAlertsBadge === "function") {
-                refreshSuperadminAlertsBadge();
-              }
-              if (typeof initSuperadminAlertsRealtime === "function") {
-                initSuperadminAlertsRealtime();
-              }
-            });
-          }, 4500);
+            : null;
+          await forceLogoutBlockedUser(blocked || devMismatch, alertMeta);
+          return;
         }
-      });
+        if (typeof markOfflineSessionVerified === "function") {
+          markOfflineSessionVerified(session.user.id);
+        }
+      }
+
+      applyAdminUI();
+      if (res.bootState && typeof applyOfficeAdminBootCounts === "function") {
+        applyOfficeAdminBootCounts(res.bootState);
+      }
+      if (res.bootState && typeof hydrateUsageFromServer === "function") {
+        hydrateUsageFromServer(res.bootState);
+        if (
+          typeof hasPendingUsageDeltas === "function" &&
+          hasPendingUsageDeltas() &&
+          typeof flushUsageToServer === "function"
+        ) {
+          flushUsageToServer(false);
+        }
+      }
+
+      let existing = {};
+      try {
+        existing =
+          JSON.parse(localStorage.getItem("dakmitra_cached_profile")) || {};
+      } catch (e) {}
+
+      const resolvedNames =
+        prof && typeof resolveProfileOfficeNames === "function"
+          ? resolveProfileOfficeNames(prof, existing)
+          : {};
+
+      const merged = {
+        ...existing,
+        ...(prof || {}),
+        ...resolvedNames,
+        email: userEmail,
+        is_admin: isCurrentUserAdmin,
+        is_superadmin: isCurrentUserSuperadmin,
+        office_admin_office_id: currentUserOfficeAdminId,
+      };
+      localStorage.setItem("dakmitra_cached_profile", JSON.stringify(merged));
+      if (prof) renderUserProfileUI(merged, userEmail);
+
+      if (isCurrentUserSuperadmin) {
+        setTimeout(() => {
+          ensureFeatureScript("js/13-superadmin.js").then((ok) => {
+            if (!ok || !isCurrentUserSuperadmin) return;
+            if (typeof refreshSuperadminPendingBadge === "function") {
+              refreshSuperadminPendingBadge();
+            }
+            if (typeof refreshSuperadminAlertsBadge === "function") {
+              refreshSuperadminAlertsBadge();
+            }
+            if (typeof initSuperadminAlertsRealtime === "function") {
+              initSuperadminAlertsRealtime();
+            }
+          });
+        }, 4500);
+      }
+    };
+
+    if (canVerifyOnline) {
+      if (preVerifiedRes) {
+        applyVerifiedBootResult(preVerifiedRes);
+      } else {
+        fetchOnlineBootResult().then(applyVerifiedBootResult);
+      }
 
       const deferBgServices =
         window.requestIdleCallback || ((cb) => setTimeout(cb, 450));
@@ -1381,6 +1503,8 @@ async function checkUserSession() {
       deferSync(() => fetchAllPostOffices());
     }
   } else {
+    window._dmPendingOnlineVerify = false;
+    window._dmOfflineGateActive = false;
     currentUserId = null;
     currentUserOfficeId = null;
     currentUserOfficeAdminId = null;
@@ -1417,7 +1541,11 @@ window.addEventListener("DOMContentLoaded", () => {
     window.location.hash.includes("access_token") ||
     window.location.search.includes("code=");
 
-  if (hasAuthRedirect || !getInstantLocalSession()) {
+  if (
+    hasAuthRedirect ||
+    !getInstantLocalSession() ||
+    window._dmPendingOnlineVerify
+  ) {
     startOnlineSession();
   } else {
     requestAnimationFrame(() => {
