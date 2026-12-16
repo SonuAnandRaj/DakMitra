@@ -1055,6 +1055,13 @@ table.data-table tr.list-item.selected-chip td {
   mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
   pointer-events: none;
   z-index: 0;
+  transition: opacity 0.24s ease;
+}
+
+#view-search.dm-swipe-active::before,
+#view-search.dm-swipe-neighbor::before {
+  opacity: 0;
+  transition: none;
 }
 
 [data-theme="dark"] #view-search::before {

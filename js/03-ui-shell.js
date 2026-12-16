@@ -815,6 +815,127 @@ function ensureViewMounted(viewId) {
 }
 window.ensureViewMounted = ensureViewMounted;
 
+function applyViewScrollSnapshot(viewId) {
+  const saved = viewScrollMemory[viewId];
+  if (!saved) return;
+  Object.keys(saved).forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    el.scrollTop = saved[sel].top;
+    el.scrollLeft = saved[sel].left;
+  });
+}
+
+function prepareViewForSwipePreview(viewId) {
+  if (!viewId) return;
+  ensureViewMounted(viewId);
+
+  const viewEl = document.getElementById("view-" + viewId);
+  if (!viewEl) return;
+
+  const alreadyInit = isViewInitialized(viewId);
+  const dirty = isViewDirty(viewId);
+
+  if (viewId === "search") {
+    if (!alreadyInit || dirty) {
+      if (typeof refreshSearchInPlace === "function") {
+        refreshSearchInPlace(true);
+        markViewInitialized("search");
+      }
+    }
+    if (window.searchObserver) {
+      window.searchObserver.disconnect();
+    }
+    viewEl
+      .querySelectorAll("ul.list-container")
+      .forEach((ul) => ul.classList.add("no-card-anim"));
+  } else if (viewId === "directory") {
+    const syncDirPreview = () => {
+      if (!isViewInitialized("directory")) {
+        if (typeof renderDirectory === "function") {
+          renderDirectory();
+          markViewInitialized("directory");
+        }
+      } else if (
+        isViewDirty("directory") ||
+        (typeof directoryGroupedData !== "undefined" &&
+          directoryGroupedData.length === 0)
+      ) {
+        if (typeof refreshDirectoryInPlace === "function") {
+          refreshDirectoryInPlace();
+          markViewInitialized("directory");
+        }
+      }
+      applyViewScrollSnapshot("directory");
+    };
+
+    if (typeof renderDirectory === "function") {
+      syncDirPreview();
+    } else if (typeof ensureFeatureScript === "function") {
+      ensureFeatureScript("js/07-directory-staff.js").then((ok) => {
+        if (ok && viewEl.classList.contains("dm-swipe-neighbor")) {
+          syncDirPreview();
+        }
+      });
+    }
+  } else if (viewId === "upload") {
+    const syncUploadPreview = () => {
+      if (!isViewInitialized("upload")) {
+        if (typeof ensureManualEntriesInitialized === "function") {
+          ensureManualEntriesInitialized();
+        }
+        if (typeof syncUploadAdminUI === "function") syncUploadAdminUI();
+        if (typeof updateManualSubmitCount === "function") {
+          updateManualSubmitCount();
+        }
+        markViewInitialized("upload");
+      } else if (isViewDirty("upload")) {
+        if (typeof syncUploadAdminUI === "function") syncUploadAdminUI();
+        if (typeof updateManualSubmitCount === "function") {
+          updateManualSubmitCount();
+        }
+        markViewInitialized("upload");
+      }
+      applyViewScrollSnapshot("upload");
+    };
+
+    if (typeof ensureManualEntriesInitialized === "function") {
+      syncUploadPreview();
+    } else if (typeof ensureFeatureScript === "function") {
+      ensureFeatureScript("js/08-records-upload.js").then((ok) => {
+        if (ok && viewEl.classList.contains("dm-swipe-neighbor")) {
+          syncUploadPreview();
+        }
+      });
+    }
+  } else if (viewId === "approvals") {
+    if (!alreadyInit) {
+      const area = document.getElementById("approvals-display-area");
+      if (area && area.children.length === 0) {
+        area.innerHTML =
+          '<div class="list-empty" style="margin: 12px;">Release to load Approvals…</div>';
+      }
+      if (typeof ensureFeatureScript === "function") {
+        ensureFeatureScript("js/09-approvals-favs.js");
+      }
+    }
+  } else if (viewId === "learn") {
+    if (!alreadyInit) {
+      const area = document.getElementById("learn-display-area");
+      if (area && area.children.length === 0) {
+        area.innerHTML =
+          '<div class="list-empty" style="margin: 12px;">Release to open Learn &amp; Quiz…</div>';
+      }
+      if (typeof ensureFeatureScript === "function") {
+        ensureFeatureScript("js/12-learn-quiz.js");
+      }
+    }
+  }
+
+  applyViewScrollSnapshot(viewId);
+}
+window.prepareViewForSwipePreview = prepareViewForSwipePreview;
+
 function ensureModalMounted(overlayId) {
   const overlay = document.getElementById(overlayId);
   if (!overlay) return null;
@@ -3328,25 +3449,47 @@ function filterHelpGuide(resetScroll = false) {
   }
 }
 
-// --- SWIPE NAVIGATION LOGIC ---
+// --- INTERACTIVE 2-PAGE GPU SWIPE NAVIGATION ---
 (function initSwipeNavigation() {
-  let touchStartX = 0;
-  let touchEndX = 0;
-  let touchStartY = 0;
-  let touchEndY = 0;
-  let touchStartTime = 0;
-  let ignoreSwipe = false;
-
   const swipeArea = document.getElementById("dashboard-view");
-  if (!swipeArea) return;
+  const containerEl = swipeArea?.querySelector("main.container");
+  if (!swipeArea || !containerEl) return;
+
+  const EDGE_GUARD_PX = 28;
+  const AXIS_LOCK_PX = 9;
+  const AXIS_RATIO = 1.25;
+  const COMMIT_RATIO = 0.3;
+  const FLICK_MIN_PX = 45;
+  const FLICK_MIN_VELOCITY = 0.35; // px/ms
+  const RUBBER_BAND_FACTOR = 0.22;
+  const RUBBER_BAND_MAX_PX = 72;
+  const SNAP_FALLBACK_MS = 280;
+
+  let drag = null;
+  let snapCleanup = null;
 
   function hasBlockingOverlay() {
     return Boolean(
-      document.getElementById("sidebar")?.classList.contains("open") ||
+      swipeArea.classList.contains("hidden") ||
+        document.body.classList.contains("keyboard-open") ||
+        document.body.classList.contains("keyboard-pending") ||
+        document.getElementById("sidebar")?.classList.contains("open") ||
         document.querySelector(".modal-overlay.show") ||
         document
           .getElementById("directory-floating-bar")
-          ?.classList.contains("open")
+          ?.classList.contains("open") ||
+        document.querySelector(
+          ".autocomplete-dropdown.show, .learn-office-panel:not(.hidden), .dup-office-panel:not(.hidden)"
+        )
+    );
+  }
+
+  function isActiveLearnQuiz() {
+    return Boolean(
+      document
+        .getElementById("view-learn")
+        ?.classList.contains("is-quiz-active") ||
+        (typeof learnState !== "undefined" && learnState?.quiz?.active)
     );
   }
 
@@ -3355,7 +3498,7 @@ function filterHelpGuide(resetScroll = false) {
 
     if (
       target.closest(
-        "#sidebar, #sidebar-overlay, .dir-filter-bar, .dir-filter-chips, .quick-delete-selected-chips, .learn-flashcard-stage, #top-profile-btn, input, textarea, select"
+        "#sidebar, #sidebar-overlay, .app-bar, #bottom-dock, .dir-filter-bar, .dir-filter-chips, .quick-delete-selected-chips, .learn-flashcard-stage, #top-profile-btn, input, textarea, select, [contenteditable='true']"
       )
     ) {
       return true;
@@ -3373,104 +3516,415 @@ function filterHelpGuide(resetScroll = false) {
     return false;
   }
 
-  const EDGE_GUARD_PX = 28;
+  function clearElementSwipeStyles(el) {
+    if (!el) return;
+    el.classList.remove(
+      "dm-swipe-active",
+      "dm-swipe-neighbor",
+      "dm-swipe-dragging",
+      "dm-swipe-snapping"
+    );
+    el.style.transform = "";
+    el.style.top = "";
+    el.style.left = "";
+    el.style.width = "";
+    el.style.height = "";
+  }
+
+  function setDockPreviewTab(viewId, haptic = false) {
+    if (!viewId) return;
+    document.querySelectorAll(".bottom-nav-item").forEach((btn) => {
+      btn.classList.toggle("active", btn.id === "bottom-nav-" + viewId);
+    });
+    updateAppBarHeader(viewId);
+    if (haptic && navigator.vibrate) navigator.vibrate(10);
+  }
+
+  function detachNeighbor(st) {
+    if (!st || !st.neighborEl) return;
+    clearElementSwipeStyles(st.neighborEl);
+    st.neighborEl = null;
+    st.neighborId = null;
+    st.neighborDir = 0;
+  }
+
+  function attachNeighbor(st, dir) {
+    if (st.neighborDir === dir && st.neighborEl) return;
+    detachNeighbor(st);
+
+    const targetIndex = st.activeIndex + dir;
+    if (targetIndex < 0 || targetIndex >= viewOrder.length) return;
+
+    const neighborId = viewOrder[targetIndex];
+    const neighborEl = document.getElementById("view-" + neighborId);
+    if (!neighborEl) return;
+
+    if (typeof prepareViewForSwipePreview === "function") {
+      prepareViewForSwipePreview(neighborId);
+    }
+
+    neighborEl.style.top = st.pageTop + "px";
+    neighborEl.style.left = st.pageLeft + "px";
+    neighborEl.style.width = st.pageWidth + "px";
+    neighborEl.style.height = st.pageHeight + "px";
+    neighborEl.classList.add("dm-swipe-neighbor", "dm-swipe-dragging");
+    neighborEl.classList.remove("dm-swipe-snapping");
+
+    st.neighborId = neighborId;
+    st.neighborEl = neighborEl;
+    st.neighborDir = dir;
+  }
+
+  function applyDragFrame(st) {
+    const rawDx = st.pendingDx;
+    let effectiveDx = rawDx;
+
+    if (rawDx < 0) {
+      if (st.activeIndex < viewOrder.length - 1) {
+        attachNeighbor(st, 1);
+        effectiveDx = Math.max(-st.stride, rawDx);
+      } else {
+        detachNeighbor(st);
+        effectiveDx = -Math.min(
+          RUBBER_BAND_MAX_PX,
+          Math.abs(rawDx) * RUBBER_BAND_FACTOR
+        );
+      }
+    } else if (rawDx > 0) {
+      if (st.activeIndex > 0) {
+        attachNeighbor(st, -1);
+        effectiveDx = Math.min(st.stride, rawDx);
+      } else {
+        detachNeighbor(st);
+        effectiveDx = Math.min(
+          RUBBER_BAND_MAX_PX,
+          Math.abs(rawDx) * RUBBER_BAND_FACTOR
+        );
+      }
+    } else {
+      effectiveDx = 0;
+    }
+
+    st.currentDx = effectiveDx;
+    st.activeEl.style.transform = `translate3d(${effectiveDx.toFixed(
+      1
+    )}px, 0, 0)`;
+
+    if (st.neighborEl) {
+      const neighborX = effectiveDx + st.neighborDir * st.stride;
+      st.neighborEl.style.transform = `translate3d(${neighborX.toFixed(
+        1
+      )}px, 0, 0)`;
+    }
+
+    const nextPreviewId =
+      st.neighborId && Math.abs(effectiveDx) >= st.stride * 0.5
+        ? st.neighborId
+        : st.activeId;
+
+    if (nextPreviewId !== st.previewTabId) {
+      st.previewTabId = nextPreviewId;
+      setDockPreviewTab(nextPreviewId, true);
+    }
+  }
+
+  function abortActiveDragAndSnap(commitIfSnapping = false) {
+    if (snapCleanup) {
+      const run = snapCleanup;
+      snapCleanup = null;
+      run(commitIfSnapping);
+    }
+    if (drag) {
+      if (drag.rafId !== null) cancelAnimationFrame(drag.rafId);
+      const restoreId = drag.activeId;
+      const hadPreviewSwap = drag.previewTabId !== drag.activeId;
+      clearElementSwipeStyles(drag.activeEl);
+      clearElementSwipeStyles(drag.neighborEl);
+      containerEl.classList.remove("dm-swipe-gesturing");
+      drag = null;
+      if (hadPreviewSwap) setDockPreviewTab(restoreId, false);
+    }
+  }
+
+  function suppressNextGhostClick() {
+    const blocker = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    };
+    containerEl.addEventListener("click", blocker, {
+      once: true,
+      capture: true,
+    });
+    setTimeout(() => {
+      containerEl.removeEventListener("click", blocker, { capture: true });
+    }, 260);
+  }
+
+  function finishDrag(cancelled = false) {
+    if (!drag) return;
+    const st = drag;
+    drag = null;
+
+    if (st.rafId !== null) {
+      cancelAnimationFrame(st.rafId);
+      st.rafId = null;
+      if (st.axis === "x") applyDragFrame(st);
+    }
+
+    if (st.axis !== "x") return;
+
+    suppressNextGhostClick();
+
+    const now = performance.now();
+    const recentVx = now - st.lastTs > 90 ? 0 : st.vx;
+    const dx = st.currentDx;
+    const absDx = Math.abs(dx);
+    const absVx = Math.abs(recentVx);
+    const flickReverse =
+      absVx >= FLICK_MIN_VELOCITY && dx !== 0 && dx * recentVx < 0;
+    const flickForward =
+      absDx >= FLICK_MIN_PX &&
+      absVx >= FLICK_MIN_VELOCITY &&
+      dx * recentVx >= 0;
+
+    const shouldCommit =
+      !cancelled &&
+      Boolean(st.neighborId && st.neighborEl) &&
+      !flickReverse &&
+      (absDx >= st.pageWidth * COMMIT_RATIO || flickForward);
+
+    const activeEl = st.activeEl;
+    const neighborEl = st.neighborEl;
+    const commitViewId = shouldCommit ? st.neighborId : null;
+    const targetActiveX = shouldCommit ? -st.neighborDir * st.stride : 0;
+    const targetNeighborX = shouldCommit ? 0 : st.neighborDir * st.stride;
+
+    if (shouldCommit) {
+      if (st.previewTabId !== commitViewId) {
+        setDockPreviewTab(commitViewId, false);
+      }
+    } else if (st.previewTabId !== st.activeId) {
+      setDockPreviewTab(st.activeId, false);
+    }
+
+    const finalize = (allowCommit = true) => {
+      clearElementSwipeStyles(activeEl);
+      clearElementSwipeStyles(neighborEl);
+      containerEl.classList.remove("dm-swipe-gesturing");
+
+      if (allowCommit && commitViewId) {
+        switchDashboardView(commitViewId);
+      } else {
+        setDockPreviewTab(st.activeId, false);
+      }
+    };
+
+    if (Math.abs(targetActiveX - dx) < 1) {
+      finalize(true);
+      return;
+    }
+
+    activeEl.classList.remove("dm-swipe-dragging");
+    activeEl.classList.add("dm-swipe-snapping");
+    if (neighborEl) {
+      neighborEl.classList.remove("dm-swipe-dragging");
+      neighborEl.classList.add("dm-swipe-snapping");
+    }
+
+    // Flush dragging transform before applying snapping transition target
+    void activeEl.offsetWidth;
+
+    activeEl.style.transform = `translate3d(${targetActiveX}px, 0, 0)`;
+    if (neighborEl) {
+      neighborEl.style.transform = `translate3d(${targetNeighborX}px, 0, 0)`;
+    }
+
+    let settled = false;
+    const onTransitionEnd = (ev) => {
+      if (ev.target !== activeEl || ev.propertyName !== "transform") return;
+      completeSnap(true);
+    };
+
+    const completeSnap = (allowCommit = true) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallbackTimer);
+      activeEl.removeEventListener("transitionend", onTransitionEnd);
+      if (snapCleanup === completeSnap) snapCleanup = null;
+      finalize(allowCommit);
+    };
+
+    const fallbackTimer = setTimeout(
+      () => completeSnap(true),
+      SNAP_FALLBACK_MS
+    );
+    activeEl.addEventListener("transitionend", onTransitionEnd);
+    snapCleanup = completeSnap;
+  }
 
   swipeArea.addEventListener(
     "touchstart",
     (e) => {
-      if (e.touches.length !== 1 || hasBlockingOverlay()) {
-        ignoreSwipe = true;
-        return;
-      }
-
-      const startClientX = e.touches[0].clientX;
-      if (
-        startClientX <= EDGE_GUARD_PX ||
-        startClientX >= window.innerWidth - EDGE_GUARD_PX
-      ) {
-        ignoreSwipe = true;
-        return;
-      }
-
-      ignoreSwipe = isInsideHorizontalScroller(e.target);
-      if (ignoreSwipe) return;
-
-      touchStartX = e.changedTouches[0].screenX;
-      touchStartY = e.changedTouches[0].screenY;
-      touchStartTime = performance.now();
-    },
-    { passive: true }
-  );
-
-  swipeArea.addEventListener(
-    "touchcancel",
-    () => {
-      ignoreSwipe = true;
-    },
-    { passive: true }
-  );
-
-  swipeArea.addEventListener(
-    "touchend",
-    (e) => {
-      if (ignoreSwipe || e.changedTouches.length === 0) {
-        ignoreSwipe = false;
-        return;
-      }
-
-      touchEndX = e.changedTouches[0].screenX;
-      touchEndY = e.changedTouches[0].screenY;
-      const elapsed = Math.max(1, performance.now() - touchStartTime);
+      if (snapCleanup) abortActiveDragAndSnap(true);
+      drag = null;
 
       if (
-        document.getElementById("sidebar")?.classList.contains("open") ||
-        document.querySelector(".modal-overlay.show") ||
-        document
-          .getElementById("directory-floating-bar")
-          ?.classList.contains("open")
+        e.touches.length !== 1 ||
+        hasBlockingOverlay() ||
+        isActiveLearnQuiz()
       ) {
         return;
       }
 
-      const deltaX = touchEndX - touchStartX;
-      const deltaY = touchEndY - touchStartY;
-      const absX = Math.abs(deltaX);
-      const absY = Math.abs(deltaY);
-      const velocity = absX / elapsed; // px per ms
+      const touch = e.touches[0];
+      if (
+        touch.clientX <= EDGE_GUARD_PX ||
+        touch.clientX >= window.innerWidth - EDGE_GUARD_PX
+      ) {
+        return;
+      }
 
-      // Hard-swipe thresholds: long distance + brisk flick + straight horizontal line
-      const MIN_SWIPE_DISTANCE = Math.max(
-        135,
-        Math.round(window.innerWidth * 0.36)
+      if (isInsideHorizontalScroller(e.target)) return;
+
+      const activeId = viewOrder.find((view) =>
+        document.getElementById("view-" + view)?.classList.contains("active")
       );
-      const MAX_SWIPE_DURATION = 420;
-      const MIN_SWIPE_VELOCITY = 0.45;
-      const MAX_VERTICAL_DRIFT = 50;
-      const HORIZONTAL_RATIO = 2.6;
+      const activeIndex = viewOrder.indexOf(activeId);
+      if (activeIndex === -1) return;
 
-      if (
-        absX > MIN_SWIPE_DISTANCE &&
-        elapsed <= MAX_SWIPE_DURATION &&
-        velocity >= MIN_SWIPE_VELOCITY &&
-        absY < MAX_VERTICAL_DRIFT &&
-        absX > absY * HORIZONTAL_RATIO
-      ) {
-        const currentActiveId = viewOrder.find((view) =>
-          document.getElementById("view-" + view)?.classList.contains("active")
-        );
+      const activeEl = document.getElementById("view-" + activeId);
+      if (!activeEl) return;
 
-        let currentIndex = viewOrder.indexOf(currentActiveId);
-        if (currentIndex === -1) return;
-
-        if (deltaX < 0 && currentIndex < viewOrder.length - 1) {
-          switchDashboardView(viewOrder[currentIndex + 1]);
-        } else if (deltaX > 0 && currentIndex > 0) {
-          switchDashboardView(viewOrder[currentIndex - 1]);
-        }
-      }
+      const now = performance.now();
+      drag = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastX: touch.clientX,
+        lastTs: now,
+        vx: 0,
+        axis: null, // null | "x" | "y"
+        activeId,
+        activeIndex,
+        activeEl,
+        neighborId: null,
+        neighborEl: null,
+        neighborDir: 0,
+        pageWidth: 0,
+        pageHeight: 0,
+        pageTop: 0,
+        pageLeft: 0,
+        stride: 0,
+        pendingDx: 0,
+        currentDx: 0,
+        previewTabId: activeId,
+        rafId: null,
+      };
     },
     { passive: true }
   );
+
+  swipeArea.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!drag || drag.axis === "y") return;
+      if (e.touches.length !== 1) {
+        finishDrag(true);
+        return;
+      }
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - drag.startX;
+      const dy = touch.clientY - drag.startY;
+
+      if (drag.axis === null) {
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+        if (absX < AXIS_LOCK_PX && absY < AXIS_LOCK_PX) return;
+
+        if (
+          hasBlockingOverlay() ||
+          isActiveLearnQuiz() ||
+          swipeArea.querySelector(".dm-overscroll-dragging") ||
+          absX <= absY * AXIS_RATIO
+        ) {
+          drag.axis = "y";
+          return;
+        }
+
+        const pageWidth = activeElWidth(drag.activeEl);
+        const pageHeight =
+          drag.activeEl.offsetHeight || containerEl.clientHeight;
+        const pageLeft = drag.activeEl.offsetLeft;
+        const pageTop = drag.activeEl.offsetTop;
+        const rightPad = Math.max(
+          0,
+          containerEl.clientWidth - pageWidth - pageLeft
+        );
+        const gap = Math.max(16, rightPad + 4);
+
+        drag.axis = "x";
+        drag.pageWidth = pageWidth;
+        drag.pageHeight = pageHeight;
+        drag.pageLeft = pageLeft;
+        drag.pageTop = pageTop;
+        drag.stride = pageWidth + gap;
+
+        containerEl.classList.add("dm-swipe-gesturing");
+        drag.activeEl.classList.add("dm-swipe-active", "dm-swipe-dragging");
+        drag.activeEl.classList.remove("dm-swipe-snapping");
+      }
+
+      if (e.cancelable) e.preventDefault();
+
+      const now = performance.now();
+      const dt = now - drag.lastTs;
+      if (dt >= 4) {
+        const instVx = (touch.clientX - drag.lastX) / dt;
+        drag.vx = drag.vx * 0.35 + instVx * 0.65;
+        drag.lastX = touch.clientX;
+        drag.lastTs = now;
+      }
+
+      drag.pendingDx = dx;
+      if (drag.rafId === null) {
+        const currentDrag = drag;
+        currentDrag.rafId = requestAnimationFrame(() => {
+          currentDrag.rafId = null;
+          if (!drag || drag !== currentDrag || drag.axis !== "x") return;
+          applyDragFrame(currentDrag);
+        });
+      }
+    },
+    { passive: false }
+  );
+
+  function activeElWidth(el) {
+    return el.offsetWidth || containerEl.clientWidth || window.innerWidth;
+  }
+
+  swipeArea.addEventListener("touchend", () => finishDrag(false), {
+    passive: true,
+  });
+  swipeArea.addEventListener("touchcancel", () => finishDrag(true), {
+    passive: true,
+  });
+
+  // Cancel in-flight snap immediately if user taps the bottom dock directly
+  const bottomDock = document.getElementById("bottom-dock");
+  if (bottomDock) {
+    bottomDock.addEventListener(
+      "touchstart",
+      () => {
+        if (snapCleanup || drag) abortActiveDragAndSnap(false);
+      },
+      { passive: true, capture: true }
+    );
+  }
+
+  window.addEventListener("blur", () => abortActiveDragAndSnap(false));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") abortActiveDragAndSnap(false);
+  });
 })();
 
 // --- PROFILE BUTTON DRAG TO OPEN SIDEBAR ---
