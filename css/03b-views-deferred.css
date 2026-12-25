@@ -4702,15 +4702,30 @@ body.keyboard-open #view-profile #profile-display-area {
   border-color: rgba(129, 140, 248, 0.28);
 }
 
-.manual-row-grid {
+.manual-row-grid,
+.bulk-office-pin-grid {
   display: grid;
   grid-template-columns: 1fr;
   gap: 10px;
 }
 
+.bulk-office-pin-grid {
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.bulk-office-pin-grid .input-group {
+  margin-bottom: 0;
+}
+
 @media (min-width: 640px) {
   .manual-row-grid {
     grid-template-columns: 1.25fr 1.25fr 0.75fr;
+  }
+
+  .bulk-office-pin-grid {
+    grid-template-columns: 1.5fr 0.85fr;
+    gap: 10px;
   }
 }
 

@@ -798,6 +798,8 @@ td .dm-inline-ico,
   top: calc(100% + 8px);
   left: 0;
   right: 0;
+  min-width: min(270px, calc(100vw - 32px));
+  max-width: calc(100vw - 24px);
   background: var(--card-bg);
   border: 1px solid var(--dm-border-tint);
   border-radius: 18px;
@@ -892,6 +894,7 @@ input.dm-office-locked {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1;
   min-width: 0;
 }
 
@@ -918,9 +921,9 @@ input.dm-office-locked {
 }
 
 .ac-item-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
 }
 
 .ac-item-pin {
@@ -930,7 +933,31 @@ input.dm-office-locked {
   background: var(--input-bg);
   padding: 3px 8px;
   border-radius: 8px;
+  white-space: nowrap;
   flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .autocomplete-item {
+    gap: 8px;
+    padding: 9px 10px;
+    font-size: 13.5px;
+  }
+
+  .ac-item-main {
+    gap: 8px;
+  }
+
+  .ac-item-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+
+  .ac-item-pin {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
 }
 
 .autocomplete-item:hover .ac-item-pin {
