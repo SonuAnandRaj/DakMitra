@@ -3227,7 +3227,17 @@
                   onclick="toggleSearchFilterChip('fav')"
                   title="Show your saved favorites on this device (combines with other chips)"
                 >
-                  <span>⭐ Saved</span>
+                  <svg
+                    class="dm-inline-ico dm-ico-fav"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
+                    ></path>
+                  </svg>
+                  <span>Saved</span>
                   <span class="dir-chip-count" id="search-count-fav">0</span>
                 </button>
               </div>
@@ -5642,8 +5652,19 @@
                         &amp; Highlight. Filter results anytime with the pinned
                         <span class="help-kbd">✓ Verified</span>,
                         <span class="help-kbd">📎 Ref</span>,
-                        <span class="help-kbd">⭐ Saved</span>, and category
-                        chips.
+                        <span class="help-kbd"
+                          ><svg
+                            class="dm-inline-ico dm-ico-fav"
+                            viewBox="0 0 24 24"
+                            fill="currentColor"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
+                            ></path>
+                          </svg>
+                          Saved</span
+                        >, and category chips.
                       </p>
                     </div>
                   </div>
@@ -5833,14 +5854,37 @@
                   </div>
 
                   <div class="help-feature-item">
-                    <span class="help-item-badge">⭐</span>
+                    <span class="help-item-badge" aria-hidden="true">
+                      <svg
+                        class="dm-inline-ico dm-ico-fav"
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                      >
+                        <path
+                          d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
+                        ></path>
+                      </svg>
+                    </span>
                     <div class="help-item-body">
                       <strong>Favorites (Personal to Your Phone)</strong>
                       <p>
                         Tap an address → <strong>Save</strong> to bookmark it in
                         your <em>Favorites</em> list (also filterable anytime
-                        via the <span class="help-kbd">⭐ Saved</span> chip on
-                        Search). Favorites stay only on your device.
+                        via the
+                        <span class="help-kbd"
+                          ><svg
+                            class="dm-inline-ico dm-ico-fav"
+                            viewBox="0 0 24 24"
+                            fill="currentColor"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
+                            ></path>
+                          </svg>
+                          Saved</span
+                        >
+                        chip on Search). Favorites stay only on your device.
                       </p>
                     </div>
                   </div>

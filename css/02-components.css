@@ -132,11 +132,31 @@ td .dm-inline-ico,
   color: currentColor;
 }
 
+.dm-ico-fav {
+  color: #db2777;
+}
+
+[data-theme="dark"] .dm-ico-fav {
+  color: #f472b6;
+}
+
 .dm-btn .dm-ico-save,
 .btn-save-profile .dm-ico-save,
 .dm-btn .dm-ico-stats,
-.dir-filter-chip .dm-ico-stats {
+.dir-filter-chip .dm-ico-stats,
+.dir-filter-chip .dm-ico-fav {
   vertical-align: 0;
+}
+
+.dir-filter-chip .dm-ico-fav {
+  width: 14px;
+  height: 14px;
+}
+
+.help-kbd .dm-ico-fav {
+  width: 12.5px;
+  height: 12.5px;
+  vertical-align: -2px;
 }
 
 .help-item-badge .dm-ico-stats {
@@ -144,6 +164,12 @@ td .dm-inline-ico,
   height: 16px;
   vertical-align: 0;
   color: var(--primary);
+}
+
+.help-item-badge .dm-ico-fav {
+  width: 16px;
+  height: 16px;
+  vertical-align: 0;
 }
 
 .cguide-point-ico .dm-ico-excel {

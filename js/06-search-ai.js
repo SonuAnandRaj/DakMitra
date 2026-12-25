@@ -2546,7 +2546,7 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
     }
 
     const emptyMessageHtml = noFavsSavedAtAll
-      ? `No saved favorites yet. Tap any address → <b>⭐ Save</b> to bookmark it on this device.`
+      ? `No saved favorites yet. Tap any address → <b>${DM_ICONS.fav} Save</b> to bookmark it on this device.`
       : chipFilteredEmpty
       ? `No results match your active filter chips (${searchUnfilteredResults.length} hidden by chips).`
       : rawQuery
