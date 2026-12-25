@@ -261,7 +261,7 @@ function resetAllSearchAndFilters() {
   closeAllDropdowns();
 
   if (navigator.vibrate) navigator.vibrate(18);
-  window.searchDisplayLimit = 10;
+  window.searchDisplayLimit = SEARCH_INITIAL_LIMIT;
   triggerSearch(true, { isTyping: true });
 
   if (typeof setSearchHeroCollapsed === "function") {
@@ -1636,8 +1636,11 @@ function triggerSearch(hidePanels = false, options = {}) {
 
   if (preserveLimit !== null) {
     window.searchDisplayLimit = Math.max(
-      10,
-      Math.min(preserveLimit, currentFilteredData.length || 10)
+      SEARCH_INITIAL_LIMIT,
+      Math.min(
+        preserveLimit,
+        currentFilteredData.length || SEARCH_INITIAL_LIMIT
+      )
     );
   }
   renderResults(preserveLimit !== null, silent, Boolean(options?.isTyping));
@@ -1852,34 +1855,54 @@ function highlightText(text, matches, key, queryOverride = null) {
   return safeText;
 }
 
-window.searchDisplayLimit = 10;
+const SEARCH_INITIAL_LIMIT = 18;
+const SEARCH_BATCH_STEP = 24;
+window.searchDisplayLimit = SEARCH_INITIAL_LIMIT;
 window.searchObserver = null;
 
 function setupSearchObserver() {
   const sentinel = document.getElementById("search-sentinel");
   const displayArea = document.getElementById("results-display-area");
+  const searchSection = document.getElementById("view-search");
+
+  if (
+    !sentinel ||
+    !searchSection ||
+    !searchSection.classList.contains("active")
+  ) {
+    if (window.searchObserver) window.searchObserver.disconnect();
+    return;
+  }
+
+  if (window.searchObserver && window.searchObserver._dmSentinel === sentinel) {
+    return;
+  }
 
   if (window.searchObserver) window.searchObserver.disconnect();
 
-  const searchSection = document.getElementById("view-search");
-  if (!searchSection || !searchSection.classList.contains("active")) return;
-
-  window.searchObserver = new IntersectionObserver(
+  const obs = new IntersectionObserver(
     (entries) => {
       if (
         entries[0].isIntersecting &&
         searchSection.classList.contains("active")
       ) {
         if (window.searchDisplayLimit < currentFilteredData.length) {
-          window.searchDisplayLimit += 10;
+          window.searchDisplayLimit += SEARCH_BATCH_STEP;
           renderResults(true);
         }
       }
     },
-    { root: displayArea, rootMargin: "300px" }
+    { root: displayArea, rootMargin: "650px" }
   );
 
-  if (sentinel) window.searchObserver.observe(sentinel);
+  const origDisconnect = obs.disconnect.bind(obs);
+  obs.disconnect = () => {
+    obs._dmSentinel = null;
+    origDisconnect();
+  };
+  obs._dmSentinel = sentinel;
+  obs.observe(sentinel);
+  window.searchObserver = obs;
 }
 
 // --- PINNED DELIVERY OFFICE CARD FOR SEARCH RESULTS ---
@@ -2472,7 +2495,7 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
 
   if (!isLoadMore && !silent) {
     displayArea.scrollTop = 0;
-    window.searchDisplayLimit = 10;
+    window.searchDisplayLimit = SEARCH_INITIAL_LIMIT;
     if (typeof searchHeroController !== "undefined") {
       searchHeroController.syncScrollPosition?.();
     }
@@ -3013,9 +3036,10 @@ function scheduleSearchHistoryCommit(delayMs = 1200) {
     resultsArea.addEventListener(
       "scroll",
       () => {
+        if (!searchHistorySaveTimer && !searchQuotaTimer) return;
         if (resultsArea.scrollTop > 10) {
-          commitCurrentSearchToHistory();
-          commitSearchQuotaLookup();
+          if (searchHistorySaveTimer) commitCurrentSearchToHistory();
+          if (searchQuotaTimer) commitSearchQuotaLookup();
         }
       },
       { passive: true }

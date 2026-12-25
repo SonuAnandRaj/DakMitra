@@ -43,13 +43,24 @@
   transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   max-height: 40vh;
   overflow-y: auto;
-  overflow-x: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--card-bg);
   box-shadow: var(--shadow-sm);
   padding-bottom: 52px;
+}
+
+#results-display-area,
+#directory-display-area,
+#approvals-display-area,
+#members-display-area,
+#favorites-display-area,
+#feedback-display-area {
+  contain: layout paint;
+  will-change: scroll-position;
 }
 
 .results-container-scroll.expanded {
@@ -860,7 +871,8 @@ li.list-item {
   cursor: pointer;
   position: relative;
   overflow: hidden;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
   box-shadow: 0 2px 4px -2px rgba(0, 0, 0, 0.02);
 }
 
@@ -948,7 +960,7 @@ table.data-table td {
   font-weight: 600;
   border-bottom: 1px solid var(--border);
   color: var(--text);
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease;
   overflow-wrap: break-word;
   word-wrap: break-word;
   white-space: normal;
@@ -1051,8 +1063,6 @@ table.data-table tr.list-item.selected-chip td {
       rgba(245, 158, 11, 0.12) 0%,
       transparent 52%
     );
-  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
   pointer-events: none;
   z-index: 0;
   transition: opacity 0.24s ease;
@@ -1144,8 +1154,7 @@ table.data-table td.pin-map-cell.has-custom-map {
 #view-favorites li.list-item {
   padding-left: 22px;
   border-color: var(--dm-border-tint);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 92px;
+  contain: layout style;
 }
 
 #view-search li.list-item::before,

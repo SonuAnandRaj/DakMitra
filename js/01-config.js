@@ -612,7 +612,7 @@ const viewOrder = ["learn", "directory", "search", "approvals", "upload"];
 let directoryGroupedData = [];
 let directoryFilteredData = [];
 let directoryCurrentPage = 0;
-const DIRECTORY_PAGE_SIZE = 3;
+const DIRECTORY_PAGE_SIZE = 6;
 let directoryObserver = null;
 
 // Approvals state & in-memory cache

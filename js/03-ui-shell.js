@@ -3010,18 +3010,21 @@ function renderDirectoryLink(
     }, 160);
   });
 
+  const openDropdownsLive = document.getElementsByClassName(
+    "autocomplete-dropdown show"
+  );
+
   document.addEventListener(
     "scroll",
     (e) => {
+      if (openDropdownsLive.length === 0) return;
       if (
         e.target instanceof Element &&
         e.target.classList.contains("autocomplete-dropdown")
       ) {
         return;
       }
-      if (document.querySelector(".autocomplete-dropdown.show")) {
-        scheduleDropdownHeightSync();
-      }
+      scheduleDropdownHeightSync();
     },
     { capture: true, passive: true }
   );
@@ -4038,24 +4041,25 @@ function filterHelpGuide(resetScroll = false) {
     );
   }
 
-  function isInsideHorizontalScroller(target) {
+  function isSwipeExcludedTarget(target) {
     if (!(target instanceof Element)) return false;
-
-    if (
+    return Boolean(
       target.closest(
         "#sidebar, #sidebar-overlay, .app-bar, #bottom-dock, .dir-filter-bar, .dir-filter-chips, .quick-delete-selected-chips, .learn-flashcard-stage, #top-profile-btn, input, textarea, select, [contenteditable='true']"
       )
-    ) {
-      return true;
-    }
+    );
+  }
 
-    let el = target;
+  function hasHorizontalScrollableAncestor(target) {
+    let el = target instanceof Element ? target : null;
     while (el && el !== swipeArea) {
       const style = getComputedStyle(el);
-      const canScrollX =
+      if (
         (style.overflowX === "auto" || style.overflowX === "scroll") &&
-        el.scrollWidth > el.clientWidth + 4;
-      if (canScrollX) return true;
+        el.scrollWidth > el.clientWidth + 4
+      ) {
+        return true;
+      }
       el = el.parentElement;
     }
     return false;
@@ -4345,7 +4349,7 @@ function filterHelpGuide(resetScroll = false) {
       return;
     }
 
-    if (isInsideHorizontalScroller(e.target)) return;
+    if (isSwipeExcludedTarget(e.target)) return;
 
     const activeId = viewOrder.find((view) =>
       document.getElementById("view-" + view)?.classList.contains("active")
@@ -4359,6 +4363,7 @@ function filterHelpGuide(resetScroll = false) {
     const now = performance.now();
     drag = {
       pointerId: e.pointerId,
+      target: e.target,
       captured: false,
       startX: e.clientX,
       startY: e.clientY,
@@ -4396,10 +4401,11 @@ function filterHelpGuide(resetScroll = false) {
       if (absX < AXIS_LOCK_PX && absY < AXIS_LOCK_PX) return;
 
       if (
+        absX <= absY * AXIS_RATIO ||
         hasBlockingOverlay() ||
         isActiveLearnQuiz() ||
         swipeArea.querySelector(".dm-overscroll-dragging") ||
-        absX <= absY * AXIS_RATIO
+        hasHorizontalScrollableAncestor(drag.target)
       ) {
         drag.axis = "y";
         return;
@@ -6138,6 +6144,8 @@ function resetCurrentView() {
 
 (function initPageResetAutoSync() {
   const dashboardEl = document.getElementById("dashboard-view");
+  const dockEl = document.getElementById("bottom-dock");
+  const lastScrolledPast = new WeakMap();
   const onInteraction = () => {
     if (!dashboardEl || dashboardEl.classList.contains("hidden")) return;
     scheduleSyncPageResetButton();
@@ -6149,9 +6157,19 @@ function resetCurrentView() {
     "scroll",
     (e) => {
       if (!dashboardEl || dashboardEl.classList.contains("hidden")) return;
-      if (e.target instanceof Element && dashboardEl.contains(e.target)) {
-        scheduleSyncPageResetButton();
+      const t = e.target;
+      if (!(t instanceof Element) || !dashboardEl.contains(t)) return;
+      const past = t.scrollTop > 40;
+      if (past) {
+        if (dockEl?.classList.contains("has-reset")) {
+          lastScrolledPast.set(t, true);
+          return;
+        }
+      } else if (lastScrolledPast.get(t) === false) {
+        return;
       }
+      lastScrolledPast.set(t, past);
+      scheduleSyncPageResetButton();
     },
     { capture: true, passive: true }
   );
@@ -6337,16 +6355,20 @@ function resetCurrentView() {
       }
 
       const container = e.target.closest(CONTAINER_SELECTOR);
-      if (!container || container.offsetParent === null) return;
-      if (hasNestedVerticalScroller(e.target, container)) return;
+      if (!container) return;
 
-      if (container.style.overscrollBehaviorY !== "none") {
-        container.style.overscrollBehaviorY = "none";
-      }
+      const atTop = container.scrollTop <= 2;
+      const atBottom =
+        container.scrollTop + container.clientHeight >=
+        container.scrollHeight - 2;
+      if (!atTop && !atBottom) return;
 
       const touch = e.touches[0];
       state = {
         container,
+        target: e.target,
+        startedAtTop: atTop,
+        startedAtBottom: atBottom,
         startX: touch.clientX,
         startY: touch.clientY,
         edgeAnchorY: touch.clientY,
@@ -6383,25 +6405,32 @@ function resetCurrentView() {
           return;
         }
 
-        const atTop = c.scrollTop <= 1;
-        const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 2;
         const pullFromAnchor = touch.clientY - state.edgeAnchorY;
-
-        // Keep anchor synced while normal scrolling happens before hitting an edge
-        if (pullFromAnchor > 0 && !atTop) {
-          state.edgeAnchorY = touch.clientY;
-          return;
-        }
-        if (pullFromAnchor < 0 && !atBottom) {
-          state.edgeAnchorY = touch.clientY;
-          return;
-        }
-
         if (Math.abs(pullFromAnchor) < DEADZONE_PX) return;
-        if (Math.abs(dy) <= Math.abs(dx) * 1.35) return;
+
+        if (Math.abs(dy) <= Math.abs(dx) * 1.35) {
+          state.cancelled = true;
+          return;
+        }
+
+        // Scrolling away from an edge -> cancel immediately so native fling stays 100% compositor-driven
+        if (
+          (pullFromAnchor > 0 && !state.startedAtTop) ||
+          (pullFromAnchor < 0 && !state.startedAtBottom)
+        ) {
+          state.cancelled = true;
+          return;
+        }
+
+        const atTop = c.scrollTop <= 2;
+        const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 2;
 
         let edge = null;
         if (pullFromAnchor > 0 && atTop) {
+          if (hasNestedVerticalScroller(state.target, c)) {
+            state.cancelled = true;
+            return;
+          }
           // Yield to collapsible hero reveal only when a top pull will expand it
           if (c.id !== "auth-view") {
             const hero = getActiveHeroController();
@@ -6417,12 +6446,16 @@ function resetCurrentView() {
           }
           edge = "top";
         } else if (pullFromAnchor < 0 && atBottom) {
-          if (hasMoreInfiniteScroll(c)) {
+          if (
+            hasMoreInfiniteScroll(c) ||
+            hasNestedVerticalScroller(state.target, c)
+          ) {
             state.cancelled = true;
             return;
           }
           edge = "bottom";
         } else {
+          state.cancelled = true;
           return;
         }
 
@@ -6430,6 +6463,9 @@ function resetCurrentView() {
         if (targets.length === 0) {
           state.cancelled = true;
           return;
+        }
+        if (c.style.overscrollBehaviorY !== "none") {
+          c.style.overscrollBehaviorY = "none";
         }
 
         const rect = c.getBoundingClientRect();

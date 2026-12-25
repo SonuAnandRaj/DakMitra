@@ -317,6 +317,7 @@ function scheduleDirectoryQuotaCommit(lookupKey, delayMs = 900) {
   dirArea.addEventListener(
     "scroll",
     () => {
+      if (!directoryQuotaTimer) return;
       if (dirArea.scrollTop > 10) commitDirectoryQuotaLookup();
     },
     { passive: true }
@@ -1907,7 +1908,7 @@ function setupDirectoryObserver() {
     },
     {
       root: displayArea,
-      rootMargin: "300px",
+      rootMargin: "600px",
       threshold: 0.1,
     }
   );
