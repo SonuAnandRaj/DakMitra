@@ -164,6 +164,8 @@ body.theme-transitions-ready {
   -moz-user-select: none;
   -ms-user-select: none;
   user-select: none;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 input,
@@ -188,13 +190,9 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 10px;
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .hidden {
@@ -1382,6 +1380,30 @@ body.keyboard-open
 }
 
 /* --- DYNAMIC 2-PAGE GPU SWIPE LAYER --- */
+/* Allow vertical GPU scrolling while reserving horizontal drags for Pointer-Event tab swipe
+   (intentionally excludes .dir-filter-bar / .dir-filter-chips so chip bars still scroll sideways) */
+#results-display-area,
+#directory-display-area,
+#approvals-display-area,
+#upload-display-area,
+#view-search .search-hero,
+#view-directory .search-hero,
+#view-approvals .search-hero,
+#view-upload .search-hero,
+#view-upload .upload-pinned-tabs,
+#view-learn .search-hero,
+#learn-top-controls,
+#learn-submode-tabs,
+#learn-overview-card,
+#learn-tricks-stage,
+#learn-panel-mastery .mastery-kpi-grid,
+#learn-panel-mastery .mastery-card:not(.learn-lb-card),
+#learn-panel-mastery .learn-leaderboard-list,
+#learn-panel-mastery .learn-lb-podium,
+#quiz-summary-view {
+  touch-action: pan-y;
+}
+
 #dashboard-view main.container.dm-swipe-gesturing {
   touch-action: none;
 }
@@ -1412,7 +1434,8 @@ body.keyboard-open
 }
 
 .view-section.dm-swipe-snapping {
-  transition: transform 0.24s var(--dm-ease-smooth) !important;
+  transition: transform var(--dm-swipe-snap-ms, 360ms)
+    cubic-bezier(0.19, 1, 0.22, 1) !important;
 }
 
 /* --- ACCESSIBILITY: REDUCED MOTION SAFETY NET --- */

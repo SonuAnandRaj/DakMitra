@@ -808,7 +808,6 @@
   overflow-y: auto;
   max-height: 112px;
   padding-right: 4px;
-  scrollbar-width: thin;
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -7442,7 +7441,6 @@ body.keyboard-open #ref-viewer-modal-overlay .refv-modal-card {
   overflow-y: hidden;
   padding: 2px 1px 4px;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
 }
 
 .refv-addr-chip {

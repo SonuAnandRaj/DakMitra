@@ -789,20 +789,6 @@ td .dm-inline-ico,
   }
 }
 
-.autocomplete-dropdown::-webkit-scrollbar {
-  width: 5px;
-}
-
-.autocomplete-dropdown::-webkit-scrollbar-track {
-  background: transparent;
-  margin: 8px 0;
-}
-
-.autocomplete-dropdown::-webkit-scrollbar-thumb {
-  background: var(--input-border);
-  border-radius: 999px;
-}
-
 .autocomplete-item {
   display: flex;
   align-items: center;

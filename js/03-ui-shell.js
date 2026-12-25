@@ -1940,114 +1940,106 @@ function renderDirectoryLink(
     return null;
   }
 
-  document.addEventListener(
-    "touchstart",
-    (e) => {
-      dragState = null;
-      if (window.innerWidth > 600 || e.touches.length !== 1) return;
-      if (!(e.target instanceof Element)) return;
+  function onSheetTouchStart(e) {
+    dragState = null;
+    if (window.innerWidth > 600 || e.touches.length !== 1) return;
+    if (!(e.target instanceof Element)) return;
 
-      const cardEl = e.target.closest(".modal-overlay.show > .modal-card");
-      if (!cardEl) return;
-      const overlayEl = cardEl.parentElement;
+    const cardEl = e.target.closest(".modal-overlay.show > .modal-card");
+    if (!cardEl) return;
+    const overlayEl = cardEl.parentElement;
+    if (
+      !overlayEl ||
+      !overlayEl.classList.contains("modal-overlay") ||
+      EXCLUDED_SHEET_IDS.has(overlayEl.id) ||
+      !isTopmostSheetOverlay(overlayEl)
+    ) {
+      return;
+    }
+
+    if (
+      e.target.closest(
+        'input[type="range"], textarea, select, .autocomplete-dropdown.show'
+      )
+    ) {
+      return;
+    }
+
+    const startX = e.touches[0].clientX;
+    const startY = e.touches[0].clientY;
+    const cardRect = cardEl.getBoundingClientRect();
+
+    const inGrabZone =
+      startY - cardRect.top <= 48 ||
+      Boolean(
+        e.target.closest(".dm-header, .edit-modal-header, .user-modal-banner")
+      );
+
+    if (!inGrabZone && e.target.closest("input")) return;
+
+    const scrollable = inGrabZone
+      ? null
+      : findScrollableAncestorInCard(e.target, cardEl);
+    if (scrollable && scrollable.scrollTop > 1) return;
+
+    if (cardEl._sheetResetTimer) {
+      clearTimeout(cardEl._sheetResetTimer);
+      cardEl._sheetResetTimer = null;
+      cardEl.style.transform = "";
+      overlayEl.style.backgroundColor = "";
+    }
+
+    dragState = {
+      overlayEl,
+      cardEl,
+      startX,
+      startY,
+      startTs: performance.now(),
+      dy: 0,
+      dragging: false,
+      cancelled: false,
+      scrollable,
+    };
+  }
+
+  function onSheetTouchMove(e) {
+    if (!dragState || dragState.cancelled) return;
+    if (e.touches.length !== 1) {
+      finishSheetDrag(true);
+      return;
+    }
+
+    const dx = e.touches[0].clientX - dragState.startX;
+    const dy = e.touches[0].clientY - dragState.startY;
+
+    if (!dragState.dragging) {
+      if (Math.hypot(dx, dy) < 8) return;
+
       if (
-        !overlayEl ||
-        !overlayEl.classList.contains("modal-overlay") ||
-        EXCLUDED_SHEET_IDS.has(overlayEl.id) ||
-        !isTopmostSheetOverlay(overlayEl)
+        dy <= 0 ||
+        Math.abs(dx) > Math.abs(dy) * 1.15 ||
+        (dragState.scrollable && dragState.scrollable.scrollTop > 1)
       ) {
+        dragState.cancelled = true;
         return;
       }
 
-      if (
-        e.target.closest(
-          'input[type="range"], textarea, select, .autocomplete-dropdown.show'
-        )
-      ) {
-        return;
-      }
+      dragState.dragging = true;
+      dragState.overlayEl.classList.add("is-sheet-dragging");
+      dragState.cardEl.classList.add("is-sheet-dragging");
+    }
 
-      const startX = e.touches[0].clientX;
-      const startY = e.touches[0].clientY;
-      const cardRect = cardEl.getBoundingClientRect();
+    e.preventDefault();
+    const clampedDy = Math.max(0, dy);
+    dragState.dy = clampedDy;
+    dragState.cardEl.style.transform = `translateY(${clampedDy}px)`;
 
-      const inGrabZone =
-        startY - cardRect.top <= 48 ||
-        Boolean(
-          e.target.closest(".dm-header, .edit-modal-header, .user-modal-banner")
-        );
-
-      if (!inGrabZone && e.target.closest("input")) return;
-
-      const scrollable = inGrabZone
-        ? null
-        : findScrollableAncestorInCard(e.target, cardEl);
-      if (scrollable && scrollable.scrollTop > 1) return;
-
-      if (cardEl._sheetResetTimer) {
-        clearTimeout(cardEl._sheetResetTimer);
-        cardEl._sheetResetTimer = null;
-        cardEl.style.transform = "";
-        overlayEl.style.backgroundColor = "";
-      }
-
-      dragState = {
-        overlayEl,
-        cardEl,
-        startX,
-        startY,
-        startTs: performance.now(),
-        dy: 0,
-        dragging: false,
-        cancelled: false,
-        scrollable,
-      };
-    },
-    { passive: true }
-  );
-
-  document.addEventListener(
-    "touchmove",
-    (e) => {
-      if (!dragState || dragState.cancelled) return;
-      if (e.touches.length !== 1) {
-        finishSheetDrag(true);
-        return;
-      }
-
-      const dx = e.touches[0].clientX - dragState.startX;
-      const dy = e.touches[0].clientY - dragState.startY;
-
-      if (!dragState.dragging) {
-        if (Math.hypot(dx, dy) < 8) return;
-
-        if (
-          dy <= 0 ||
-          Math.abs(dx) > Math.abs(dy) * 1.15 ||
-          (dragState.scrollable && dragState.scrollable.scrollTop > 1)
-        ) {
-          dragState.cancelled = true;
-          return;
-        }
-
-        dragState.dragging = true;
-        dragState.overlayEl.classList.add("is-sheet-dragging");
-        dragState.cardEl.classList.add("is-sheet-dragging");
-      }
-
-      e.preventDefault();
-      const clampedDy = Math.max(0, dy);
-      dragState.dy = clampedDy;
-      dragState.cardEl.style.transform = `translateY(${clampedDy}px)`;
-
-      const progress = Math.min(1, clampedDy / 260);
-      dragState.overlayEl.style.backgroundColor = `rgba(0, 0, 0, ${(
-        0.6 -
-        progress * 0.45
-      ).toFixed(3)})`;
-    },
-    { passive: false }
-  );
+    const progress = Math.min(1, clampedDy / 260);
+    dragState.overlayEl.style.backgroundColor = `rgba(0, 0, 0, ${(
+      0.6 -
+      progress * 0.45
+    ).toFixed(3)})`;
+  }
 
   function finishSheetDrag(isCancelled = false) {
     if (!dragState) return;
@@ -2115,12 +2107,52 @@ function renderDirectoryLink(
     }
   }
 
-  document.addEventListener("touchend", () => finishSheetDrag(false), {
-    passive: true,
+  const onSheetTouchEnd = () => finishSheetDrag(false);
+  const onSheetTouchCancel = () => finishSheetDrag(true);
+  let sheetListenersAttached = false;
+
+  function hasActiveSheetModal() {
+    const openModals = document.querySelectorAll(".modal-overlay.show");
+    for (let i = 0; i < openModals.length; i++) {
+      if (!EXCLUDED_SHEET_IDS.has(openModals[i].id)) return true;
+    }
+    return false;
+  }
+
+  function syncSheetDragListeners() {
+    const active = hasActiveSheetModal();
+    if (active && !sheetListenersAttached) {
+      document.addEventListener("touchstart", onSheetTouchStart, {
+        passive: true,
+      });
+      document.addEventListener("touchmove", onSheetTouchMove, {
+        passive: false,
+      });
+      document.addEventListener("touchend", onSheetTouchEnd, { passive: true });
+      document.addEventListener("touchcancel", onSheetTouchCancel, {
+        passive: true,
+      });
+      sheetListenersAttached = true;
+    } else if (!active && sheetListenersAttached) {
+      finishSheetDrag(true);
+      document.removeEventListener("touchstart", onSheetTouchStart);
+      document.removeEventListener("touchmove", onSheetTouchMove);
+      document.removeEventListener("touchend", onSheetTouchEnd);
+      document.removeEventListener("touchcancel", onSheetTouchCancel);
+      sheetListenersAttached = false;
+    }
+  }
+
+  const sheetObserver = new MutationObserver(syncSheetDragListeners);
+  document.querySelectorAll(".modal-overlay").forEach((el) => {
+    if (!EXCLUDED_SHEET_IDS.has(el.id)) {
+      sheetObserver.observe(el, {
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+    }
   });
-  document.addEventListener("touchcancel", () => finishSheetDrag(true), {
-    passive: true,
-  });
+  syncSheetDragListeners();
 })();
 
 // --- APP-WIDE SMART KEYBOARD MANAGER ---
@@ -2654,26 +2686,9 @@ function renderDirectoryLink(
 })();
 
 // --- GLOBAL ZOOM LOCK (Allow Pinch-Zoom ONLY Inside Document / Photo Viewers) ---
+// Touch pinch-zoom is handled on the GPU compositor via touch-action: pan-x pan-y
+// and viewport maximum-scale=1.0, user-scalable=no (avoids blocking document touchmove).
 (function initGlobalZoomGuard() {
-  const CUSTOM_ZOOM_STAGE_SELECTOR = "#crop-stage, #lightbox-stage";
-
-  // Block native browser 2-finger pinch everywhere outside custom zoom stages.
-  // (#refv-viewport handles its own 2-finger pinch and calls stopPropagation().)
-  document.addEventListener(
-    "touchmove",
-    (e) => {
-      if (!e.touches || e.touches.length <= 1) return;
-      if (
-        e.target instanceof Element &&
-        e.target.closest(CUSTOM_ZOOM_STAGE_SELECTOR)
-      ) {
-        return;
-      }
-      e.preventDefault();
-    },
-    { passive: false }
-  );
-
   // Block WebKit/Safari native pinch gesture events across the app shell
   ["gesturestart", "gesturechange", "gestureend"].forEach((evtName) => {
     document.addEventListener(
@@ -3457,14 +3472,15 @@ function filterHelpGuide(resetScroll = false) {
   if (!swipeArea || !containerEl) return;
 
   const EDGE_GUARD_PX = 28;
-  const AXIS_LOCK_PX = 9;
-  const AXIS_RATIO = 1.25;
-  const COMMIT_RATIO = 0.3;
-  const FLICK_MIN_PX = 45;
-  const FLICK_MIN_VELOCITY = 0.35; // px/ms
-  const RUBBER_BAND_FACTOR = 0.22;
-  const RUBBER_BAND_MAX_PX = 72;
-  const SNAP_FALLBACK_MS = 280;
+  const AXIS_LOCK_PX = 6;
+  const AXIS_RATIO = 1.2;
+  const COMMIT_RATIO = 0.26;
+  const FLICK_MIN_PX = 34;
+  const FLICK_MIN_VELOCITY = 0.28; // px/ms
+  const RUBBER_BAND_RESISTANCE = 220;
+  const RUBBER_BAND_MAX_PX = 68;
+  const SNAP_MIN_MS = 280;
+  const SNAP_MAX_MS = 420;
 
   let drag = null;
   let snapCleanup = null;
@@ -3526,6 +3542,7 @@ function filterHelpGuide(resetScroll = false) {
       "dm-swipe-snapping"
     );
     el.style.transform = "";
+    el.style.removeProperty("--dm-swipe-snap-ms");
     el.style.top = "";
     el.style.left = "";
     el.style.width = "";
@@ -3586,10 +3603,9 @@ function filterHelpGuide(resetScroll = false) {
         effectiveDx = Math.max(-st.stride, rawDx);
       } else {
         detachNeighbor(st);
-        effectiveDx = -Math.min(
-          RUBBER_BAND_MAX_PX,
-          Math.abs(rawDx) * RUBBER_BAND_FACTOR
-        );
+        effectiveDx =
+          -RUBBER_BAND_MAX_PX *
+          (1 - Math.exp(-Math.abs(rawDx) / RUBBER_BAND_RESISTANCE));
       }
     } else if (rawDx > 0) {
       if (st.activeIndex > 0) {
@@ -3597,10 +3613,9 @@ function filterHelpGuide(resetScroll = false) {
         effectiveDx = Math.min(st.stride, rawDx);
       } else {
         detachNeighbor(st);
-        effectiveDx = Math.min(
-          RUBBER_BAND_MAX_PX,
-          Math.abs(rawDx) * RUBBER_BAND_FACTOR
-        );
+        effectiveDx =
+          RUBBER_BAND_MAX_PX *
+          (1 - Math.exp(-Math.abs(rawDx) / RUBBER_BAND_RESISTANCE));
       }
     } else {
       effectiveDx = 0;
@@ -3629,6 +3644,14 @@ function filterHelpGuide(resetScroll = false) {
     }
   }
 
+  function releaseSwipeCapture(st) {
+    if (!st || !st.captured) return;
+    st.captured = false;
+    try {
+      swipeArea.releasePointerCapture(st.pointerId);
+    } catch (_) {}
+  }
+
   function abortActiveDragAndSnap(commitIfSnapping = false) {
     if (snapCleanup) {
       const run = snapCleanup;
@@ -3637,6 +3660,7 @@ function filterHelpGuide(resetScroll = false) {
     }
     if (drag) {
       if (drag.rafId !== null) cancelAnimationFrame(drag.rafId);
+      releaseSwipeCapture(drag);
       const restoreId = drag.activeId;
       const hadPreviewSwap = drag.previewTabId !== drag.activeId;
       clearElementSwipeStyles(drag.activeEl);
@@ -3665,6 +3689,7 @@ function filterHelpGuide(resetScroll = false) {
     if (!drag) return;
     const st = drag;
     drag = null;
+    releaseSwipeCapture(st);
 
     if (st.rafId !== null) {
       cancelAnimationFrame(st.rafId);
@@ -3720,14 +3745,26 @@ function filterHelpGuide(resetScroll = false) {
       }
     };
 
-    if (Math.abs(targetActiveX - dx) < 1) {
+    const remainingPx = Math.abs(targetActiveX - dx);
+    if (remainingPx < 1) {
       finalize(true);
       return;
     }
 
+    const distRatio = Math.min(1, remainingPx / Math.max(1, st.stride));
+    const speedFactor = Math.min(1, absVx / 1.4);
+    const snapMs = Math.round(
+      Math.max(
+        SNAP_MIN_MS,
+        Math.min(SNAP_MAX_MS, 290 + distRatio * 130 - speedFactor * 75)
+      )
+    );
+
+    activeEl.style.setProperty("--dm-swipe-snap-ms", `${snapMs}ms`);
     activeEl.classList.remove("dm-swipe-dragging");
     activeEl.classList.add("dm-swipe-snapping");
     if (neighborEl) {
+      neighborEl.style.setProperty("--dm-swipe-snap-ms", `${snapMs}ms`);
       neighborEl.classList.remove("dm-swipe-dragging");
       neighborEl.classList.add("dm-swipe-snapping");
     }
@@ -3755,159 +3792,147 @@ function filterHelpGuide(resetScroll = false) {
       finalize(allowCommit);
     };
 
-    const fallbackTimer = setTimeout(
-      () => completeSnap(true),
-      SNAP_FALLBACK_MS
-    );
+    const fallbackTimer = setTimeout(() => completeSnap(true), snapMs + 70);
     activeEl.addEventListener("transitionend", onTransitionEnd);
     snapCleanup = completeSnap;
   }
 
-  swipeArea.addEventListener(
-    "touchstart",
-    (e) => {
-      if (snapCleanup) abortActiveDragAndSnap(true);
-      drag = null;
+  swipeArea.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch") return;
+
+    if (drag && drag.pointerId !== e.pointerId) {
+      finishDrag(true);
+      return;
+    }
+
+    if (snapCleanup) abortActiveDragAndSnap(true);
+    drag = null;
+
+    if (hasBlockingOverlay() || isActiveLearnQuiz()) return;
+
+    if (
+      e.clientX <= EDGE_GUARD_PX ||
+      e.clientX >= window.innerWidth - EDGE_GUARD_PX
+    ) {
+      return;
+    }
+
+    if (isInsideHorizontalScroller(e.target)) return;
+
+    const activeId = viewOrder.find((view) =>
+      document.getElementById("view-" + view)?.classList.contains("active")
+    );
+    const activeIndex = viewOrder.indexOf(activeId);
+    if (activeIndex === -1) return;
+
+    const activeEl = document.getElementById("view-" + activeId);
+    if (!activeEl) return;
+
+    const now = performance.now();
+    drag = {
+      pointerId: e.pointerId,
+      captured: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastTs: now,
+      vx: 0,
+      axis: null, // null | "x" | "y"
+      activeId,
+      activeIndex,
+      activeEl,
+      neighborId: null,
+      neighborEl: null,
+      neighborDir: 0,
+      pageWidth: 0,
+      pageHeight: 0,
+      pageTop: 0,
+      pageLeft: 0,
+      stride: 0,
+      pendingDx: 0,
+      currentDx: 0,
+      previewTabId: activeId,
+      rafId: null,
+    };
+  });
+
+  swipeArea.addEventListener("pointermove", (e) => {
+    if (!drag || drag.pointerId !== e.pointerId || drag.axis === "y") return;
+
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+
+    if (drag.axis === null) {
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      if (absX < AXIS_LOCK_PX && absY < AXIS_LOCK_PX) return;
 
       if (
-        e.touches.length !== 1 ||
         hasBlockingOverlay() ||
-        isActiveLearnQuiz()
+        isActiveLearnQuiz() ||
+        swipeArea.querySelector(".dm-overscroll-dragging") ||
+        absX <= absY * AXIS_RATIO
       ) {
+        drag.axis = "y";
         return;
       }
 
-      const touch = e.touches[0];
-      if (
-        touch.clientX <= EDGE_GUARD_PX ||
-        touch.clientX >= window.innerWidth - EDGE_GUARD_PX
-      ) {
-        return;
-      }
-
-      if (isInsideHorizontalScroller(e.target)) return;
-
-      const activeId = viewOrder.find((view) =>
-        document.getElementById("view-" + view)?.classList.contains("active")
+      const pageWidth = activeElWidth(drag.activeEl);
+      const pageHeight = drag.activeEl.offsetHeight || containerEl.clientHeight;
+      const pageLeft = drag.activeEl.offsetLeft;
+      const pageTop = drag.activeEl.offsetTop;
+      const rightPad = Math.max(
+        0,
+        containerEl.clientWidth - pageWidth - pageLeft
       );
-      const activeIndex = viewOrder.indexOf(activeId);
-      if (activeIndex === -1) return;
+      const gap = Math.max(16, rightPad + 4);
 
-      const activeEl = document.getElementById("view-" + activeId);
-      if (!activeEl) return;
+      drag.axis = "x";
+      drag.pageWidth = pageWidth;
+      drag.pageHeight = pageHeight;
+      drag.pageLeft = pageLeft;
+      drag.pageTop = pageTop;
+      drag.stride = pageWidth + gap;
 
-      const now = performance.now();
-      drag = {
-        startX: touch.clientX,
-        startY: touch.clientY,
-        lastX: touch.clientX,
-        lastTs: now,
-        vx: 0,
-        axis: null, // null | "x" | "y"
-        activeId,
-        activeIndex,
-        activeEl,
-        neighborId: null,
-        neighborEl: null,
-        neighborDir: 0,
-        pageWidth: 0,
-        pageHeight: 0,
-        pageTop: 0,
-        pageLeft: 0,
-        stride: 0,
-        pendingDx: 0,
-        currentDx: 0,
-        previewTabId: activeId,
-        rafId: null,
-      };
-    },
-    { passive: true }
-  );
+      try {
+        swipeArea.setPointerCapture(e.pointerId);
+        drag.captured = true;
+      } catch (_) {}
 
-  swipeArea.addEventListener(
-    "touchmove",
-    (e) => {
-      if (!drag || drag.axis === "y") return;
-      if (e.touches.length !== 1) {
-        finishDrag(true);
-        return;
-      }
+      containerEl.classList.add("dm-swipe-gesturing");
+      drag.activeEl.classList.add("dm-swipe-active", "dm-swipe-dragging");
+      drag.activeEl.classList.remove("dm-swipe-snapping");
+    }
 
-      const touch = e.touches[0];
-      const dx = touch.clientX - drag.startX;
-      const dy = touch.clientY - drag.startY;
+    const now = performance.now();
+    const dt = now - drag.lastTs;
+    if (dt >= 4) {
+      const instVx = (e.clientX - drag.lastX) / dt;
+      drag.vx = drag.vx * 0.45 + instVx * 0.55;
+      drag.lastX = e.clientX;
+      drag.lastTs = now;
+    }
 
-      if (drag.axis === null) {
-        const absX = Math.abs(dx);
-        const absY = Math.abs(dy);
-        if (absX < AXIS_LOCK_PX && absY < AXIS_LOCK_PX) return;
-
-        if (
-          hasBlockingOverlay() ||
-          isActiveLearnQuiz() ||
-          swipeArea.querySelector(".dm-overscroll-dragging") ||
-          absX <= absY * AXIS_RATIO
-        ) {
-          drag.axis = "y";
-          return;
-        }
-
-        const pageWidth = activeElWidth(drag.activeEl);
-        const pageHeight =
-          drag.activeEl.offsetHeight || containerEl.clientHeight;
-        const pageLeft = drag.activeEl.offsetLeft;
-        const pageTop = drag.activeEl.offsetTop;
-        const rightPad = Math.max(
-          0,
-          containerEl.clientWidth - pageWidth - pageLeft
-        );
-        const gap = Math.max(16, rightPad + 4);
-
-        drag.axis = "x";
-        drag.pageWidth = pageWidth;
-        drag.pageHeight = pageHeight;
-        drag.pageLeft = pageLeft;
-        drag.pageTop = pageTop;
-        drag.stride = pageWidth + gap;
-
-        containerEl.classList.add("dm-swipe-gesturing");
-        drag.activeEl.classList.add("dm-swipe-active", "dm-swipe-dragging");
-        drag.activeEl.classList.remove("dm-swipe-snapping");
-      }
-
-      if (e.cancelable) e.preventDefault();
-
-      const now = performance.now();
-      const dt = now - drag.lastTs;
-      if (dt >= 4) {
-        const instVx = (touch.clientX - drag.lastX) / dt;
-        drag.vx = drag.vx * 0.35 + instVx * 0.65;
-        drag.lastX = touch.clientX;
-        drag.lastTs = now;
-      }
-
-      drag.pendingDx = dx;
-      if (drag.rafId === null) {
-        const currentDrag = drag;
-        currentDrag.rafId = requestAnimationFrame(() => {
-          currentDrag.rafId = null;
-          if (!drag || drag !== currentDrag || drag.axis !== "x") return;
-          applyDragFrame(currentDrag);
-        });
-      }
-    },
-    { passive: false }
-  );
+    drag.pendingDx = dx;
+    if (drag.rafId === null) {
+      const currentDrag = drag;
+      currentDrag.rafId = requestAnimationFrame(() => {
+        currentDrag.rafId = null;
+        if (!drag || drag !== currentDrag || drag.axis !== "x") return;
+        applyDragFrame(currentDrag);
+      });
+    }
+  });
 
   function activeElWidth(el) {
     return el.offsetWidth || containerEl.clientWidth || window.innerWidth;
   }
 
-  swipeArea.addEventListener("touchend", () => finishDrag(false), {
-    passive: true,
+  swipeArea.addEventListener("pointerup", (e) => {
+    if (drag && drag.pointerId === e.pointerId) finishDrag(false);
   });
-  swipeArea.addEventListener("touchcancel", () => finishDrag(true), {
-    passive: true,
+  swipeArea.addEventListener("pointercancel", (e) => {
+    if (drag && drag.pointerId === e.pointerId) finishDrag(true);
   });
 
   // Cancel in-flight snap immediately if user taps the bottom dock directly
@@ -5787,6 +5812,10 @@ function resetCurrentView() {
       if (!container || container.offsetParent === null) return;
       if (hasNestedVerticalScroller(e.target, container)) return;
 
+      if (container.style.overscrollBehaviorY !== "none") {
+        container.style.overscrollBehaviorY = "none";
+      }
+
       const touch = e.touches[0];
       state = {
         container,
@@ -5890,6 +5919,16 @@ function resetCurrentView() {
         }
       }
 
+      const leftEdge =
+        (state.edge === "top" && c.scrollTop > 1) ||
+        (state.edge === "bottom" &&
+          c.scrollTop + c.clientHeight < c.scrollHeight - 2);
+
+      if (leftEdge) {
+        releaseStretch(false);
+        return;
+      }
+
       const rawPull =
         state.edge === "top"
           ? touch.clientY - state.edgeAnchorY - DEADZONE_PX
@@ -5905,8 +5944,6 @@ function resetCurrentView() {
         state.edgeAnchorY = touch.clientY;
         return;
       }
-
-      e.preventDefault();
 
       if (!state.hapticFired && rawPull >= HAPTIC_THRESHOLD_PX) {
         state.hapticFired = true;
@@ -5925,7 +5962,7 @@ function resetCurrentView() {
         applyStretchScale(state.targets, state.anchorViewportY, 1 + stretch);
       });
     },
-    { passive: false }
+    { passive: true }
   );
 
   document.addEventListener("touchend", () => releaseStretch(false), {
