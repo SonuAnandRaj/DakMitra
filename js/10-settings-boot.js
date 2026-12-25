@@ -184,6 +184,8 @@ function clearAppCache() {
       }
       localStorage.removeItem("dakmitra_approvals_cache_pending");
       localStorage.removeItem("dakmitra_approvals_cache_resolved");
+      localStorage.removeItem("dakmitra_ai_search_cache");
+      if (typeof aiMemoryCache !== "undefined") aiMemoryCache = {};
       clearAllCachedRecordHistories();
 
       if (typeof membersDirectoryData !== "undefined") {

@@ -3034,10 +3034,76 @@ function scheduleSearchHistoryCommit(delayMs = 1200) {
 })();
 
 // --- ONLINE AI FALLBACK SEARCH ---
+const AI_CACHE_STORAGE_KEY = "dakmitra_ai_search_cache";
+const AI_CACHE_MAX_ENTRIES = 40;
+const AI_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 let aiSearchDebounceTimer = null;
 let aiActiveAbortController = null;
 let aiMemoryCache = {};
 let aiLatestRequestId = 0;
+
+function readPersistentAiCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(AI_CACHE_STORAGE_KEY));
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function getCachedAiEstimation(query) {
+  const key = String(query || "")
+    .trim()
+    .toLowerCase();
+  if (!key) return null;
+
+  if (Array.isArray(aiMemoryCache[key]) && aiMemoryCache[key].length > 0) {
+    return aiMemoryCache[key];
+  }
+
+  const store = readPersistentAiCache();
+  const entry = store[key];
+  if (
+    entry &&
+    Array.isArray(entry.results) &&
+    entry.results.length > 0 &&
+    Date.now() - Number(entry.ts || 0) < AI_CACHE_TTL_MS
+  ) {
+    aiMemoryCache[key] = entry.results;
+    return entry.results;
+  }
+  return null;
+}
+
+function setCachedAiEstimation(query, results) {
+  const key = String(query || "")
+    .trim()
+    .toLowerCase();
+  if (!key || !Array.isArray(results) || results.length === 0) return;
+
+  aiMemoryCache[key] = results;
+  try {
+    const store = readPersistentAiCache();
+    const now = Date.now();
+    store[key] = { ts: now, results };
+
+    const entries = Object.entries(store)
+      .filter(
+        ([, val]) =>
+          val &&
+          Array.isArray(val.results) &&
+          now - Number(val.ts || 0) < AI_CACHE_TTL_MS
+      )
+      .sort((a, b) => Number(b[1].ts || 0) - Number(a[1].ts || 0))
+      .slice(0, AI_CACHE_MAX_ENTRIES);
+
+    localStorage.setItem(
+      AI_CACHE_STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(entries))
+    );
+  } catch (_) {}
+}
 
 function triggerInlineAiBelowResults(query) {
   const footerBox = document.getElementById("ask-ai-footer-box");
@@ -3147,6 +3213,12 @@ function scheduleAutoAiSearch(query, immediate = false) {
   const container = document.getElementById("ai-search-results-container");
   if (!container) return;
 
+  const cachedHit = getCachedAiEstimation(query);
+  if (cachedHit) {
+    renderAiEstimationCards(query.trim(), cachedHit);
+    return;
+  }
+
   if (!navigator.onLine) {
     showOfflineToast("AI lookup requires internet.", true);
     container.innerHTML = `
@@ -3174,78 +3246,32 @@ function scheduleAutoAiSearch(query, immediate = false) {
   );
 }
 
-function buildDivisionOfficeDirectoryContext(query) {
-  const officeGroups = new Map();
+function buildDeliveryOfficesListContext() {
+  const officeMap = new Map();
 
-  cachedPostOffices.forEach((row) => {
-    const off = String(row.Office || "").trim();
-    const pin = String(row.Pin || "N/A").trim();
-    const addr = String(row.Address || "").trim();
-    if (!off) return;
-
-    if (!officeGroups.has(off)) {
-      officeGroups.set(off, { pin, localities: [] });
-    }
-    if (addr) {
-      officeGroups.get(off).localities.push(addr);
-    }
-  });
-
-  const qLower = query.toLowerCase().trim();
-  const qPrefix = qLower.slice(0, 3);
-
-  const summaryLines = [];
-  officeGroups.forEach((info, officeName) => {
-    const sortedLocs = [...info.localities].sort((a, b) => {
-      const aMatch = a.toLowerCase().startsWith(qPrefix) ? -1 : 0;
-      const bMatch = b.toLowerCase().startsWith(qPrefix) ? -1 : 0;
-      return aMatch - bMatch;
+  if (
+    Array.isArray(cachedDeliveryOffices) &&
+    cachedDeliveryOffices.length > 0
+  ) {
+    cachedDeliveryOffices.forEach((d) => {
+      if (!d || d.is_home_hub) return;
+      const off = String(d.office_name || "").trim();
+      const pin = d.pin ? String(d.pin).trim() : "N/A";
+      if (off && !officeMap.has(off.toLowerCase())) {
+        officeMap.set(off.toLowerCase(), `- ${off} (${pin})`);
+      }
     });
-    const sampleStr = sortedLocs.slice(0, 18).join(", ");
-    summaryLines.push(
-      `- Delivery Office: "${officeName}" (PIN: ${info.pin}) -> Serves areas/BOs: [${sampleStr}]`
-    );
-  });
-
-  return summaryLines.join("\n");
-}
-
-async function fetchVillageGeoContext(query, signal) {
-  const cleanQuery = query
-    .replace(/\b(BO|SO|HO|PO|vill|village|gram)\b/gi, "")
-    .trim();
-
-  const geoHints = [];
-
-  try {
-    const postRes = await fetch(
-      `https://api.postalpincode.in/postoffice/${encodeURIComponent(
-        cleanQuery
-      )}`,
-      { signal }
-    );
-    if (postRes.ok) {
-      const postData = await postRes.json();
-      const offices = postData?.[0]?.PostOffice || [];
-
-      const localOffices = offices.filter(
-        (o) =>
-          /mirzapur|sonbhadra|sonebhadra|bhadohi|varanasi/i.test(
-            o.District || ""
-          ) || /^231/.test(String(o.Pincode || ""))
-      );
-
-      localOffices.forEach((o) => {
-        geoHints.push(
-          `Official India Post Database Match: Office/Branch "${o.Name}" (${o.BranchType}) | Block: ${o.Block} | District: ${o.District} | PIN Code: ${o.Pincode}`
-        );
-      });
-    }
-  } catch (e) {
-    if (e.name === "AbortError") throw e;
+  } else if (Array.isArray(cachedPostOffices)) {
+    cachedPostOffices.forEach((row) => {
+      const off = String(row.Office || "").trim();
+      const pin = row.Pin ? String(row.Pin).trim() : "N/A";
+      if (off && !officeMap.has(off.toLowerCase())) {
+        officeMap.set(off.toLowerCase(), `- ${off} (${pin})`);
+      }
+    });
   }
 
-  return geoHints;
+  return Array.from(officeMap.values()).sort().join("\n");
 }
 
 async function executeAiOfficeEstimation(query) {
@@ -3256,11 +3282,11 @@ async function executeAiOfficeEstimation(query) {
   if (aiBtn) aiBtn.classList.add("loading");
 
   const exactUserQuery = query.trim();
-  const cacheKey = exactUserQuery.toLowerCase();
+  const cachedResults = getCachedAiEstimation(exactUserQuery);
 
-  if (aiMemoryCache[cacheKey]) {
+  if (cachedResults) {
     if (aiBtn) aiBtn.classList.remove("loading");
-    renderAiEstimationCards(exactUserQuery, aiMemoryCache[cacheKey]);
+    renderAiEstimationCards(exactUserQuery, cachedResults);
     return;
   }
 
@@ -3312,13 +3338,7 @@ async function executeAiOfficeEstimation(query) {
   aiActiveAbortController = new AbortController();
 
   try {
-    const geoHints = await fetchVillageGeoContext(
-      exactUserQuery,
-      aiActiveAbortController.signal
-    );
-
-    const divisionDirectoryContext =
-      buildDivisionOfficeDirectoryContext(exactUserQuery);
+    const deliveryOfficesList = buildDeliveryOfficesListContext();
 
     await ensureSupabaseReady();
     const { data, error } = await supabaseClient.functions.invoke(
@@ -3326,8 +3346,7 @@ async function executeAiOfficeEstimation(query) {
       {
         body: {
           query: exactUserQuery,
-          geoHints,
-          divisionContext: divisionDirectoryContext,
+          deliveryOffices: deliveryOfficesList,
         },
       }
     );
@@ -3399,18 +3418,38 @@ async function executeAiOfficeEstimation(query) {
         return;
       }
 
-      throw new Error(errMsg);
+      const apiErr = new Error(errMsg);
+      apiErr.isOverloaded = httpStatus === 503 || errCode === "AI_OVERLOADED";
+      throw apiErr;
     }
 
     if (data?.quota && typeof applyServerAiQuotaResult === "function") {
       applyServerAiQuotaResult(data.quota);
     }
 
-    const rawText = data?.text || "[]";
-    const jsonMatch = rawText.match(/\[[\s\S]*\]/);
-    const parsedResults = jsonMatch ? JSON.parse(jsonMatch[0]) : [];
+    const rawText = String(data?.text || "[]")
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
 
-    aiMemoryCache[cacheKey] = parsedResults;
+    let parsedResults = [];
+    try {
+      const parsed = JSON.parse(rawText);
+      if (Array.isArray(parsed)) parsedResults = parsed;
+      else if (parsed && typeof parsed === "object") parsedResults = [parsed];
+    } catch (_) {
+      const jsonMatch = rawText.match(/\[[\s\S]*\]/);
+      if (jsonMatch) {
+        try {
+          const arr = JSON.parse(jsonMatch[0]);
+          if (Array.isArray(arr)) parsedResults = arr;
+        } catch (__) {}
+      }
+    }
+
+    if (parsedResults.length > 0) {
+      setCachedAiEstimation(exactUserQuery, parsedResults);
+    }
 
     if (aiBtn) aiBtn.classList.remove("loading");
     renderAiEstimationCards(exactUserQuery, parsedResults);
@@ -3419,13 +3458,16 @@ async function executeAiOfficeEstimation(query) {
     if (err.name === "AbortError" || thisRequestId !== aiLatestRequestId)
       return;
     if (container) {
+      const isBusy = Boolean(err?.isOverloaded);
+      const msgColor = isBusy ? "var(--accent)" : "#ef4444";
+      const msgText = isBusy
+        ? "⏳ AI servers are temporarily busy. Wait a few seconds and tap Retry (no daily quota used)."
+        : `⚠️ AI Lookup Error: ${err.message}`;
       container.innerHTML = `
           <ul class="list-container">
-            <li class="list-empty" style="margin-top:0; gap:8px;">
-              <span style="color:#ef4444;">⚠️ AI Lookup Error: ${escapeHTML(
-                err.message
-              )}</span>
-              <button type="button" class="toolbar-btn" style="background:var(--input-bg);" onclick="scheduleAutoAiSearch('${escapeForOnclick(
+            <li class="list-empty" style="margin-top:0; gap:10px;">
+              <span style="color:${msgColor};">${escapeHTML(msgText)}</span>
+              <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="scheduleAutoAiSearch('${escapeForOnclick(
                 exactUserQuery
               )}', true)">🔄 Retry AI Search</button>
             </li>
