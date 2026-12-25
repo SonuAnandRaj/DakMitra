@@ -1426,12 +1426,17 @@ async function renderRefViewerSpreadsheet(blob, seq) {
   applyExcelZoomUI(false);
 }
 
+function getActiveExcelScrollTarget() {
+  return (
+    document.getElementById("refv-active-excel-mark") ||
+    document.getElementById("refv-active-excel-cell")
+  );
+}
+
 function applyExcelZoomUI(preserveFocus = true) {
   const vp = document.getElementById("refv-viewport");
   const table = vp?.querySelector(".refv-excel-table");
-  const activeCell = preserveFocus
-    ? document.getElementById("refv-active-excel-cell")
-    : null;
+  const activeCell = preserveFocus ? getActiveExcelScrollTarget() : null;
   const prevRatio =
     preserveFocus && !activeCell ? captureRefViewportCenterRatio() : null;
 
@@ -1484,7 +1489,29 @@ function expandRefViewerExcelRows() {
   renderActiveExcelSheet();
 }
 
-function highlightCellTextHTML(rawText, query, isActiveMatch, phoneticMode) {
+function findPhoneticCellSegments(rawText, qPhon) {
+  const str = String(rawText ?? "");
+  if (!str || !qPhon) return [];
+  const hits = [];
+  const re = /[^,;\r\n]+/g;
+  let m;
+  while ((m = re.exec(str)) !== null) {
+    const rawSeg = m[0];
+    const leadWs = rawSeg.match(/^\s*/)[0].length;
+    const trimmed = rawSeg.trim();
+    if (!trimmed) continue;
+    const segPhon = postalPhoneticKey(trimmed);
+    if (segPhon && (segPhon === qPhon || segPhon.includes(qPhon))) {
+      hits.push({
+        start: m.index + leadWs,
+        end: m.index + leadWs + trimmed.length,
+      });
+    }
+  }
+  return hits;
+}
+
+function highlightCellTextHTML(rawText, query, activeOccIdx, phoneticMode) {
   const str = String(rawText ?? "");
   if (!query) return escapeHTML(str);
 
@@ -1496,21 +1523,47 @@ function highlightCellTextHTML(rawText, query, isActiveMatch, phoneticMode) {
 
     let out = "";
     let pos = 0;
+    let occ = 0;
     while (idx !== -1) {
+      const isActive = occ === activeOccIdx;
       out += escapeHTML(str.slice(pos, idx));
-      out += `<mark class="refv-mark${
-        isActiveMatch ? " is-active" : ""
-      }">${escapeHTML(str.slice(idx, idx + query.length))}</mark>`;
+      out += `<mark${
+        isActive ? ' id="refv-active-excel-mark"' : ""
+      } class="refv-mark${isActive ? " is-active" : ""}">${escapeHTML(
+        str.slice(idx, idx + query.length)
+      )}</mark>`;
       pos = idx + query.length;
+      occ++;
       idx = lower.indexOf(qLower, pos);
     }
     out += escapeHTML(str.slice(pos));
     return out;
   }
 
-  return `<mark class="refv-mark${
-    isActiveMatch ? " is-active" : ""
-  }">${escapeHTML(str)}</mark>`;
+  const qPhon = postalPhoneticKey(query);
+  const segHits = qPhon ? findPhoneticCellSegments(str, qPhon) : [];
+  if (segHits.length > 0) {
+    let out = "";
+    let pos = 0;
+    for (let i = 0; i < segHits.length; i++) {
+      const seg = segHits[i];
+      const isActive = i === activeOccIdx;
+      out += escapeHTML(str.slice(pos, seg.start));
+      out += `<mark${
+        isActive ? ' id="refv-active-excel-mark"' : ""
+      } class="refv-mark${isActive ? " is-active" : ""}">${escapeHTML(
+        str.slice(seg.start, seg.end)
+      )}</mark>`;
+      pos = seg.end;
+    }
+    out += escapeHTML(str.slice(pos));
+    return out;
+  }
+
+  const isActive = activeOccIdx >= 0;
+  return `<mark${
+    isActive ? ' id="refv-active-excel-mark"' : ""
+  } class="refv-mark${isActive ? " is-active" : ""}">${escapeHTML(str)}</mark>`;
 }
 
 function renderActiveExcelSheet() {
@@ -1594,11 +1647,12 @@ function renderActiveExcelSheet() {
         activeMatch.sheetIdx === refViewerState.excelActiveSheet &&
         activeMatch.rowIdx === 0 &&
         activeMatch.colIdx === c;
+      const activeOcc = isAct ? activeMatch.occIdx ?? 0 : -1;
       headHtml += `<th${isAct ? ' id="refv-active-excel-cell"' : ""} class="${
         isAct ? "refv-cell-hit-active" : isHit ? "refv-cell-hit" : ""
       }">${
         isHit
-          ? highlightCellTextHTML(colLabel, q, isAct, phon)
+          ? highlightCellTextHTML(colLabel, q, activeOcc, phon)
           : escapeHTML(colLabel)
       }</th>`;
     } else {
@@ -1624,11 +1678,12 @@ function renderActiveExcelSheet() {
         activeMatch.sheetIdx === refViewerState.excelActiveSheet &&
         activeMatch.rowIdx === rIdx &&
         activeMatch.colIdx === c;
+      const activeOcc = isAct ? activeMatch.occIdx ?? 0 : -1;
       const cls = isAct ? "refv-cell-hit-active" : isHit ? "refv-cell-hit" : "";
       bodyHtml += `<td${
         isAct ? ' id="refv-active-excel-cell"' : ""
       } class="${cls}">${
-        isHit ? highlightCellTextHTML(val, q, isAct, phon) : escapeHTML(val)
+        isHit ? highlightCellTextHTML(val, q, activeOcc, phon) : escapeHTML(val)
       }</td>`;
     }
     bodyHtml += `</tr>`;
@@ -1638,13 +1693,23 @@ function renderActiveExcelSheet() {
   const moreHtml =
     remaining > 0
       ? `<div style="padding: 12px; text-align: center;">
-           <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="expandRefViewerExcelRows()">
-             Show More Rows (${remaining} remaining)
-           </button>
-         </div>`
+             <button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="expandRefViewerExcelRows()">
+               Show More Rows (${remaining} remaining)
+             </button>
+           </div>`
       : "";
 
+  const sameSheet =
+    vp.dataset.sheetIdx === String(refViewerState.excelActiveSheet);
+  const prevTop = sameSheet ? vp.scrollTop : 0;
+  const prevLeft = sameSheet ? vp.scrollLeft : 0;
+
+  vp.dataset.sheetIdx = String(refViewerState.excelActiveSheet);
   vp.innerHTML = `<table class="refv-excel-table" style="--refv-excel-scale: ${refViewerState.excelZoom};"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table>${moreHtml}`;
+  if (sameSheet) {
+    vp.scrollTop = prevTop;
+    vp.scrollLeft = prevLeft;
+  }
 }
 
 // --- 8. IMAGE & FALLBACK VIEWERS ---
@@ -1766,22 +1831,43 @@ function searchExcelMatches(query, usePhonetic = false) {
   const qPhon = usePhonetic ? postalPhoneticKey(query) : "";
   if (usePhonetic && qPhon.length < 3) return [];
 
+  const MAX_MATCHES = 500;
   const matches = [];
   for (let sIdx = 0; sIdx < refViewerState.excelSheets.length; sIdx++) {
     const rows = refViewerState.excelSheets[sIdx].rows || [];
     for (let rIdx = 0; rIdx < rows.length; rIdx++) {
       const row = rows[rIdx] || [];
       for (let cIdx = 0; cIdx < row.length; cIdx++) {
-        const val = String(row[cIdx] ?? "").trim();
-        if (!val) continue;
+        const rawVal = String(row[cIdx] ?? "");
+        if (!rawVal.trim()) continue;
         if (!usePhonetic) {
-          if (val.toLowerCase().includes(qLower)) {
-            matches.push({ sheetIdx: sIdx, rowIdx: rIdx, colIdx: cIdx });
+          const valLower = rawVal.toLowerCase();
+          let pos = valLower.indexOf(qLower);
+          let occ = 0;
+          while (pos !== -1) {
+            matches.push({
+              sheetIdx: sIdx,
+              rowIdx: rIdx,
+              colIdx: cIdx,
+              occIdx: occ++,
+            });
+            if (matches.length >= MAX_MATCHES) return matches;
+            pos = valLower.indexOf(qLower, pos + qLower.length);
           }
         } else {
-          const valPhon = postalPhoneticKey(val);
+          const valPhon = postalPhoneticKey(rawVal);
           if (valPhon && (valPhon === qPhon || valPhon.includes(qPhon))) {
-            matches.push({ sheetIdx: sIdx, rowIdx: rIdx, colIdx: cIdx });
+            const segs = findPhoneticCellSegments(rawVal, qPhon);
+            const segCount = Math.max(1, segs.length);
+            for (let occ = 0; occ < segCount; occ++) {
+              matches.push({
+                sheetIdx: sIdx,
+                rowIdx: rIdx,
+                colIdx: cIdx,
+                occIdx: occ,
+              });
+              if (matches.length >= MAX_MATCHES) return matches;
+            }
           }
         }
       }
@@ -1899,9 +1985,9 @@ function scrollToActiveRefViewerMatch() {
     }
     renderActiveExcelSheet();
     requestAnimationFrame(() => {
-      const cell = document.getElementById("refv-active-excel-cell");
-      if (cell) {
-        centerElementInRefViewport(cell, true);
+      const target = getActiveExcelScrollTarget();
+      if (target) {
+        centerElementInRefViewport(target, true);
       }
     });
   }
@@ -1977,7 +2063,7 @@ function ensureRefViewerPinchGestures(vp) {
           : captureRefViewportCenterRatio();
       } else if (k === "excel" || k === "csv") {
         startZoom = refViewerState.excelZoom;
-        startRatio = document.getElementById("refv-active-excel-cell")
+        startRatio = getActiveExcelScrollTarget()
           ? null
           : captureRefViewportCenterRatio();
       } else if (k === "image") {
@@ -2023,8 +2109,8 @@ function ensureRefViewerPinchGestures(vp) {
           if (table) table.style.setProperty("--refv-excel-scale", String(z));
           const zoomLbl = document.getElementById("refv-zoom-label");
           if (zoomLbl) zoomLbl.textContent = `${Math.round(z * 100)}%`;
-          const activeCell = document.getElementById("refv-active-excel-cell");
-          if (activeCell) centerElementInRefViewport(activeCell, false);
+          const activeTarget = getActiveExcelScrollTarget();
+          if (activeTarget) centerElementInRefViewport(activeTarget, false);
           else if (startRatio) restoreRefViewportCenterRatio(startRatio);
         } else if (k === "image") {
           refViewerState.imgZoom = z;
@@ -2050,8 +2136,8 @@ function ensureRefViewerPinchGestures(vp) {
     if (k === "pdf") {
       applyPdfZoomToSlots();
     } else if (k === "excel" || k === "csv") {
-      const activeCell = document.getElementById("refv-active-excel-cell");
-      if (activeCell) centerElementInRefViewport(activeCell, false);
+      const activeTarget = getActiveExcelScrollTarget();
+      if (activeTarget) centerElementInRefViewport(activeTarget, false);
       refViewerState.isZooming = false;
     } else if (k === "image") {
       document.getElementById("refv-img-el")?.classList.remove("is-pinching");
