@@ -10978,16 +10978,6 @@ mark.refv-mark.is-active {
   z-index: 4;
 }
 
-.crm-sheet-handle {
-  display: none;
-  width: 38px;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.45);
-  margin: -6px auto 2px;
-  flex-shrink: 0;
-}
-
 /* Spotlight & Badge Stage */
 .crm-stage {
   position: relative;
@@ -11368,28 +11358,8 @@ mark.refv-mark.is-active {
   color: #94a3b8;
 }
 
-/* Mobile Bottom-Sheet Docking (Android Priority) */
+/* Mobile Bottom-Sheet Sizing (reuses global 02-components.css sheet & handle) */
 @media (max-width: 600px) {
-  #contrib-reward-modal-overlay {
-    align-items: flex-end;
-    padding: 0;
-  }
-
-  .contrib-reward-card {
-    width: 100%;
-    max-width: 100%;
-    border-radius: 24px 24px 0 0;
-    border-left: none;
-    border-right: none;
-    border-bottom: none;
-    padding: 16px 16px calc(18px + env(safe-area-inset-bottom, 0px));
-    max-height: 90dvh;
-  }
-
-  .crm-sheet-handle {
-    display: block;
-  }
-
   .crm-stage {
     height: 136px;
   }
