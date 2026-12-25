@@ -6501,3 +6501,245 @@ function resetCurrentView() {
   });
   window.addEventListener("blur", () => releaseStretch(true));
 })();
+
+// --- AUTOMATIC BUTTON TEXT AUTO-FIT (SMALL PHONES & LARGE ANDROID SYSTEM FONTS) ---
+(function initAutoFitButtonText() {
+  const FIT_BTN_SELECTOR = [
+    ".dm-btn",
+    ".btn-save-profile",
+    ".btn:not(.search-action-btn)",
+    ".auth-segmented-tabs .tab-btn",
+    ".contrib-guide-pill",
+    ".learn-lb-sort-pill",
+    ".learn-nav-btn",
+    ".batch-ref-picker-btn",
+    ".directory-floating-bar .toolbar-btn",
+    ".lightbox-pill-btn",
+    ".search-office-btn",
+    ".ask-ai-bottom-btn",
+  ].join(", ");
+
+  const measureRange = document.createRange();
+  let fitTimer = null;
+  let fitRafId = null;
+  const pendingRoots = new Set();
+
+  function measureButtonOverflowPx(btn, padL, padR) {
+    let overflow = Math.max(0, btn.scrollWidth - btn.clientWidth);
+
+    const bRect = btn.getBoundingClientRect();
+    const tScale = btn.offsetWidth > 0 ? bRect.width / btn.offsetWidth : 1;
+    const safeLeft = bRect.left + padL * tScale;
+    const safeRight = bRect.right - padR * tScale;
+    const safeWidth = Math.max(16, safeRight - safeLeft);
+
+    if (btn.childNodes.length > 0) {
+      try {
+        measureRange.selectNodeContents(btn);
+        const rRect = measureRange.getBoundingClientRect();
+        if (rRect.width > 0) {
+          const rangeOver =
+            Math.max(
+              0,
+              safeLeft - rRect.left,
+              rRect.right - safeRight,
+              rRect.width - safeWidth
+            ) / Math.max(0.1, tScale);
+          if (rangeOver > overflow) overflow = rangeOver;
+        }
+      } catch (_) {}
+    }
+
+    const spans = btn.querySelectorAll("span");
+    for (let i = 0; i < spans.length; i++) {
+      const s = spans[i];
+      if (s.clientWidth > 0 && s.scrollWidth > s.clientWidth + 1) {
+        const spanOver = s.scrollWidth - s.clientWidth;
+        if (spanOver > overflow) overflow = spanOver;
+      }
+    }
+
+    return overflow;
+  }
+
+  function restoreOriginalFontSize(btn) {
+    if (btn.dataset.dmOrigFs === undefined) {
+      btn.dataset.dmOrigFs = btn.style.getPropertyValue("font-size") || "";
+      btn.dataset.dmOrigFsPri =
+        btn.style.getPropertyPriority("font-size") || "";
+    }
+    if (btn.dataset.dmOrigFs) {
+      btn.style.setProperty(
+        "font-size",
+        btn.dataset.dmOrigFs,
+        btn.dataset.dmOrigFsPri
+      );
+    } else {
+      btn.style.removeProperty("font-size");
+    }
+    btn.classList.remove("dm-btn-ellipsize");
+  }
+
+  function fitSingleButton(btn) {
+    if (!btn || !btn.isConnected) return;
+    const width = btn.offsetWidth;
+    if (width <= 0 || btn.offsetHeight <= 0) return;
+
+    const text = (btn.textContent || "").trim();
+    if (!text) return;
+
+    const sig = `${width}|${text}`;
+    if (btn._dmFitSig === sig) return;
+
+    restoreOriginalFontSize(btn);
+
+    const cs = getComputedStyle(btn);
+    const baseSize = parseFloat(cs.fontSize) || 14;
+    const padL = parseFloat(cs.paddingLeft) || 0;
+    const padR = parseFloat(cs.paddingRight) || 0;
+    const availW = Math.max(20, btn.clientWidth - padL - padR);
+
+    let overflow = measureButtonOverflowPx(btn, padL, padR);
+    if (overflow <= 1) {
+      btn._dmFitSig = sig;
+      return;
+    }
+
+    const minSize = Math.max(9.5, Math.min(10.5, baseSize * 0.72));
+    const neededW = availW + overflow;
+    let size = Math.max(
+      minSize,
+      Math.floor(((baseSize * availW) / neededW) * 2) / 2
+    );
+
+    btn.style.setProperty("font-size", `${size}px`, "important");
+    overflow = measureButtonOverflowPx(btn, padL, padR);
+
+    let guard = 0;
+    while (overflow > 1 && size > minSize && guard < 10) {
+      size = Math.max(minSize, size - 0.5);
+      btn.style.setProperty("font-size", `${size}px`, "important");
+      overflow = measureButtonOverflowPx(btn, padL, padR);
+      guard++;
+    }
+
+    if (overflow > 1) {
+      btn.classList.add("dm-btn-ellipsize");
+    }
+
+    btn._dmFitSig = `${btn.offsetWidth}|${text}`;
+  }
+
+  function fitButtonsInRoot(root = document.body) {
+    if (!root) return;
+    if (root.nodeType === 1 && root.matches?.(FIT_BTN_SELECTOR)) {
+      fitSingleButton(root);
+    }
+    if (typeof root.querySelectorAll === "function") {
+      const list = root.querySelectorAll(FIT_BTN_SELECTOR);
+      for (let i = 0; i < list.length; i++) {
+        fitSingleButton(list[i]);
+      }
+    }
+  }
+
+  function flushPendingFits() {
+    fitRafId = null;
+    const roots = Array.from(pendingRoots);
+    pendingRoots.clear();
+
+    if (roots.includes(document.body)) {
+      fitButtonsInRoot(document.body);
+      return;
+    }
+    for (let i = 0; i < roots.length; i++) {
+      if (roots[i]?.isConnected) fitButtonsInRoot(roots[i]);
+    }
+  }
+
+  function scheduleFitButtons(root = document.body, delayMs = 40) {
+    pendingRoots.add(root || document.body);
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(() => {
+      fitTimer = null;
+      if (fitRafId !== null) return;
+      fitRafId = requestAnimationFrame(flushPendingFits);
+    }, delayMs);
+  }
+
+  window.fitButtonText = (root = document.body) => scheduleFitButtons(root, 0);
+
+  const observer = new MutationObserver((mutations) => {
+    let touchedRoot = null;
+    for (let i = 0; i < mutations.length; i++) {
+      const m = mutations[i];
+      if (m.type === "attributes") {
+        const t = m.target;
+        if (
+          t?.classList?.contains("show") ||
+          t?.classList?.contains("open") ||
+          t?.classList?.contains("active")
+        ) {
+          touchedRoot = t;
+          break;
+        }
+      } else if (m.type === "characterData") {
+        const btn = m.target.parentElement?.closest?.(FIT_BTN_SELECTOR);
+        if (btn) {
+          btn._dmFitSig = "";
+          touchedRoot = btn;
+          break;
+        }
+      } else if (m.type === "childList" && m.addedNodes.length > 0) {
+        const parentBtn = m.target?.closest?.(FIT_BTN_SELECTOR);
+        if (parentBtn) {
+          parentBtn._dmFitSig = "";
+          touchedRoot = parentBtn;
+          break;
+        }
+        for (let j = 0; j < m.addedNodes.length; j++) {
+          const n = m.addedNodes[j];
+          if (
+            n.nodeType === 1 &&
+            (n.matches?.(FIT_BTN_SELECTOR) ||
+              n.querySelector?.(FIT_BTN_SELECTOR))
+          ) {
+            touchedRoot = m.target;
+            break;
+          }
+        }
+        if (touchedRoot) break;
+      }
+    }
+
+    if (touchedRoot) {
+      scheduleFitButtons(touchedRoot, 45);
+    }
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+
+  window.addEventListener("resize", () => {
+    document.querySelectorAll(FIT_BTN_SELECTOR).forEach((btn) => {
+      btn._dmFitSig = "";
+    });
+    scheduleFitButtons(document.body, 80);
+  });
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      document.querySelectorAll(FIT_BTN_SELECTOR).forEach((btn) => {
+        btn._dmFitSig = "";
+      });
+      scheduleFitButtons(document.body, 0);
+    });
+  }
+
+  scheduleFitButtons(document.body, 120);
+})();
