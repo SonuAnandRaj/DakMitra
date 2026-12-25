@@ -1717,17 +1717,533 @@ function renderDirectoryLink(
     return openModals.length > 0 ? openModals[openModals.length - 1] : null;
   }
 
-  function closeModalElement(modalEl) {
+  function isElLoading(id) {
+    return Boolean(
+      document.getElementById(id)?.classList.contains("is-loading")
+    );
+  }
+
+  function isOfficeStaffEditorDirty() {
+    const editActions = document.getElementById("office-modal-edit-actions");
+    if (!editActions || editActions.classList.contains("hidden")) return false;
+    const rec =
+      typeof activeOfficeRecord !== "undefined" && activeOfficeRecord
+        ? activeOfficeRecord
+        : {};
+    const oType =
+      typeof activeOfficeType !== "undefined" ? activeOfficeType : "";
+    const norm = (v) => String(v || "").trim();
+    const valOf = (id) => norm(document.getElementById(id)?.value);
+
+    if (oType === "BO") {
+      return (
+        valOf("crud-bpm-name") !== norm(rec.bpm_name) ||
+        valOf("crud-bpm-contact") !== norm(rec.bpm_contact) ||
+        valOf("crud-abpm-name") !== norm(rec.abpm_name) ||
+        valOf("crud-abpm-contact") !== norm(rec.abpm_contact)
+      );
+    }
+
+    if (
+      oType === "SO" &&
+      (valOf("crud-spm-name") !== norm(rec.spm_name) ||
+        valOf("crud-spm-contact") !== norm(rec.spm_contact))
+    ) {
+      return true;
+    }
+    if (
+      oType === "HO" &&
+      (valOf("crud-pm-name") !== norm(rec.pm_name) ||
+        valOf("crud-pm-contact") !== norm(rec.pm_contact))
+    ) {
+      return true;
+    }
+
+    const readRows = (rowSel, nameSel, contactSel) =>
+      Array.from(document.querySelectorAll(rowSel))
+        .map((r) => ({
+          name: norm(r.querySelector(nameSel)?.value),
+          contact: norm(r.querySelector(contactSel)?.value),
+        }))
+        .filter((x) => x.name || x.contact);
+
+    const origPa =
+      typeof parsePaList === "function"
+        ? parsePaList(rec).map((p) => ({
+            name: norm(p.name),
+            contact: norm(p.contact),
+          }))
+        : [];
+    const origMts =
+      typeof parseMtsList === "function"
+        ? parseMtsList(rec).map((m) => ({
+            name: norm(m.name),
+            contact: norm(m.contact),
+          }))
+        : [];
+
+    const curPa = readRows(".pa-crud-row", ".crud-pa-name", ".crud-pa-contact");
+    const curMts = readRows(
+      ".mts-crud-row",
+      ".crud-mts-name",
+      ".crud-mts-contact"
+    );
+
+    return (
+      JSON.stringify(curPa) !== JSON.stringify(origPa) ||
+      JSON.stringify(curMts) !== JSON.stringify(origMts)
+    );
+  }
+
+  function isSuperadminDbModalDirty() {
+    if (
+      typeof saState === "undefined" ||
+      typeof getActiveDbTableMeta !== "function"
+    ) {
+      return false;
+    }
+    const tMeta = getActiveDbTableMeta();
+    if (!tMeta || tMeta.readonly) return false;
+
+    const isUpdate =
+      saState.dbModalOp === "UPDATE" && Boolean(saState.dbModalRow);
+    const fields = document.querySelectorAll(
+      "#sa-db-modal-fields .sa-db-field"
+    );
+
+    for (const el of fields) {
+      if (el.disabled) continue;
+      const col = el.getAttribute("data-col");
+      const type = el.getAttribute("data-type");
+      const val = el.value;
+
+      if (!isUpdate) {
+        if (val.trim() !== "") return true;
+        continue;
+      }
+
+      const origVal = saState.dbModalRow[col];
+      if (type === "boolean") {
+        const curBool = val === "" ? null : val === "true";
+        const origBool =
+          origVal === true ? true : origVal === false ? false : null;
+        if (curBool !== origBool) return true;
+      } else if (type === "jsonb") {
+        const origStr =
+          origVal === null || origVal === undefined
+            ? ""
+            : JSON.stringify(origVal, null, 2);
+        if (val.trim() !== origStr.trim()) return true;
+      } else if (String(type || "").endsWith("[]")) {
+        const origArr =
+          origVal === null || origVal === undefined
+            ? ""
+            : typeof formatPgArrayInputValue === "function"
+            ? formatPgArrayInputValue(origVal)
+            : String(origVal);
+        if (val.trim() !== origArr.trim()) return true;
+      } else {
+        const origStr =
+          origVal === null || origVal === undefined ? "" : String(origVal);
+        if (val !== origStr) return true;
+      }
+    }
+    return false;
+  }
+
+  // Returns null (safe to close), { busy: true }, or { title, message, confirmText }
+  // Note: mnemonic-editor-modal-overlay handles its own busy/unsaved guard internally.
+  const MODAL_DIRTY_CHECKS = {
+    "edit-record-modal-overlay": () => {
+      if (isElLoading("inline-edit-save-btn")) return { busy: true };
+      if (typeof getInlineEditDirtyState === "function") {
+        const { coreChanged, infoChanged } = getInlineEditDirtyState();
+        if (coreChanged || infoChanged) {
+          return {
+            title: "Discard Record Edits?",
+            message:
+              "You have unsaved changes to this address. Close without saving?",
+          };
+        }
+      }
+      return null;
+    },
+
+    "po-info-modal-overlay": () => {
+      if (
+        (typeof poInfoBusy !== "undefined" && poInfoBusy) ||
+        isElLoading("po-info-save-btn")
+      ) {
+        return { busy: true };
+      }
+      if (
+        typeof activePoInfoRecordId === "undefined" ||
+        !activePoInfoRecordId
+      ) {
+        return null;
+      }
+      const det =
+        typeof getPostOfficeDetail === "function"
+          ? getPostOfficeDetail(activePoInfoRecordId)
+          : null;
+      const origDesc = det?.description || "";
+      const origUrl = det?.maps_url || "";
+      const nextDesc = (
+        document.getElementById("po-info-desc-input")?.value || ""
+      )
+        .trim()
+        .replace(/\s+/g, " ");
+      const rawMap = (
+        document.getElementById("po-info-map-input")?.value || ""
+      ).trim();
+      const parsedMap =
+        typeof normalizePoMapInput === "function"
+          ? normalizePoMapInput(rawMap)
+          : { ok: true, value: rawMap };
+      const nextUrl = parsedMap.ok ? parsedMap.value : rawMap;
+
+      if (nextDesc !== origDesc || nextUrl !== origUrl) {
+        return {
+          title: "Discard Address Info?",
+          message: "Your unsaved description or Google Maps link will be lost.",
+        };
+      }
+      return null;
+    },
+
+    "quick-add-modal-overlay": () => {
+      if (isElLoading("quick-add-save-btn")) return { busy: true };
+      const hasAddr = Boolean(
+        document.getElementById("quick-add-addresses-input")?.value.trim()
+      );
+      const hasDesc = Boolean(
+        document.getElementById("quick-add-batch-description")?.value.trim()
+      );
+      const hasRef =
+        typeof getBatchRefFile === "function" &&
+        Boolean(getBatchRefFile("quick-add"));
+      if (hasAddr || hasDesc || hasRef) {
+        return {
+          title: "Discard Quick-Add Draft?",
+          message:
+            "Your entered addresses, note, or attached file will be cleared.",
+        };
+      }
+      return null;
+    },
+
+    "quick-delete-modal-overlay": () => {
+      if (isElLoading("quick-delete-submit-btn")) return { busy: true };
+      if (
+        typeof activeQuickDeleteSelectedIds !== "undefined" &&
+        activeQuickDeleteSelectedIds.size > 0
+      ) {
+        const cnt = activeQuickDeleteSelectedIds.size;
+        return {
+          title: "Clear Delete Selection?",
+          message: `You have ${cnt} ${
+            cnt === 1 ? "address" : "addresses"
+          } selected for deletion. Close and clear selection?`,
+          confirmText: "Close & Clear",
+        };
+      }
+      return null;
+    },
+
+    "quick-priority-modal-overlay": () => {
+      if (isElLoading("quick-priority-save-btn")) return { busy: true };
+      if (
+        typeof getQuickPriorityDelta === "function" &&
+        getQuickPriorityDelta().totalChanges > 0
+      ) {
+        const cnt = getQuickPriorityDelta().totalChanges;
+        return {
+          title: "Discard Priority Changes?",
+          message: `You have ${cnt} unsaved priority ${
+            cnt === 1 ? "change" : "changes"
+          }. Close without saving?`,
+        };
+      }
+      return null;
+    },
+
+    "quick-verify-modal-overlay": () => {
+      if (isElLoading("quick-verify-save-btn")) return { busy: true };
+      if (
+        typeof getQuickVerifyDelta === "function" &&
+        getQuickVerifyDelta().totalChanges > 0
+      ) {
+        const cnt = getQuickVerifyDelta().totalChanges;
+        return {
+          title: "Discard Verification Changes?",
+          message: `You have ${cnt} unsaved verification ${
+            cnt === 1 ? "change" : "changes"
+          }. Close without saving?`,
+        };
+      }
+      return null;
+    },
+
+    "office-details-modal-overlay": () => {
+      if (isOfficeStaffEditorDirty()) {
+        return {
+          title: "Discard Staff Edits?",
+          message:
+            "You have unsaved office staff changes. Close without saving?",
+        };
+      }
+      return null;
+    },
+
+    "batch-ref-modal-overlay": () => {
+      if (isElLoading("bref-save-btn")) return { busy: true };
+      if (
+        typeof batchRefModalState === "undefined" ||
+        batchRefModalState.mode !== "edit"
+      ) {
+        return null;
+      }
+      const curDesc = (
+        document.getElementById("bref-desc-input")?.value || ""
+      ).trim();
+      const isMulti = (batchRefModalState.batchIds?.length || 0) > 1;
+      const descDirty = isMulti
+        ? curDesc.length > 0
+        : curDesc !== (batchRefModalState.origDesc || "");
+      if (batchRefModalState.refDirty || descDirty) {
+        return {
+          title: "Discard Batch Changes?",
+          message:
+            "Your unsaved batch note or reference file changes will be lost.",
+        };
+      }
+      return null;
+    },
+
+    "feedback-admin-modal-overlay": () => {
+      if (isElLoading("fb-admin-save-btn")) return { busy: true };
+      if (
+        typeof activeAdminFeedbackId === "undefined" ||
+        !activeAdminFeedbackId ||
+        typeof feedbackItemsById === "undefined"
+      ) {
+        return null;
+      }
+      const item = feedbackItemsById.get(String(activeAdminFeedbackId));
+      if (!item) return null;
+      const status =
+        document.getElementById("fb-admin-status")?.value || "OPEN";
+      const ver = (
+        document.getElementById("fb-admin-version")?.value || ""
+      ).trim();
+      const resp = (
+        document.getElementById("fb-admin-response")?.value || ""
+      ).trim();
+      if (
+        status !== (item.status || "OPEN") ||
+        ver !== String(item.resolved_in_version || "").trim() ||
+        resp !== String(item.admin_response || "").trim()
+      ) {
+        return {
+          title: "Discard Admin Update?",
+          message:
+            "Your unsaved status or official response will be discarded.",
+        };
+      }
+      return null;
+    },
+
+    "forgot-password-modal-overlay": () => {
+      if (isElLoading("fp-send-btn") || isElLoading("fp-save-btn")) {
+        return { busy: true };
+      }
+      const onResetStep = !document
+        .getElementById("fp-reset-step")
+        ?.classList.contains("hidden");
+      if (!onResetStep) return null;
+
+      const hasInput = Boolean(
+        document.getElementById("fp-otp-input")?.value.trim() ||
+          document.getElementById("fp-new-password")?.value ||
+          document.getElementById("fp-confirm-password")?.value
+      );
+      const hasSession = Boolean(
+        (typeof fpOtpVerifiedEmail !== "undefined" && fpOtpVerifiedEmail) ||
+          (typeof isPasswordRecoveryMode !== "undefined" &&
+            isPasswordRecoveryMode)
+      );
+      if (hasInput || hasSession) {
+        return {
+          title: "Cancel Password Reset?",
+          message:
+            "Closing now will clear your verification progress and entered password.",
+          confirmText: "Cancel Reset",
+        };
+      }
+      return null;
+    },
+
+    "change-password-modal-overlay": () => {
+      if (isElLoading("cp-save-btn")) return { busy: true };
+      const hasPw = Boolean(
+        document.getElementById("cp-current-password")?.value ||
+          document.getElementById("cp-new-password")?.value ||
+          document.getElementById("cp-confirm-password")?.value
+      );
+      if (hasPw) {
+        return {
+          title: "Discard Password Change?",
+          message: "Your entered password fields will be cleared.",
+        };
+      }
+      return null;
+    },
+
+    "sa-db-modal-overlay": () => {
+      if (isElLoading("sa-db-save-btn")) return { busy: true };
+      if (isSuperadminDbModalDirty()) {
+        return {
+          title: "Discard Row Edits?",
+          message:
+            "You have unsaved database field changes. Close without saving?",
+        };
+      }
+      return null;
+    },
+
+    "sa-user-modal-overlay": () => {
+      if (isElLoading("sa-user-modal-confirm")) return { busy: true };
+      if (
+        (document.getElementById("sa-user-modal-input")?.value || "").trim()
+      ) {
+        return {
+          title: "Discard Input?",
+          message: "Close this dialog and discard what you typed?",
+        };
+      }
+      return null;
+    },
+
+    "duplicates-modal-overlay": () => {
+      if (
+        typeof dupModalState !== "undefined" &&
+        dupModalState.selectedByKey?.size > 0
+      ) {
+        return {
+          title: "Clear Selected Duplicates?",
+          message:
+            "You have duplicate entries selected for deletion. Close and clear selection?",
+          confirmText: "Close & Clear",
+        };
+      }
+      return null;
+    },
+
+    "past-batches-modal-overlay": () => {
+      if (
+        typeof pastBatchesState !== "undefined" &&
+        pastBatchesState.selectedIds?.size > 0
+      ) {
+        const cnt = pastBatchesState.selectedIds.size;
+        return {
+          title: "Clear Batch Selection?",
+          message: `You have ${cnt} ${
+            cnt === 1 ? "batch" : "batches"
+          } selected. Close and clear selection?`,
+          confirmText: "Close & Clear",
+        };
+      }
+      return null;
+    },
+  };
+
+  function closeModalElement(modalEl, force = false) {
     if (!modalEl) return;
+
+    if (!force) {
+      const dirtyCheck = MODAL_DIRTY_CHECKS[modalEl.id];
+      if (typeof dirtyCheck === "function") {
+        const result = dirtyCheck(modalEl);
+        if (result?.busy) {
+          showToast("⏳ Please wait for the current action to finish.", "info");
+          return;
+        }
+        if (result) {
+          showCustomConfirm(
+            result.title || "Discard Unsaved Changes?",
+            result.message ||
+              "You have unsaved changes. Are you sure you want to close?",
+            result.confirmText || "Discard",
+            () => closeModalElement(modalEl, true),
+            { tone: "danger" }
+          );
+          return;
+        }
+      }
+    }
+
     const fnName = MODAL_CLOSE_HANDLERS[modalEl.id];
     if (fnName && typeof window[fnName] === "function") {
-      window[fnName]();
+      if (force && modalEl.id === "mnemonic-editor-modal-overlay") {
+        window[fnName](true);
+      } else {
+        window[fnName]();
+      }
     } else {
       modalEl.classList.remove("show");
     }
   }
 
   window.closeDakMitraModal = closeModalElement;
+
+  // Universal click-outside-to-close (drag-release safe + capture phase to prevent duplicate inline handlers)
+  let backdropDownEl = null;
+
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) {
+        backdropDownEl = null;
+        return;
+      }
+      backdropDownEl =
+        e.target instanceof Element &&
+        e.target.matches(DISMISSIBLE_MODAL_SELECTOR)
+          ? e.target
+          : null;
+    },
+    true
+  );
+
+  document.addEventListener(
+    "pointercancel",
+    () => {
+      backdropDownEl = null;
+    },
+    true
+  );
+
+  document.addEventListener(
+    "click",
+    (e) => {
+      const target = e.target;
+      const matchedOverlay =
+        target instanceof Element &&
+        target === backdropDownEl &&
+        target.matches(DISMISSIBLE_MODAL_SELECTOR)
+          ? target
+          : null;
+      backdropDownEl = null;
+
+      if (!matchedOverlay) return;
+      if (matchedOverlay !== getTopDismissibleModal()) return;
+
+      e.stopPropagation();
+      e.preventDefault();
+      closeModalElement(matchedOverlay);
+    },
+    true
+  );
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
@@ -1815,6 +2331,18 @@ function renderDirectoryLink(
       const topModal = getTopDismissibleModal();
       if (topModal) {
         closeModalElement(topModal);
+        if (
+          topModal.id !== "confirm-modal-overlay" &&
+          topModal.classList.contains("show")
+        ) {
+          isHandlingPopstate = false;
+          pushNavStep("modal:" + (topModal.id || "dialog"));
+          const confirmEl = document.getElementById("confirm-modal-overlay");
+          if (confirmEl?.classList.contains("show")) {
+            pushNavStep("modal:confirm-modal-overlay");
+          }
+          isHandlingPopstate = true;
+        }
         return;
       }
 
