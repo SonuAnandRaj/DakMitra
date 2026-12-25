@@ -582,36 +582,53 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .sidebar-level-badge {
-  --crest-cutout: var(--card-bg);
   --badge-ring-color: var(--primary);
+  --badge-halo-tint: rgba(129, 140, 248, 0.32);
   position: absolute;
-  right: -6px;
-  bottom: -6px;
+  right: -10px;
+  bottom: -10px;
   z-index: 2;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  padding: 1px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.32));
-  transform: scale(0.2) translate3d(0, 8px, 0) rotate(-32deg);
+  transform: translate3d(-24px, -24px, 0) scale(0.5);
   opacity: 0;
-  will-change: transform, opacity;
+}
+
+.sidebar-level-badge::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.78) 28%,
+    rgba(255, 255, 255, 0.4) 55%,
+    transparent 78%
+  );
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .sidebar-level-badge::after {
   content: "";
   position: absolute;
-  inset: -3px;
+  inset: 0;
   border-radius: 50%;
-  border: 2px solid var(--badge-ring-color);
+  border: 1.5px solid var(--badge-ring-color);
   opacity: 0;
-  transform: scale(0.65);
+  transform: scale(0.85);
   pointer-events: none;
   z-index: 0;
 }
 
+.sidebar-level-badge img,
 .sidebar-level-badge svg {
   position: relative;
   z-index: 1;
@@ -621,71 +638,146 @@ input[type="search"]::-webkit-search-results-decoration {
   overflow: visible;
 }
 
+.sidebar.open
+  .sidebar-avatar-wrap:has(.sidebar-level-badge:not(.hidden))
+  .sidebar-avatar {
+  will-change: transform, opacity;
+  animation: dmAvatarSpotlightDim 2.4s var(--dm-ease-smooth) 0.2s 1 both;
+}
+
 .sidebar.open .sidebar-level-badge {
-  animation: sidebarBadgePopIn 0.8s var(--dm-ease-smooth) 0.24s both;
+  will-change: transform, opacity;
+  animation: sidebarBadgeDock 2.4s var(--dm-ease-smooth) 0.2s 1 both,
+    dmBadgeCornerPulse 4.5s var(--dm-ease-smooth) 3.8s infinite;
+}
+
+.sidebar.open .sidebar-level-badge::before {
+  will-change: opacity;
+  animation: dmBadgeHaloReveal 0.4s ease 2.55s 1 both;
 }
 
 .sidebar.open .sidebar-level-badge::after {
-  animation: sidebarBadgeHalo 0.75s var(--dm-ease-smooth) 0.48s both;
+  will-change: transform, opacity;
+  animation: dmBadgeDockRing 0.75s var(--dm-ease-smooth) 2.55s 1 both,
+    dmBadgeHaloPulse 4.5s var(--dm-ease-smooth) 3.8s infinite;
 }
 
-@keyframes sidebarBadgePopIn {
+@keyframes dmAvatarSpotlightDim {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  16%,
+  66% {
+    opacity: 0.24;
+    transform: scale(0.92);
+  }
+  92% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sidebarBadgeDock {
   0% {
     opacity: 0;
-    transform: scale(0.2) translate3d(0, 8px, 0) rotate(-32deg);
+    transform: translate3d(-24px, -24px, 0) scale(0.5);
   }
-  45% {
+  16% {
     opacity: 1;
-    transform: scale(1.24) translate3d(0, -2px, 0) rotate(10deg);
+    transform: translate3d(-24px, -24px, 0) scale(1.95);
   }
-  72% {
+  66% {
     opacity: 1;
-    transform: scale(0.93) translate3d(0, 0, 0) rotate(-4deg);
+    transform: translate3d(-24px, -24px, 0) scale(1.9);
   }
-  88% {
+  92% {
     opacity: 1;
-    transform: scale(1.05) translate3d(0, 0, 0) rotate(2deg);
+    transform: translate3d(0, 0, 0) scale(1.08);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-@keyframes sidebarBadgeHalo {
+@keyframes dmBadgeHaloReveal {
   0% {
-    opacity: 0.8;
-    transform: scale(0.75);
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes dmBadgeDockRing {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.88);
   }
   100% {
     opacity: 0;
-    transform: scale(1.9);
+    transform: scale(1.6);
   }
 }
 
-.sidebar-profile-row:hover .sidebar-level-badge {
-  --crest-cutout: var(--btn-secondary);
+@keyframes dmBadgeCornerPulse {
+  0%,
+  34%,
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  13% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.3);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.97);
+  }
+}
+
+@keyframes dmBadgeHaloPulse {
+  0%,
+  30%,
+  100% {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  8% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  29% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
 }
 
 .sidebar-level-badge.is-tier-mid {
   --badge-ring-color: #10b981;
+  --badge-halo-tint: rgba(52, 211, 153, 0.34);
 }
 
 .sidebar-level-badge.is-tier-high {
   --badge-ring-color: #f59e0b;
+  --badge-halo-tint: rgba(251, 191, 36, 0.36);
 }
 
 .sidebar-level-badge.is-tier-legend {
   --badge-ring-color: #ec4899;
-  filter: drop-shadow(0 3px 8px rgba(245, 158, 11, 0.52));
+  --badge-halo-tint: rgba(244, 114, 182, 0.36);
 }
 
-[data-theme="dark"] .sidebar-level-badge {
-  filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.72));
-}
-
-[data-theme="dark"] .sidebar-level-badge.is-tier-legend {
-  filter: drop-shadow(0 3px 9px rgba(251, 191, 36, 0.46));
+[data-theme="dark"] .sidebar-level-badge::before {
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.28) 18%,
+    var(--badge-halo-tint) 48%,
+    transparent 78%
+  );
 }
 
 .sidebar-avatar img,

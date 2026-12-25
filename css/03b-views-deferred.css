@@ -1561,12 +1561,6 @@ body.keyboard-open .quick-delete-selected-chips.is-expanded {
   pointer-events: none;
 }
 
-.sidebar-level-badge .level-crest-img,
-.member-level-crest .level-crest-img {
-  filter: drop-shadow(0 0 1.5px var(--crest-cutout, var(--card-bg)))
-    drop-shadow(0 2px 4px rgba(15, 23, 42, 0.38));
-}
-
 .profile-pill-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2928,7 +2922,6 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
 }
 
 .member-level-crest {
-  --crest-cutout: var(--card-bg);
   position: absolute;
   right: -5px;
   bottom: -5px;
@@ -2939,9 +2932,10 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.28));
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.34));
 }
 
+.member-level-crest img,
 .member-level-crest svg {
   width: 100%;
   height: 100%;
@@ -2950,7 +2944,7 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
 }
 
 [data-theme="dark"] .member-level-crest {
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65));
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.68));
 }
 
 .member-meta {
@@ -3021,45 +3015,143 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
   z-index: 2;
   width: 92px;
   height: 92px;
-  margin: -46px auto 10px;
+  margin: -46px auto 14px;
 }
 
 .user-modal-level-crest {
-  --crest-cutout: var(--card-bg);
+  --badge-ring-color: var(--primary);
+  --badge-halo-tint: rgba(129, 140, 248, 0.32);
   position: absolute;
-  right: -7px;
-  bottom: -7px;
+  right: -11px;
+  bottom: -11px;
   z-index: 3;
-  width: 38px;
-  height: 38px;
-  padding: 0;
+  width: 40px;
+  height: 40px;
+  padding: 2px;
   border: none;
+  border-radius: 50%;
   background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.18s var(--dm-ease-spring);
+  transform: translate3d(-37px, -37px, 0) scale(0.5);
+  opacity: 0;
+}
+
+.user-modal-level-crest::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.8) 28%,
+    rgba(255, 255, 255, 0.42) 55%,
+    transparent 78%
+  );
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.user-modal-level-crest::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--badge-ring-color);
+  opacity: 0;
+  transform: scale(0.85);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .user-modal-level-crest .level-crest-img {
-  filter: drop-shadow(0 0 2px var(--crest-cutout, var(--card-bg)))
-    drop-shadow(0 4px 8px rgba(15, 23, 42, 0.36));
+  position: relative;
+  z-index: 1;
+  transition: transform 0.18s var(--dm-ease-spring);
 }
 
-[data-theme="dark"] .user-modal-level-crest .level-crest-img {
-  filter: drop-shadow(0 0 2px var(--crest-cutout, var(--card-bg)))
-    drop-shadow(0 4px 10px rgba(0, 0, 0, 0.78));
-}
-
-.user-modal-level-crest:active {
-  transform: scale(0.9);
+.user-modal-level-crest:active .level-crest-img {
+  transform: scale(0.88);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .user-modal-level-crest:hover {
-    transform: scale(1.09);
+  .user-modal-level-crest:hover .level-crest-img {
+    transform: scale(1.1);
+  }
+}
+
+.user-modal-level-crest.is-tier-mid {
+  --badge-ring-color: #10b981;
+  --badge-halo-tint: rgba(52, 211, 153, 0.34);
+}
+
+.user-modal-level-crest.is-tier-high {
+  --badge-ring-color: #f59e0b;
+  --badge-halo-tint: rgba(251, 191, 36, 0.36);
+}
+
+.user-modal-level-crest.is-tier-legend {
+  --badge-ring-color: #ec4899;
+  --badge-halo-tint: rgba(244, 114, 182, 0.36);
+}
+
+[data-theme="dark"] .user-modal-level-crest::before {
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.28) 18%,
+    var(--badge-halo-tint) 48%,
+    transparent 78%
+  );
+}
+
+#user-profile-modal-overlay.show
+  .user-modal-avatar-wrap:has(.user-modal-level-crest)
+  .user-modal-avatar {
+  will-change: transform, opacity;
+  animation: dmAvatarSpotlightDim 2.4s var(--dm-ease-smooth) 0.2s 1 both;
+}
+
+#user-profile-modal-overlay.show .user-modal-level-crest {
+  will-change: transform, opacity;
+  animation: userModalBadgeDock 2.4s var(--dm-ease-smooth) 0.2s 1 both,
+    dmBadgeCornerPulse 4.5s var(--dm-ease-smooth) 3.8s infinite;
+}
+
+#user-profile-modal-overlay.show .user-modal-level-crest::before {
+  will-change: opacity;
+  animation: dmBadgeHaloReveal 0.4s ease 2.55s 1 both;
+}
+
+#user-profile-modal-overlay.show .user-modal-level-crest::after {
+  will-change: transform, opacity;
+  animation: dmBadgeDockRing 0.75s var(--dm-ease-smooth) 2.55s 1 both,
+    dmBadgeHaloPulse 4.5s var(--dm-ease-smooth) 3.8s infinite;
+}
+
+@keyframes userModalBadgeDock {
+  0% {
+    opacity: 0;
+    transform: translate3d(-37px, -37px, 0) scale(0.5);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(-37px, -37px, 0) scale(1.9);
+  }
+  66% {
+    opacity: 1;
+    transform: translate3d(-37px, -37px, 0) scale(1.85);
+  }
+  92% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 .user-modal-avatar {
