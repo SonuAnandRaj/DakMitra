@@ -838,8 +838,8 @@ function evaluateFieldMatch(
   qWords,
   qPhon,
   qWordPhons,
-  skeleton = "",
-  qSkel = ""
+  noNasal = "",
+  qNoNasal = ""
 ) {
   // Handle literal suffix-only queries like "bo", "so", "ho"
   if (!qCore) {
@@ -872,7 +872,16 @@ function evaluateFieldMatch(
     return { pool: 0, tightness: 1, coverage: 1, midPos: 0, startsSameChar };
   }
 
-  // POOL 1: Exact 1st Word / High-Coverage 1st-Word Prefix / Powerful Later-Word Match
+  // POOL 1: Exact Nasal-Tolerant Phonetic / Exact 1st Word / High-Coverage Prefix / Later-Word Match
+  if (qNoNasal.length >= 4 && noNasal && noNasal === qNoNasal) {
+    return {
+      pool: 1,
+      tightness: 0,
+      coverage: 1,
+      midPos: 0,
+      startsSameChar,
+    };
+  }
   if (core.startsWith(qCore + " ")) {
     return {
       pool: 1,
@@ -995,6 +1004,15 @@ function evaluateFieldMatch(
       startsSameChar,
     };
   }
+  if (qNoNasal.length >= 4 && noNasal && noNasal.startsWith(qNoNasal)) {
+    return {
+      pool: 2,
+      tightness: 1,
+      coverage: qNoNasal.length / Math.max(1, noNasal.length),
+      midPos: 0,
+      startsSameChar,
+    };
+  }
 
   if (qLen >= 5) {
     const coreIdx = core.indexOf(qCore);
@@ -1047,8 +1065,8 @@ function evaluateFieldMatch(
     }
   }
 
-  // Exact Tier-2 consonant-skeleton fallback (below exact/prefix, above fuzzy/mid-word)
-  if (qSkel.length >= 3 && skeleton && skeleton === qSkel) {
+  // Close 1-edit spelling typo (e.g. 1 insert/delete/swap on 5+ char names; loose skeletons drop to Pool 4)
+  if (qLen >= 5 && core && isWithinOneEdit(core, qCore)) {
     return {
       pool: 3,
       tightness: 2,
@@ -1123,11 +1141,13 @@ function runFastTextSearch(
   const qCore = stripPostalSuffixes(cleanQuery);
   const qWords = qCore ? qCore.split(" ") : [];
   const qPhon = postalPhoneticKey(cleanQuery);
+  const qNoNasal = stripPhoneticNasals(qPhon);
   const qSkel = postalPhoneticSkeleton(cleanQuery);
   const qWordPhons = qWords.map((w) => postalPhoneticKey(w));
   const hasMultiWord = qWords.length > 1;
 
   const rankedMap = new Map();
+  let strongStage1Count = 0;
 
   const scoreTextRow = (meta, fuseScore) => {
     let bestPool = 4;
@@ -1153,8 +1173,8 @@ function runFastTextSearch(
               qWords,
               qPhon,
               qWordPhons,
-              meta.addrSkeleton || "",
-              qSkel
+              meta.addrNoNasal || "",
+              qNoNasal
             )
           : evaluateFieldMatch(
               meta.officeLower,
@@ -1167,8 +1187,8 @@ function runFastTextSearch(
               qWords,
               qPhon,
               qWordPhons,
-              meta.officeSkeleton || "",
-              qSkel
+              meta.officeNoNasal || "",
+              qNoNasal
             );
 
       const isBetter =
@@ -1219,7 +1239,8 @@ function runFastTextSearch(
     const row = dataset[i];
     const meta = getSearchMeta(row);
     let matches = null;
-    let bestSyntheticScore = 0.28;
+    let isStrongHit = false;
+    let bestSyntheticScore = 0.34;
 
     for (let k = 0; k < textKeys.length; k++) {
       const key = textKeys[k];
@@ -1227,17 +1248,21 @@ function runFastTextSearch(
       const core = key === "Address" ? meta.addrCore : meta.officeCore;
       const fieldPhon =
         key === "Address" ? meta.addrPhonetic : meta.officePhonetic;
+      const fieldNoNasal =
+        (key === "Address" ? meta.addrNoNasal : meta.officeNoNasal) || "";
       const fieldSkel =
         (key === "Address" ? meta.addrSkeleton : meta.officeSkeleton) || "";
       const fieldWordPhons =
         key === "Address" ? meta.addrWordPhonetics : meta.officeWordPhonetics;
 
       let hit = false;
-      let hitScore = 0.28;
+      let fieldStrong = false;
+      let hitScore = 0.34;
 
       const rawIdx = rawLower.indexOf(qLower);
       if (rawIdx !== -1) {
         hit = true;
+        fieldStrong = true;
         hitScore =
           rawIdx === 0
             ? 0.0
@@ -1245,6 +1270,7 @@ function runFastTextSearch(
       } else if (qCore.length >= 2 && core.includes(qCore)) {
         const coreIdx = core.indexOf(qCore);
         hit = true;
+        fieldStrong = true;
         hitScore =
           coreIdx === 0
             ? 0.02
@@ -1256,7 +1282,16 @@ function runFastTextSearch(
             fieldWordPhons.some((wp) => wp === qPhon || wp.startsWith(qPhon))))
       ) {
         hit = true;
+        fieldStrong = true;
         hitScore = fieldPhon === qPhon ? 0.05 : 0.18;
+      } else if (
+        qNoNasal.length >= 4 &&
+        fieldNoNasal &&
+        (fieldNoNasal === qNoNasal || fieldNoNasal.startsWith(qNoNasal))
+      ) {
+        hit = true;
+        fieldStrong = true;
+        hitScore = fieldNoNasal === qNoNasal ? 0.06 : 0.16;
       } else if (hasMultiWord) {
         const words = key === "Address" ? meta.addrWords : meta.officeWords;
         let allTokens = true;
@@ -1278,6 +1313,7 @@ function runFastTextSearch(
         }
         if (allTokens) {
           hit = true;
+          fieldStrong = true;
           hitScore = 0.12;
         }
       } else if (
@@ -1287,12 +1323,18 @@ function runFastTextSearch(
           (qSkel.length >= 4 && fieldSkel.startsWith(qSkel)))
       ) {
         hit = true;
-        hitScore = fieldSkel === qSkel ? 0.16 : 0.24;
+        hitScore =
+          fieldSkel === qSkel
+            ? isWithinOneEdit(fieldPhon, qPhon)
+              ? 0.2
+              : 0.3
+            : 0.32;
       }
 
       if (hit) {
         if (!matches) matches = [];
         matches.push({ key });
+        if (fieldStrong) isStrongHit = true;
         if (hitScore < bestSyntheticScore) bestSyntheticScore = hitScore;
       }
     }
@@ -1305,10 +1347,12 @@ function runFastTextSearch(
     ) {
       if (!matches) matches = [];
       matches.push({ key: "Pin" });
+      isStrongHit = true;
       if (0.08 < bestSyntheticScore) bestSyntheticScore = 0.08;
     }
 
     if (matches) {
+      if (isStrongHit) strongStage1Count++;
       rankedMap.set(String(row.id), {
         result: { item: row, matches },
         rank: scoreTextRow(meta, bestSyntheticScore),
@@ -1316,8 +1360,8 @@ function runFastTextSearch(
     }
   }
 
-  // Stage 2: Lazy Fuse.js typo fallback ONLY when Stage 1 found fewer than 12 matches
-  if (rankedMap.size < 12 && cleanQuery.length >= 3 && !window.Fuse) {
+  // Stage 2: Lazy Fuse.js typo fallback ONLY when Stage 1 found fewer than 12 strong matches
+  if (strongStage1Count < 12 && cleanQuery.length >= 3 && !window.Fuse) {
     if (typeof ensureFuseReady === "function") {
       ensureFuseReady().then(() => {
         if (!window.Fuse) return;
@@ -1335,7 +1379,7 @@ function runFastTextSearch(
       });
     }
   }
-  if (rankedMap.size < 12 && cleanQuery.length >= 3 && window.Fuse) {
+  if (strongStage1Count < 12 && cleanQuery.length >= 3 && window.Fuse) {
     const localFuse = !isFilteredDataset
       ? getCachedFuseInstance(filterVal, false)
       : new Fuse(dataset, {

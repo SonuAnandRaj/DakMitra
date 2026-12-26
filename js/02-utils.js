@@ -703,6 +703,42 @@ function postalPhoneticSkeleton(addr) {
   return skel;
 }
 
+// Search-only optional Hindi anusvara/nasal normalizer (e.g. Kataundhi ktonri -> ktori)
+function stripPhoneticNasals(pKey) {
+  if (!pKey || pKey.length < 4) return pKey || "";
+  return (
+    pKey[0] +
+    pKey.slice(1).replace(/n(?=[bcdfghjklmnpqrstvwxyz])|m(?=[pbfv])/g, "")
+  ).replace(/(.)\1+/g, "$1");
+}
+
+// O(n) check for Damerau-Levenshtein edit distance <= 1 (1 insert, delete, replace, or adjacent swap)
+function isWithinOneEdit(a, b) {
+  if (!a || !b) return false;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  if (a === b) return true;
+
+  let i = 0;
+  while (i < la && i < lb && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+
+  if (la === lb) {
+    if (
+      i + 1 < la &&
+      a.charCodeAt(i) === b.charCodeAt(i + 1) &&
+      a.charCodeAt(i + 1) === b.charCodeAt(i)
+    ) {
+      return a.slice(i + 2) === b.slice(i + 2);
+    }
+    return a.slice(i + 1) === b.slice(i + 1);
+  }
+
+  return la > lb
+    ? a.slice(i + 1) === b.slice(i)
+    : a.slice(i) === b.slice(i + 1);
+}
+
 // --- SHARED OFFICE TYPE & EFFECTIVE PRIORITY HELPERS ---
 function detectOfficeType(address) {
   if (!address) return null;
