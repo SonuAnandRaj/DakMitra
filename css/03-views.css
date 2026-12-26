@@ -50,7 +50,7 @@
   border-radius: 16px;
   background: var(--card-bg);
   box-shadow: var(--shadow-sm);
-  padding-bottom: 52px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 #results-display-area,

@@ -47,7 +47,7 @@
   background: transparent;
   box-shadow: none;
   border-radius: 0;
-  padding: 2px 2px 52px;
+  padding: 2px 2px calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 body.keyboard-open #view-learn #learn-display-area {
@@ -77,7 +77,7 @@ body.keyboard-open #view-learn #learn-display-area {
   flex-direction: column;
   overflow: hidden;
   overscroll-behavior: none;
-  padding: 2px 2px 44px;
+  padding: 2px 2px calc(88px + env(safe-area-inset-bottom, 0px));
 }
 
 #view-learn.is-fc-active #learn-panel-cards,

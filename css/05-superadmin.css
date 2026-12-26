@@ -23,7 +23,7 @@
   background: transparent;
   box-shadow: none;
   border-radius: 0;
-  padding: 2px 2px 52px;
+  padding: 2px 2px calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 body.keyboard-open #view-superadmin #superadmin-display-area {
@@ -828,7 +828,7 @@ select.sa-select-sm {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
   width: min(calc(100% - 24px), 540px);
   z-index: 140;
   padding: 11px 12px;
@@ -853,6 +853,11 @@ select.sa-select-sm {
 .sa-bulk-action-bar.hidden,
 body.keyboard-open .sa-bulk-action-bar {
   display: none;
+}
+
+body:has(#sa-bulk-action-bar:not(.hidden)) #dock-reset-page-btn {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .sa-bulk-bar-head {

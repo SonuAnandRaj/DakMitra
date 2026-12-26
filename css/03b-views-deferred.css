@@ -3520,7 +3520,7 @@ body.keyboard-open #office-details-modal-overlay .staff-detail-list {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  padding: 2px 2px 52px;
+  padding: 2px 2px calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 body.keyboard-open .feedback-submit-panel {
@@ -4457,7 +4457,7 @@ table.data-table.dir-table tbody tr.dir-table-row.selected-chip td {
   background: transparent;
   box-shadow: none;
   border-radius: 0;
-  padding: 2px 2px 52px;
+  padding: 2px 2px calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Prevent bottom-row autocomplete dropdown from clipping inside Upload & Profile scroll containers */

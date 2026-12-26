@@ -9500,113 +9500,156 @@
           </template>
         </section>
 
-        <!-- SPLIT FLOATING BOTTOM DOCK -->
+        <!-- MATERIAL 3 BOTTOM NAVIGATION BAR -->
         <div id="bottom-dock" class="bottom-dock">
-          <nav class="bottom-nav">
+          <div class="bottom-dock-backdrop" aria-hidden="true">
+            <div class="bottom-dock-bar-row">
+              <div class="bottom-dock-wing"></div>
+              <svg
+                class="bottom-dock-cradle"
+                viewBox="0 0 116 64"
+                preserveAspectRatio="none"
+                focusable="false"
+              >
+                <path
+                  class="bottom-dock-cradle-fill"
+                  d="M 0 0.5 L 13 0.5 A 12 12 0 0 1 25 12.9 A 33 33 0 0 0 91 12.9 A 12 12 0 0 1 103 0.5 L 116 0.5 L 116 64 L 0 64 Z"
+                ></path>
+                <path
+                  class="bottom-dock-cradle-stroke"
+                  d="M 0 0.5 L 13 0.5 A 12 12 0 0 1 25 12.9 A 33 33 0 0 0 91 12.9 A 12 12 0 0 1 103 0.5 L 116 0.5"
+                  fill="none"
+                ></path>
+              </svg>
+              <div class="bottom-dock-wing"></div>
+            </div>
+            <div class="bottom-dock-safe-fill"></div>
+          </div>
+
+          <nav class="bottom-nav" aria-label="Main navigation">
             <button
+              type="button"
               class="bottom-nav-item"
               id="bottom-nav-learn"
               onclick="switchDashboardView('learn')"
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
-                <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"></path>
-              </svg>
-              <span>Learn</span>
+              <span class="bottom-nav-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+                  <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"></path>
+                </svg>
+              </span>
+              <span class="bottom-nav-label">Learn</span>
             </button>
 
             <button
+              type="button"
               class="bottom-nav-item"
               id="bottom-nav-directory"
               onclick="switchDashboardView('directory')"
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path
-                  d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
-                ></path>
-              </svg>
-              <span>Directory</span>
+              <span class="bottom-nav-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+                  ></path>
+                </svg>
+              </span>
+              <span class="bottom-nav-label">Directory</span>
             </button>
 
             <button
-              class="bottom-nav-item active"
+              type="button"
+              class="bottom-nav-item is-search-center active"
               id="bottom-nav-search"
               onclick="handleBottomNavSearchTap()"
+              aria-label="Search"
+              title="Search"
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-              <span>Search</span>
+              <span class="bottom-nav-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+              </span>
+              <span class="bottom-nav-label">Search</span>
             </button>
+
             <button
+              type="button"
               class="bottom-nav-item"
               id="bottom-nav-approvals"
               onclick="switchDashboardView('approvals')"
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path
-                  d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
-                ></path>
-                <polyline points="14 2 14 8 20 8"></polyline>
-                <line x1="16" y1="13" x2="8" y2="13"></line>
-                <line x1="16" y1="17" x2="8" y2="17"></line>
-                <polyline points="10 9 9 9 8 9"></polyline>
-              </svg>
-              <span>Approvals</span>
-              <b
-                id="bottom-approvals-badge"
-                class="bottom-nav-badge hidden"
-                aria-hidden="true"
-                >0</b
-              >
+              <span class="bottom-nav-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+                  ></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                  <polyline points="10 9 9 9 8 9"></polyline>
+                </svg>
+                <b
+                  id="bottom-approvals-badge"
+                  class="bottom-nav-badge hidden"
+                  aria-hidden="true"
+                  >0</b
+                >
+              </span>
+              <span class="bottom-nav-label">Approvals</span>
             </button>
+
             <button
+              type="button"
               class="bottom-nav-item"
               id="bottom-nav-upload"
               onclick="switchDashboardView('upload')"
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="17 8 12 3 7 8"></polyline>
-                <line x1="12" y1="3" x2="12" y2="15"></line>
-              </svg>
-              <span>Upload</span>
+              <span class="bottom-nav-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+              </span>
+              <span class="bottom-nav-label">Upload</span>
             </button>
           </nav>
 
