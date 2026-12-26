@@ -3246,6 +3246,31 @@ let superadminAlertsChannel = null;
 let syncMetaCatchupTimer = null;
 const pendingSyncMetaTables = new Set();
 let pendingRefIndexCatchup = false;
+let realtimeInitInFlight = false;
+let realtimeInitSeq = 0;
+let realtimeHasDroppedOnce = false;
+let realtimeReconnectTimer = null;
+let lastApprovalsVisibilityRefreshAt = 0;
+
+function refreshActiveApprovalsOnResume(force = false) {
+  if (!navigator.onLine) return;
+  const isApprovalsOpen = Boolean(
+    document.getElementById("view-approvals")?.classList.contains("active")
+  );
+  if (!isApprovalsOpen) {
+    invalidateApprovalsCache();
+    window.markViewDirty?.("approvals");
+    return;
+  }
+  const now = Date.now();
+  if (!force && now - lastApprovalsVisibilityRefreshAt < 3000) return;
+  lastApprovalsVisibilityRefreshAt = now;
+  if (typeof scheduleApprovalsRealtimeRefresh === "function") {
+    scheduleApprovalsRealtimeRefresh(true);
+  } else {
+    invalidateApprovalsCache();
+  }
+}
 
 function scheduleSyncMetaCatchup(tableName, refreshRefIndex = false) {
   if (tableName) pendingSyncMetaTables.add(tableName);
@@ -3281,20 +3306,81 @@ function scheduleSyncMetaCatchup(tableName, refreshRefIndex = false) {
   }, 1500);
 }
 
-function initRealtimeSync() {
-  if (!supabaseClient || realtimeChannel) return;
+async function initRealtimeSync(accessToken = null) {
+  if (
+    !supabaseClient ||
+    realtimeChannel ||
+    realtimeInitInFlight ||
+    !navigator.onLine
+  ) {
+    return;
+  }
 
-  realtimeChannel = supabaseClient
-    .channel("dakmitra-live-sync")
-    .on(
-      "postgres_changes",
-      { event: "INSERT", schema: "public", table: "post_offices" },
-      (payload) => {
-        upsertLocalPostOffice(payload.new);
-        notifyOfficeAdminRealtimePostOffice("INSERT", payload);
-        scheduleSyncMetaCatchup("post_offices", Boolean(payload.new?.batch_id));
-      }
-    )
+  const seq = ++realtimeInitSeq;
+  realtimeInitInFlight = true;
+  let token = accessToken;
+
+  try {
+    if (!token && typeof resolveActiveSupabaseSession === "function") {
+      const resolved = await resolveActiveSupabaseSession(supabaseClient);
+      token = resolved?.session?.access_token || null;
+    }
+  } catch (_) {
+    token = null;
+  } finally {
+    if (seq === realtimeInitSeq) {
+      realtimeInitInFlight = false;
+    }
+  }
+
+  if (
+    seq !== realtimeInitSeq ||
+    !supabaseClient ||
+    realtimeChannel ||
+    !navigator.onLine
+  ) {
+    return;
+  }
+
+  if (!token) {
+    const isLoggedInView = !document
+      .getElementById("dashboard-view")
+      ?.classList.contains("hidden");
+    if (
+      isLoggedInView &&
+      document.visibilityState === "visible" &&
+      navigator.onLine
+    ) {
+      clearTimeout(realtimeReconnectTimer);
+      realtimeReconnectTimer = setTimeout(() => {
+        realtimeReconnectTimer = null;
+        if (document.visibilityState === "visible" && navigator.onLine) {
+          initRealtimeSync();
+        }
+      }, 3000);
+    }
+    return;
+  }
+
+  if (supabaseClient.realtime) {
+    supabaseClient.realtime.setAuth(token);
+  }
+
+  clearTimeout(realtimeReconnectTimer);
+  realtimeReconnectTimer = null;
+
+  const ch = supabaseClient.channel("dakmitra-live-sync");
+  realtimeChannel = ch;
+
+  ch.on(
+    "postgres_changes",
+    { event: "INSERT", schema: "public", table: "post_offices" },
+    (payload) => {
+      upsertLocalPostOffice(payload.new);
+      notifyOfficeAdminRealtimePostOffice("INSERT", payload);
+      scheduleSyncMetaCatchup("post_offices", Boolean(payload.new?.batch_id));
+    }
+  )
     .on(
       "postgres_changes",
       { event: "UPDATE", schema: "public", table: "post_offices" },
@@ -3622,10 +3708,27 @@ function initRealtimeSync() {
       }
     )
     .subscribe((status) => {
-      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      if (ch !== realtimeChannel) return;
+
+      if (status === "SUBSCRIBED") {
+        if (realtimeHasDroppedOnce) {
+          realtimeHasDroppedOnce = false;
+          refreshActiveApprovalsOnResume(false);
+        }
+        return;
+      }
+
+      if (
+        status === "CHANNEL_ERROR" ||
+        status === "TIMED_OUT" ||
+        status === "CLOSED"
+      ) {
+        realtimeHasDroppedOnce = true;
         teardownRealtimeSync();
         if (document.visibilityState === "visible" && navigator.onLine) {
-          setTimeout(() => {
+          clearTimeout(realtimeReconnectTimer);
+          realtimeReconnectTimer = setTimeout(() => {
+            realtimeReconnectTimer = null;
             if (document.visibilityState === "visible" && navigator.onLine) {
               initRealtimeSync();
               fetchFromServerBackground(false);
@@ -3693,15 +3796,21 @@ function initSuperadminAlertsRealtime() {
 }
 
 function teardownRealtimeSync() {
+  realtimeInitSeq++;
+  realtimeInitInFlight = false;
   clearTimeout(realtimePauseTimer);
   realtimePauseTimer = null;
+  clearTimeout(realtimeReconnectTimer);
+  realtimeReconnectTimer = null;
   if (realtimeChannel && supabaseClient) {
-    supabaseClient.removeChannel(realtimeChannel);
+    const ch = realtimeChannel;
     realtimeChannel = null;
+    supabaseClient.removeChannel(ch);
   }
   if (superadminAlertsChannel && supabaseClient) {
-    supabaseClient.removeChannel(superadminAlertsChannel);
+    const saCh = superadminAlertsChannel;
     superadminAlertsChannel = null;
+    supabaseClient.removeChannel(saCh);
   }
 }
 
@@ -4008,10 +4117,7 @@ async function hydrateOnlineState(attempt = 1) {
     }
 
     teardownRealtimeSync();
-    if (client.realtime && session.access_token) {
-      client.realtime.setAuth(session.access_token);
-    }
-    initRealtimeSync();
+    initRealtimeSync(session.access_token || null);
 
     if (isCurrentUserSuperadmin) {
       if (typeof refreshSuperadminAlertsBadge === "function") {
@@ -4140,11 +4246,28 @@ document.addEventListener("visibilitychange", () => {
       if (typeof fetchAndApplyAppConfig === "function") {
         fetchAndApplyAppConfig();
       }
+      refreshActiveApprovalsOnResume(true);
     }
     return;
   }
 
-  // Realtime stayed connected — skip redundant checks within the 5-minute cooldown
+  // Revive silently dropped Android WebSocket if channel is no longer joined
+  if (
+    realtimeChannel.state &&
+    realtimeChannel.state !== "joined" &&
+    realtimeChannel.state !== "joining"
+  ) {
+    realtimeHasDroppedOnce = true;
+    teardownRealtimeSync();
+    initRealtimeSync();
+  }
+
+  // Refresh Approvals immediately if returning directly to an open Approvals screen
+  if (document.getElementById("view-approvals")?.classList.contains("active")) {
+    refreshActiveApprovalsOnResume(false);
+  }
+
+  // Realtime stayed connected — skip redundant DB sync checks within the 5-minute cooldown
   if (Date.now() - lastServerSyncCheckAt >= VISIBILITY_SYNC_COOLDOWN_MS) {
     fetchFromServerBackground(false);
     if (typeof fetchAndApplyAppConfig === "function") {

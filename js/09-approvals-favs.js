@@ -193,6 +193,7 @@ let approvalsRequestSeq = 0;
 let approvalsSearchDebounce = null;
 let approvalsPinDebounce = null;
 let approvalsRealtimeTimer = null;
+let approvalsRealtimePending = false;
 let approvalsUsersLoadingPromise = null;
 let approvalsSkipNextViewSwitchLoad = false;
 let approvalsDateUiMode = null; // null | "specific" | "range"
@@ -1283,19 +1284,52 @@ function openApprovalsForUser(
   showToast(`📋 Showing approvals ${roleText} ${approvalsFilters.userName}`);
 }
 
-// --- DEBOUNCED REALTIME REFRESH (PRESERVES ACTIVE FILTERS & SCROLL) ---
-function scheduleApprovalsRealtimeRefresh() {
+// --- DEBOUNCED REALTIME REFRESH (COALESCES BURSTS & PRESERVES FILTERS/SCROLL) ---
+function scheduleApprovalsRealtimeRefresh(immediate = false) {
   invalidateApprovalsCache();
+  if (
+    !document.getElementById("view-approvals")?.classList.contains("active")
+  ) {
+    clearTimeout(approvalsRealtimeTimer);
+    approvalsRealtimeTimer = null;
+    approvalsRealtimePending = false;
+    window.markViewDirty?.("approvals");
+    return;
+  }
+
+  if (isApprovalsLoading) {
+    approvalsRealtimePending = true;
+    return;
+  }
+
   clearTimeout(approvalsRealtimeTimer);
-  approvalsRealtimeTimer = setTimeout(() => {
-    if (
-      document.getElementById("view-approvals")?.classList.contains("active")
-    ) {
+  approvalsRealtimeTimer = setTimeout(
+    () => {
+      approvalsRealtimeTimer = null;
+      if (
+        !document.getElementById("view-approvals")?.classList.contains("active")
+      ) {
+        window.markViewDirty?.("approvals");
+        return;
+      }
+      if (isApprovalsLoading) {
+        approvalsRealtimePending = true;
+        return;
+      }
       refreshApprovalsInPlace();
-    } else {
-      window.markViewDirty?.("approvals");
-    }
-  }, 260);
+    },
+    immediate ? 80 : 600
+  );
+}
+
+function drainApprovalsRealtimePending() {
+  if (!approvalsRealtimePending) return;
+  approvalsRealtimePending = false;
+  if (document.getElementById("view-approvals")?.classList.contains("active")) {
+    scheduleApprovalsRealtimeRefresh(false);
+  } else {
+    window.markViewDirty?.("approvals");
+  }
 }
 
 // --- SKELETON & TAB SWITCHING ---
@@ -1457,8 +1491,12 @@ function reconcileApprovalsCards(contentDiv, rows, searchQ, batchesMap) {
 }
 
 function refreshApprovalsInPlace() {
+  clearTimeout(approvalsRealtimeTimer);
+  approvalsRealtimeTimer = null;
+  approvalsRealtimePending = false;
+
   const contentDiv = document.getElementById("approvals-content");
-  if (!contentDiv || !contentDiv.querySelector(".approval-card")) {
+  if (!contentDiv || !contentDiv.querySelector(".approval-card, .list-empty")) {
     switchApprovalTab(currentApprovalTab, true);
     return;
   }
@@ -2045,6 +2083,7 @@ async function loadApprovalsBatch(forceStart = false, silentRefresh = false) {
       }
     }
     approvalsHasMore = false;
+    approvalsRealtimePending = false;
     isApprovalsLoading = false;
   };
 
@@ -2160,6 +2199,7 @@ async function loadApprovalsBatch(forceStart = false, silentRefresh = false) {
     if (rows.length === 0) {
       approvalsHasMore = false;
       if (pageToFetch === 0) {
+        approvalsCardSigs.clear();
         const emptyHtml = isFiltered
           ? `<div class="list-empty" style="gap: 10px;">
                <span>No ${activeTab} requests match your active filters.</span>
@@ -2171,7 +2211,9 @@ async function loadApprovalsBatch(forceStart = false, silentRefresh = false) {
                 : "No resolved requests yet."
             }</div>`;
 
-        if (contentDiv) contentDiv.innerHTML = emptyHtml;
+        if (contentDiv && contentDiv.innerHTML !== emptyHtml) {
+          contentDiv.innerHTML = emptyHtml;
+        }
 
         if (!isFiltered) {
           cache.html = emptyHtml;
@@ -2179,10 +2221,17 @@ async function loadApprovalsBatch(forceStart = false, silentRefresh = false) {
           cache.initialHasMore = false;
           cache.totalCount = 0;
           cache.loaded = true;
+          try {
+            localStorage.setItem(
+              "dakmitra_approvals_cache_" + activeTab,
+              JSON.stringify({ html: emptyHtml, items: [] })
+            );
+          } catch (_) {}
         }
       }
       if (sentinel) sentinel.style.display = "none";
       isApprovalsLoading = false;
+      drainApprovalsRealtimePending();
       return;
     }
 
@@ -2280,6 +2329,7 @@ async function loadApprovalsBatch(forceStart = false, silentRefresh = false) {
         } catch (_) {}
       }
       isApprovalsLoading = false;
+      drainApprovalsRealtimePending();
       return;
     }
 
@@ -2340,12 +2390,14 @@ async function loadApprovalsBatch(forceStart = false, silentRefresh = false) {
     }
 
     isApprovalsLoading = false;
+    drainApprovalsRealtimePending();
   } catch (err) {
     if (thisSeq !== approvalsRequestSeq) return;
     if (isNetworkError(err)) {
       renderCachedApprovalsFallback();
       return;
     }
+    approvalsRealtimePending = false;
     isApprovalsLoading = false;
     if (contentDiv) {
       contentDiv.innerHTML = `<div class="list-empty" style="color: red;">Error loading requests: ${escapeHTML(
