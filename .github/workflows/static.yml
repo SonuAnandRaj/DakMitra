@@ -38,87 +38,87 @@ jobs:
           sed -i -E "s|^const CACHE_NAME = [\"'][^\"']+[\"'];|const CACHE_NAME = \"po-directory-b${BUILD_NUM}-${SHORT_SHA}\";|" sw.js
           sed -i -E "s|^const APP_BUILD_CODE = [\"'][^\"']+[\"'];|const APP_BUILD_CODE = \"${BUILD_NUM}\";|" js/01-config.js
           echo "Stamped CACHE_NAME=po-directory-b${BUILD_NUM}-${SHORT_SHA}, APP_BUILD_CODE=${BUILD_NUM}"
-          - name: Bundle & minify CSS & JS for production deploy
-          run: |
-            node <<'EOF'
-            const fs = require("fs");
+      - name: Bundle & minify CSS & JS for production deploy
+        run: |
+          node <<'EOF'
+          const fs = require("fs");
 
-            const bootCssFiles = [
-              "css/01-base-layout.css",
-              "css/02-components.css",
-              "css/03-views.css",
-            ];
-            const bootJsFiles = [
-              "js/01-config.js",
-              "js/02-utils.js",
-              "js/03-ui-shell.js",
-              "js/04-data-sync.js",
-              "js/05-auth-profile.js",
-              "js/06-search-ai.js",
-              "js/10-settings-boot.js",
-            ];
+          const bootCssFiles = [
+            "css/01-base-layout.css",
+            "css/02-components.css",
+            "css/03-views.css",
+          ];
+          const bootJsFiles = [
+            "js/01-config.js",
+            "js/02-utils.js",
+            "js/03-ui-shell.js",
+            "js/04-data-sync.js",
+            "js/05-auth-profile.js",
+            "js/06-search-ai.js",
+            "js/10-settings-boot.js",
+          ];
 
-            fs.writeFileSync(
-              "css/boot.min.css",
-              bootCssFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n")
-            );
-            fs.writeFileSync(
-              "js/boot.min.js",
-              bootJsFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n;\n")
-            );
+          fs.writeFileSync(
+            "css/boot.min.css",
+            bootCssFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n")
+          );
+          fs.writeFileSync(
+            "js/boot.min.js",
+            bootJsFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n;\n")
+          );
 
-            let html = fs.readFileSync("index.html", "utf8");
-            const cssRe =
-              /<link\s+rel="stylesheet"\s+href="css\/01-base-layout\.css"\s*\/>\s*<link\s+rel="stylesheet"\s+href="css\/02-components\.css"\s*\/>\s*<link\s+rel="stylesheet"\s+href="css\/03-views\.css"\s*\/>/;
-            if (!cssRe.test(html)) {
-              throw new Error("Boot CSS links not found in index.html");
-            }
-            html = html.replace(
-              cssRe,
-              '<link rel="stylesheet" href="css/boot.min.css" />\n    <link rel="preload" href="js/boot.min.js" as="script" />'
-            );
+          let html = fs.readFileSync("index.html", "utf8");
+          const cssRe =
+            /<link\s+rel="stylesheet"\s+href="css\/01-base-layout\.css"\s*\/>\s*<link\s+rel="stylesheet"\s+href="css\/02-components\.css"\s*\/>\s*<link\s+rel="stylesheet"\s+href="css\/03-views\.css"\s*\/>/;
+          if (!cssRe.test(html)) {
+            throw new Error("Boot CSS links not found in index.html");
+          }
+          html = html.replace(
+            cssRe,
+            '<link rel="stylesheet" href="css/boot.min.css" />\n    <link rel="preload" href="js/boot.min.js" as="script" />'
+          );
 
-            const jsRe =
-              /<script\s+defer\s+src="js\/01-config\.js"><\/script>\s*<script\s+defer\s+src="js\/02-utils\.js"><\/script>\s*<script\s+defer\s+src="js\/03-ui-shell\.js"><\/script>\s*<script\s+defer\s+src="js\/04-data-sync\.js"><\/script>\s*<script\s+defer\s+src="js\/05-auth-profile\.js"><\/script>\s*<script\s+defer\s+src="js\/06-search-ai\.js"><\/script>\s*<script\s+defer\s+src="js\/10-settings-boot\.js"><\/script>/;
-            if (!jsRe.test(html)) {
-              throw new Error("Boot JS tags not found in index.html");
-            }
-            html = html.replace(jsRe, '<script defer src="js/boot.min.js"></script>');
-            fs.writeFileSync("index.html", html);
+          const jsRe =
+            /<script\s+defer\s+src="js\/01-config\.js"><\/script>\s*<script\s+defer\s+src="js\/02-utils\.js"><\/script>\s*<script\s+defer\s+src="js\/03-ui-shell\.js"><\/script>\s*<script\s+defer\s+src="js\/04-data-sync\.js"><\/script>\s*<script\s+defer\s+src="js\/05-auth-profile\.js"><\/script>\s*<script\s+defer\s+src="js\/06-search-ai\.js"><\/script>\s*<script\s+defer\s+src="js\/10-settings-boot\.js"><\/script>/;
+          if (!jsRe.test(html)) {
+            throw new Error("Boot JS tags not found in index.html");
+          }
+          html = html.replace(jsRe, '<script defer src="js/boot.min.js"></script>');
+          fs.writeFileSync("index.html", html);
 
-            let sw = fs.readFileSync("sw.js", "utf8");
-            const swCssRe =
-              /["']\.\/css\/01-base-layout\.css["'],\s*["']\.\/css\/02-components\.css["'],\s*["']\.\/css\/03-views\.css["'],/;
-            if (!swCssRe.test(sw)) {
-              throw new Error("Boot CSS entries not found in sw.js");
-            }
-            sw = sw.replace(swCssRe, '"./css/boot.min.css",');
+          let sw = fs.readFileSync("sw.js", "utf8");
+          const swCssRe =
+            /["']\.\/css\/01-base-layout\.css["'],\s*["']\.\/css\/02-components\.css["'],\s*["']\.\/css\/03-views\.css["'],/;
+          if (!swCssRe.test(sw)) {
+            throw new Error("Boot CSS entries not found in sw.js");
+          }
+          sw = sw.replace(swCssRe, '"./css/boot.min.css",');
 
-            const swJsHeadRe =
-              /["']\.\/js\/01-config\.js["'],\s*["']\.\/js\/02-utils\.js["'],\s*["']\.\/js\/03-ui-shell\.js["'],\s*["']\.\/js\/04-data-sync\.js["'],\s*["']\.\/js\/05-auth-profile\.js["'],\s*["']\.\/js\/06-search-ai\.js["'],/;
-            if (!swJsHeadRe.test(sw)) {
-              throw new Error("Boot JS entries not found in sw.js");
-            }
-            sw = sw.replace(swJsHeadRe, '"./js/boot.min.js",');
+          const swJsHeadRe =
+            /["']\.\/js\/01-config\.js["'],\s*["']\.\/js\/02-utils\.js["'],\s*["']\.\/js\/03-ui-shell\.js["'],\s*["']\.\/js\/04-data-sync\.js["'],\s*["']\.\/js\/05-auth-profile\.js["'],\s*["']\.\/js\/06-search-ai\.js["'],/;
+          if (!swJsHeadRe.test(sw)) {
+            throw new Error("Boot JS entries not found in sw.js");
+          }
+          sw = sw.replace(swJsHeadRe, '"./js/boot.min.js",');
 
-            const swJsTailRe = /\s*["']\.\/js\/10-settings-boot\.js["'],/;
-            if (!swJsTailRe.test(sw)) {
-              throw new Error("10-settings-boot.js entry not found in sw.js");
-            }
-            sw = sw.replace(swJsTailRe, "");
-            fs.writeFileSync("sw.js", sw);
-            EOF
+          const swJsTailRe = /\s*["']\.\/js\/10-settings-boot\.js["'],/;
+          if (!swJsTailRe.test(sw)) {
+            throw new Error("10-settings-boot.js entry not found in sw.js");
+          }
+          sw = sw.replace(swJsTailRe, "");
+          fs.writeFileSync("sw.js", sw);
+          EOF
 
-            npm --prefix /tmp/dm-min install --no-save esbuild
-            ESBUILD="/tmp/dm-min/node_modules/.bin/esbuild"
-            for f in css/*.css; do
-              "$ESBUILD" "$f" --minify --allow-overwrite --outfile="$f"
-            done
-            for f in js/*.js sw.js; do
-              "$ESBUILD" "$f" --minify --allow-overwrite --outfile="$f"
-              node --check "$f"
-            done
-            echo "Bundled & minified CSS, JS & Service Worker cleanly"
+          npm --prefix /tmp/dm-min install --no-save esbuild
+          ESBUILD="/tmp/dm-min/node_modules/.bin/esbuild"
+          for f in css/*.css; do
+            "$ESBUILD" "$f" --minify --allow-overwrite --outfile="$f"
+          done
+          for f in js/*.js sw.js; do
+            "$ESBUILD" "$f" --minify --allow-overwrite --outfile="$f"
+            node --check "$f"
+          done
+          echo "Bundled & minified CSS, JS & Service Worker cleanly"
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
