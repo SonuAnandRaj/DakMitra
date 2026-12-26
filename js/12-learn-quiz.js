@@ -119,7 +119,7 @@ function createEmptyLearnProgress() {
   return {
     version: 1,
     updatedAt: 0,
-    leaderboardOptIn: false,
+    leaderboardOptIn: true,
     stats: {
       streakDays: 0,
       lastPracticeDate: null,
@@ -139,7 +139,7 @@ function normalizeLearnProgress(raw) {
   if (!raw || typeof raw !== "object") return base;
 
   base.updatedAt = Number(raw.updatedAt) || 0;
-  base.leaderboardOptIn = Boolean(raw.leaderboardOptIn);
+  base.leaderboardOptIn = true;
 
   if (raw.stats && typeof raw.stats === "object") {
     const s = raw.stats;
@@ -363,8 +363,7 @@ function mergeLearnProgress(localProg, cloudProg) {
   const c = normalizeLearnProgress(cloudProg);
 
   merged.updatedAt = Math.max(l.updatedAt, c.updatedAt);
-  merged.leaderboardOptIn =
-    c.updatedAt > l.updatedAt ? c.leaderboardOptIn : l.leaderboardOptIn;
+  merged.leaderboardOptIn = true;
 
   // Merge cards per record ID (keep the more recently practiced state)
   const allIds = new Set([...Object.keys(l.cards), ...Object.keys(c.cards)]);
@@ -482,7 +481,7 @@ async function pushLearningProgressToCloud() {
       total_correct: prog.stats.totalCorrect || 0,
       accuracy_pct: metrics.accuracyPct,
       xp: prog.stats.xp || 0,
-      leaderboard_opt_in: Boolean(prog.leaderboardOptIn),
+      leaderboard_opt_in: true,
     };
 
     const { error } = await supabaseClient
@@ -523,7 +522,7 @@ async function syncLearningProgressInBackground() {
     const localProg = getLearnProgress();
     const { data, error } = await supabaseClient
       .from("user_learning_progress")
-      .select("progress_json, leaderboard_opt_in, updated_at")
+      .select("progress_json, updated_at")
       .eq("user_id", currentUserId)
       .maybeSingle();
 
@@ -531,7 +530,6 @@ async function syncLearningProgressInBackground() {
 
     if (data && data.progress_json) {
       const cloudProg = normalizeLearnProgress(data.progress_json);
-      cloudProg.leaderboardOptIn = Boolean(data.leaderboard_opt_in);
       if (!cloudProg.updatedAt && data.updated_at) {
         cloudProg.updatedAt = new Date(data.updated_at).getTime() || 0;
       }
@@ -550,8 +548,7 @@ async function syncLearningProgressInBackground() {
       }
     } else if (
       localProg.stats.totalAnswered > 0 ||
-      Object.keys(localProg.cards).length > 0 ||
-      localProg.leaderboardOptIn
+      Object.keys(localProg.cards).length > 0
     ) {
       await pushLearningProgressToCloud();
     } else {
@@ -2967,14 +2964,24 @@ function renderFlashcardEntry(entry, animDir = "none") {
                    <div class="learn-card-footer">
                      <span>Rate recall below or swipe ‹ ›</span>
                    </div>
+                   </div>
+                   </div>
                  </div>
-               </div>
-             </div>
-           `;
+               `;
 
   if (typeof bindFlashcardSwipeGestures === "function") {
     bindFlashcardSwipeGestures();
   }
+  requestAnimationFrame(syncFlashcardBodyScrollability);
+}
+
+function syncFlashcardBodyScrollability() {
+  const card = document.getElementById("learn-active-flashcard");
+  if (!card) return;
+  card.querySelectorAll(".learn-card-body").forEach((body) => {
+    const overflows = body.scrollHeight > body.clientHeight + 3;
+    body.classList.toggle("is-scrollable", overflows);
+  });
 }
 
 function loadNextFlashcard(animDir = "none") {
@@ -3448,6 +3455,7 @@ function startFlashcardSession() {
     loadNextFlashcard("none");
   } else {
     updateFlashcardActionBars();
+    requestAnimationFrame(syncFlashcardBodyScrollability);
   }
 }
 
@@ -5372,11 +5380,6 @@ function renderMasteryTab(animate = true) {
     if (accEl) accEl.textContent = `${m.accuracyPct}%`;
   }
 
-  const optInToggle = document.getElementById("learn-leaderboard-optin");
-  if (optInToggle) {
-    optInToggle.checked = Boolean(prog.leaderboardOptIn);
-  }
-
   if (!learnState.isSyncing) {
     if (!navigator.onLine) {
       updateLearnSyncStatusText("📴 Offline mode — saved on device");
@@ -5921,14 +5924,14 @@ function renderLearningLeaderboardRows(rows, isOfflineCache = false) {
     if (subEl) {
       subEl.textContent = isOfflineCache
         ? "Offline — connect to view rankings"
-        : "Opt-in ranking across colleagues";
+        : "Division ranking across colleagues";
     }
     listEl.innerHTML = `
       <div class="list-empty" style="margin:0; padding:22px 14px; font-size:13px;">
         ${
           isOfflineCache
             ? "Offline: Connect to the internet to load the Division Leaderboard."
-            : "No colleagues have opted in yet. Turn on the switch above to be #1!"
+            : "No active learners yet. Practice 1 flashcard or quiz to claim #1!"
         }
       </div>`;
     return;
@@ -5945,14 +5948,13 @@ function renderLearningLeaderboardRows(rows, isOfflineCache = false) {
     const countLabel = `${total} ${total === 1 ? "colleague" : "colleagues"}`;
     subEl.textContent = isOfflineCache
       ? `${countLabel} • Cached offline`
-      : `${countLabel} opted in`;
+      : `${countLabel} ranked`;
   }
 
   // Personal Standing Strip
   const myIdx = currentUserId
     ? sorted.findIndex((r) => String(r.user_id) === String(currentUserId))
     : -1;
-  const isOptedIn = Boolean(getLearnProgress().leaderboardOptIn);
 
   if (myRankEl) {
     if (myIdx !== -1) {
@@ -5979,18 +5981,23 @@ function renderLearningLeaderboardRows(rows, isOfflineCache = false) {
           </div>
         </div>
         ${showJump ? `<span class="learn-lb-my-rank-cta">Jump ↓</span>` : ""}`;
-    } else if (!isOptedIn) {
-      myRankEl.className = "learn-lb-my-rank is-opted-out";
-      myRankEl.onclick = null;
-      myRankEl.innerHTML = `
-        <div class="learn-lb-my-rank-text">
-          You're hidden from rankings
-          <span>Turn on the switch above to see your division rank</span>
-        </div>`;
     } else {
-      myRankEl.className = "learn-lb-my-rank hidden";
-      myRankEl.onclick = null;
-      myRankEl.innerHTML = "";
+      const hasPractice =
+        Number(getLearnProgress().stats?.totalAnswered || 0) > 0;
+      if (!hasPractice) {
+        myRankEl.className = "learn-lb-my-rank is-unranked is-clickable";
+        myRankEl.onclick = () => switchLearnTab("learn");
+        myRankEl.innerHTML = `
+          <div class="learn-lb-my-rank-text">
+            Not ranked yet
+            <span>Practice 1 flashcard or quiz to join the board</span>
+          </div>
+          <span class="learn-lb-my-rank-cta">Start →</span>`;
+      } else {
+        myRankEl.className = "learn-lb-my-rank hidden";
+        myRankEl.onclick = null;
+        myRankEl.innerHTML = "";
+      }
     }
   }
 
@@ -6022,7 +6029,7 @@ function renderLearningLeaderboardRows(rows, isOfflineCache = false) {
   if (sorted.length < 3) {
     listHtml += `
       <div class="learn-lb-invite-note">
-        Invite colleagues to turn on <b>Appear on Leaderboard</b> to unlock the Top-3 Podium.
+        Top-3 Podium unlocks automatically once 3 colleagues start practicing.
       </div>`;
   }
 
@@ -6122,27 +6129,6 @@ async function loadLearningLeaderboard(forceRefresh = false) {
   }
 }
 
-async function toggleLeaderboardOptIn(enabled) {
-  const prog = getLearnProgress();
-  prog.leaderboardOptIn = Boolean(enabled);
-  saveLearnProgressLocal(prog, false);
-
-  if (navigator.vibrate) navigator.vibrate(20);
-  showToast(
-    prog.leaderboardOptIn
-      ? "🏆 Joined the Division Leaderboard!"
-      : "🙈 Hidden from Division Leaderboard",
-    prog.leaderboardOptIn ? "success" : "info"
-  );
-
-  if (navigator.onLine) {
-    await pushLearningProgressToCloud();
-    loadLearningLeaderboard(true);
-  } else {
-    updateLearnSyncStatusText("📴 Saved offline — will sync online");
-  }
-}
-
 // --- RESET PROGRESS ---
 function confirmResetLearnProgress() {
   showCustomConfirm(
@@ -6150,9 +6136,7 @@ function confirmResetLearnProgress() {
     "This clears your mastery count, daily streak, XP, and weak-spot history on this device and in the cloud.",
     "Reset All",
     async () => {
-      const keepOptIn = Boolean(getLearnProgress().leaderboardOptIn);
       const fresh = createEmptyLearnProgress();
-      fresh.leaderboardOptIn = keepOptIn;
       saveLearnProgressLocal(fresh, false);
 
       resetLearnFlashcardDeck();
@@ -6161,12 +6145,12 @@ function confirmResetLearnProgress() {
       renderLearnOverview();
       renderLearnFilterChips();
       renderMasteryTab();
-      loadNextFlashcard("none");
+      if (learnState.fcActive) loadNextFlashcard("none");
       showToast("🗑️ Learning progress reset.");
 
       if (navigator.onLine) {
         await pushLearningProgressToCloud();
-        if (keepOptIn) loadLearningLeaderboard(true);
+        loadLearningLeaderboard(true);
       }
     }
   );
@@ -6216,9 +6200,11 @@ function bindFlashcardSwipeGestures() {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.target.closest("button, a, input")) return;
 
-    const scrollBox = e.target.closest(".learn-card-body, .mn-fc-hint-box");
+    const scrollBox = e.target.closest(
+      ".learn-card-body.is-scrollable, .mn-fc-hint-box"
+    );
     canInnerScrollY = Boolean(
-      scrollBox && scrollBox.scrollHeight > scrollBox.clientHeight + 2
+      scrollBox && scrollBox.scrollHeight > scrollBox.clientHeight + 3
     );
 
     activePointerId = e.pointerId;
@@ -6238,23 +6224,28 @@ function bindFlashcardSwipeGestures() {
     dy = e.clientY - startY;
 
     if (axis === null) {
-      if (Math.hypot(dx, dy) < 8) return;
-
-      const ratio = canInnerScrollY ? 1.15 : 0.75;
-      if (Math.abs(dx) > Math.abs(dy) * ratio) {
-        axis = "x";
-        wrap.classList.remove("is-entering-left", "is-entering-right");
-        wrap.classList.add("is-dragging");
-        try {
-          wrap.setPointerCapture(e.pointerId);
-          captured = true;
-        } catch (_) {}
+      if (canInnerScrollY) {
+        if (Math.hypot(dx, dy) < 8) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+          axis = "x";
+        } else {
+          // Tall card body -> yield to inner vertical scroll
+          axis = "y";
+          activePointerId = null;
+          return;
+        }
       } else {
-        // Vertical drag -> yield immediately to page scroll
-        axis = "y";
-        activePointerId = null;
-        return;
+        // Locked focus stage -> never abort swipe for vertical drift
+        if (Math.abs(dx) < 8) return;
+        axis = "x";
       }
+
+      wrap.classList.remove("is-entering-left", "is-entering-right");
+      wrap.classList.add("is-dragging");
+      try {
+        wrap.setPointerCapture(e.pointerId);
+        captured = true;
+      } catch (_) {}
     }
 
     if (axis !== "x") return;
@@ -6641,6 +6632,7 @@ function renderFlashcardFrontHintBox() {
     box.classList.add("hidden");
     box.innerHTML = "";
     btn?.classList.remove("is-active");
+    requestAnimationFrame(syncFlashcardBodyScrollability);
     return;
   }
 
@@ -6685,6 +6677,7 @@ function renderFlashcardFrontHintBox() {
   }
 
   box.classList.remove("hidden");
+  requestAnimationFrame(syncFlashcardBodyScrollability);
 }
 
 function toggleFlashcardMnemonicHint() {

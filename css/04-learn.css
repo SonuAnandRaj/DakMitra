@@ -105,6 +105,7 @@ body.keyboard-open #view-learn #learn-display-area {
   align-items: center;
   justify-content: center;
   margin-bottom: 12px;
+  touch-action: none;
 }
 
 #view-learn.is-fc-active .learn-flashcard-stage > .list-empty {
@@ -116,19 +117,21 @@ body.keyboard-open #view-learn #learn-display-area {
   height: 100%;
   max-height: 440px;
   min-height: 0;
+  touch-action: none;
 }
 
 #view-learn.is-fc-active .learn-flashcard {
   height: 100%;
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
+  touch-action: none;
 }
 
 #view-learn.is-fc-active .learn-card-face {
   height: 100%;
   min-height: 0;
-  overflow: hidden;
   padding: 18px 18px 16px;
+  touch-action: none;
 }
 
 #view-learn.is-fc-active .learn-card-top-row,
@@ -140,12 +143,19 @@ body.keyboard-open #view-learn #learn-display-area {
 #view-learn.is-fc-active .learn-card-body {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
+  touch-action: none;
   display: flex;
   flex-direction: column;
   padding: 12px 4px;
+}
+
+#view-learn.is-fc-active .learn-card-body.is-scrollable {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 #view-learn.is-fc-active .learn-card-body > :first-child {
@@ -161,6 +171,7 @@ body.keyboard-open #view-learn #learn-display-area {
   max-height: 36%;
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .learn-segmented-tabs {
@@ -1652,10 +1663,6 @@ body.keyboard-open #view-learn #learn-display-area {
   animation: spin 0.75s linear infinite;
 }
 
-.learn-lb-optin-row {
-  margin-bottom: 12px;
-}
-
 /* 4-Way Sort Pills */
 .learn-lb-sort-bar {
   display: flex;
@@ -1736,7 +1743,7 @@ body.keyboard-open #view-learn #learn-display-area {
   transform: scale(0.985);
 }
 
-.learn-lb-my-rank.is-opted-out {
+.learn-lb-my-rank.is-unranked {
   background: var(--bg);
   border: 1px dashed var(--border);
 }
