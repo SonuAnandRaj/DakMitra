@@ -3,12 +3,39 @@
 // =========================================================
 
 // --- CENTRAL APP VERSION CONTROL ---
-const APP_VERSION = "1.3.0"; // <-- Change ONLY this when releasing a new version
-const APP_BUILD_CODE = "106"; // <-- Increment for each build (e.g., 101, 102)
+const APP_VERSION = "1.4.0"; // <-- Change ONLY this when releasing a new version
+const APP_BUILD_CODE = "107"; // <-- Increment for each build (e.g., 101, 102)
 const CHANGELOG_SEEN_KEY = "dakmitra_last_seen_changelog";
 
 // Add newest release at the top whenever APP_VERSION is bumped
 const APP_CHANGELOG = [
+  {
+    version: "1.4.0",
+    date: "26 Dec 2026",
+    title: "Material 3 Bottom Bar, Crest Animations & Nasal Search",
+    items: [
+      {
+        type: "new",
+        text: "Redesigned the bottom navigation bar in Material 3 with a raised cradled Search button, always-visible labels, curved cutout backdrop, translucent M3 Squircle Reset Mini-FAB, seamless under-footer list scrolling, and desktop content-width alignment.",
+      },
+      {
+        type: "new",
+        text: "Added crest docking and corner-pulse animations across the Sidebar, User Profile modal, and reward showcase.",
+      },
+      {
+        type: "improved",
+        text: "Upgraded postal search and ranking with nasal/anusvara-tolerant phonetic matching (e.g., Hindi/English nasal spelling variants).",
+      },
+      {
+        type: "improved",
+        text: "Unified progress bars across Mastery, daily goals, and usage trackers to match the Quiz progress-bar styling.",
+      },
+      {
+        type: "fixed",
+        text: "Improved Realtime syncing and debounced refreshes for pending approvals and office activity.",
+      },
+    ],
+  },
   {
     version: "1.3.0",
     date: "14 Dec 2026",
