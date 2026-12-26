@@ -68,6 +68,13 @@ body.keyboard-open #view-learn #learn-display-area {
   display: none !important;
 }
 
+body:has(#view-learn.active.is-fc-active) #dock-reset-page-btn,
+body:has(#view-learn.active.is-quiz-active) #dock-reset-page-btn {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(10px) scale(0.75) !important;
+}
+
 .fc-setup-cta-wrap {
   margin-top: 2px;
 }
