@@ -49,6 +49,7 @@ const learnState = {
       : "balanced",
   progress: null,
   loadedForUserId: null,
+  fcActive: false,
   fcCurrentRecord: null,
   fcCurrentIsTrap: false,
   fcFlipped: false,
@@ -1253,6 +1254,8 @@ function renderLearnFilterChips() {
 
   syncSmartMixTogglesUI();
   syncRealLetterTogglesUI();
+  syncFlashcardSetupCTA();
+  if (learnState.fcActive) syncFlashcardHudUI();
 }
 
 function resetLearnFlashcardDeck() {
@@ -1287,7 +1290,7 @@ function setLearnOfficeScope(newOffice) {
     if (learnState.learnSubMode === "tricks") {
       learnState.tricksFocusStoryIdx = -1;
       renderLearnTricksPanel();
-    } else {
+    } else if (learnState.fcActive) {
       loadNextFlashcard("none");
     }
   }
@@ -1303,7 +1306,7 @@ function setLearnCategoryFilter(category) {
 
   if (navigator.vibrate) navigator.vibrate(18);
   renderLearnFilterChips();
-  if (learnState.activeTab === "learn") {
+  if (learnState.activeTab === "learn" && learnState.fcActive) {
     loadNextFlashcard("none");
   }
 }
@@ -1316,6 +1319,7 @@ function toggleLearnSmartMix(enabled) {
 
   learnState.fcConsecutiveTraps = 0;
   syncSmartMixTogglesUI();
+  syncFlashcardSetupCTA();
   if (navigator.vibrate) navigator.vibrate(18);
   showToast(
     learnState.smartMix
@@ -3362,10 +3366,114 @@ function rateLearnCard(rating) {
 
   renderLearnOverview();
   renderLearnFilterChips();
+  syncFlashcardHudUI();
 
   animateFlashcardExit("left", () => {
     loadNextFlashcard("left");
   });
+}
+
+function syncFlashcardSetupCTA() {
+  const btn = document.getElementById("fc-start-btn");
+  if (!btn) return;
+  const count = getFilteredLearnRecords().length;
+  const mixTag =
+    count > 0 && isSingleOfficeLearnScope() && learnState.smartMix
+      ? "+mix"
+      : "";
+  btn.textContent =
+    count > 0
+      ? `🃏 Start Flashcards (${count}${mixTag})`
+      : "🃏 Start Flashcards (0)";
+}
+
+function syncFlashcardHudUI() {
+  const titleEl = document.getElementById("fc-hud-title");
+  const fillEl = document.getElementById("fc-hud-progress-fill");
+  const m = computeLearnSummaryMetrics(null, getLearnOfficeRecords());
+  const dailyPct = Math.min(
+    100,
+    Math.round((m.dailyCount / Math.max(1, m.dailyGoal)) * 100)
+  );
+
+  if (titleEl) {
+    const scopeText = isSingleOfficeLearnScope()
+      ? learnState.officeScope
+      : "All Offices";
+    const prefix = learnState.realLetterMode ? "✉️ " : "";
+    titleEl.textContent = `${prefix}${scopeText} • ${m.dailyCount}/${m.dailyGoal} today`;
+  }
+  if (fillEl) {
+    fillEl.style.width = `${dailyPct}%`;
+  }
+  syncQuizMuteBtnUI();
+}
+
+function startFlashcardSession() {
+  const pool = getFilteredLearnRecords();
+  if (pool.length === 0) {
+    const msg =
+      learnState.categoryFilter === "weak"
+        ? "✨ No weak spots in this selection!"
+        : learnState.categoryFilter === "priority"
+        ? "⚠️ No ⚡ Priority addresses in this office. Tap All or another category."
+        : "⚠️ No addresses available in this filter.";
+    return showToast(msg, "info");
+  }
+
+  closeLearnOfficePanels();
+  learnState.fcActive = true;
+
+  document.getElementById("view-learn")?.classList.add("is-fc-active");
+  document.getElementById("fc-active-view")?.classList.remove("hidden");
+  window.updateAppBarHeader?.("learn");
+
+  const area = document.getElementById("learn-display-area");
+  if (area) area.scrollTop = 0;
+
+  if (typeof window.pushPwaNavStep === "function") {
+    window.pushPwaNavStep("learn-fc", "learn");
+  }
+
+  syncFlashcardHudUI();
+  dmFeedback("tap");
+  if (typeof dmSyncMusicForView === "function") {
+    dmSyncMusicForView("learn", true);
+  }
+
+  if (
+    !learnState.fcCurrentRecord ||
+    !document.getElementById("learn-active-flashcard")
+  ) {
+    loadNextFlashcard("none");
+  } else {
+    updateFlashcardActionBars();
+  }
+}
+
+function exitFlashcardSession(silent = false) {
+  if (!learnState.fcActive) return;
+
+  learnState.fcActive = false;
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  clearLearnFeedbackFx();
+
+  document.getElementById("view-learn")?.classList.remove("is-fc-active");
+  document.getElementById("fc-active-view")?.classList.add("hidden");
+  window.updateAppBarHeader?.("learn");
+
+  const area = document.getElementById("learn-display-area");
+  if (area) area.scrollTop = 0;
+  if (typeof learnHeroController !== "undefined") {
+    learnHeroController.setCollapsed(false, true);
+  }
+
+  renderLearnOverview(false);
+  syncFlashcardSetupCTA();
+  if (learnState.pendingSyncChanges > 0 && navigator.onLine && currentUserId) {
+    scheduleLearnCloudSync(400);
+  }
+  if (!silent) dmFeedback("tap");
 }
 
 // --- TAB SWITCHING & LIFECYCLE HOOKS ---
@@ -3375,6 +3483,9 @@ function switchLearnTab(tab) {
       confirmExitQuiz(() => switchLearnTab(tab));
       return;
     }
+  }
+  if (learnState.fcActive && tab !== "learn") {
+    exitFlashcardSession(true);
   }
 
   const nextTab = ["learn", "quiz", "mastery"].includes(tab) ? tab : "learn";
@@ -3429,7 +3540,7 @@ function switchLearnTab(tab) {
     syncLearnSubModeUI();
     if (learnState.learnSubMode === "tricks") {
       renderLearnTricksPanel();
-    } else if (!learnState.fcCurrentRecord) {
+    } else if (learnState.fcActive && !learnState.fcCurrentRecord) {
       loadNextFlashcard();
     }
   } else if (learnState.activeTab === "quiz") {
@@ -3485,6 +3596,10 @@ function startQuizQuestionTimer() {
 function resumeLearnView() {
   const q = learnState.quiz;
   if (!q.active) {
+    if (learnState.fcActive) {
+      syncFlashcardHudUI();
+      return;
+    }
     if (
       learnState.activeTab === "learn" &&
       learnState.learnSubMode === "flashcards"
@@ -3522,6 +3637,16 @@ function renderLearnView() {
   if (learnState.quiz.active) {
     renderLearnOverview(false);
     resumeLearnView();
+  } else if (learnState.fcActive) {
+    renderLearnOverview(false);
+    syncFlashcardHudUI();
+    const cur = learnState.fcCurrentRecord;
+    const stillValid =
+      cur &&
+      cachedPostOffices.some(
+        (r) => String(r.id) === String(cur.id) && !isUnverifiedRecord(r)
+      );
+    if (!stillValid) loadNextFlashcard("none");
   } else {
     switchLearnTab(learnState.activeTab);
     if (
@@ -3547,6 +3672,9 @@ function pauseOrLeaveLearnView(forceAbort = false) {
   }
   clearLearnFeedbackFx();
   cancelLearnProgressAnimations("all");
+  if (forceAbort && learnState.fcActive) {
+    exitFlashcardSession(true);
+  }
   const q = learnState.quiz;
 
   if (q.timerInterval) {
@@ -3641,6 +3769,11 @@ function handleLearnBackNavigation() {
     return true;
   }
 
+  if (learnState.fcActive) {
+    exitFlashcardSession();
+    return true;
+  }
+
   if (
     learnState.activeTab === "learn" &&
     learnState.learnSubMode === "tricks"
@@ -3674,7 +3807,7 @@ function onLearnDatabaseUpdated() {
   if (learnState.activeTab === "learn") {
     if (learnState.learnSubMode === "tricks") {
       renderLearnTricksPanel();
-    } else {
+    } else if (learnState.fcActive) {
       const cur = learnState.fcCurrentRecord;
       const stillValid =
         cur &&
@@ -4465,15 +4598,18 @@ function startLearnQuiz(customOptions = null) {
 }
 
 function syncQuizMuteBtnUI() {
-  const btn = document.getElementById("quiz-mute-btn");
-  if (!btn || typeof getSensoryPrefs !== "function") return;
+  if (typeof getSensoryPrefs !== "function") return;
   const prefs = getSensoryPrefs();
   const isMuted =
     (typeof dmIsSessionMuted === "function" && dmIsSessionMuted()) ||
     (prefs.sfx === "off" && prefs.music === "off");
-  btn.textContent = isMuted ? "🔇" : "🔊";
-  btn.setAttribute("aria-pressed", isMuted ? "true" : "false");
-  btn.title = isMuted ? "Unmute quiz audio" : "Mute quiz audio";
+  ["quiz-mute-btn", "fc-mute-btn"].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.textContent = isMuted ? "🔇" : "🔊";
+    btn.setAttribute("aria-pressed", isMuted ? "true" : "false");
+    btn.title = isMuted ? "Unmute audio" : "Mute audio";
+  });
 }
 
 function toggleQuizSoundMute() {
@@ -4485,7 +4621,8 @@ function toggleQuizSoundMute() {
   }
   const muted = dmToggleSessionMute();
   syncQuizMuteBtnUI();
-  showToast(muted ? "🔇 Quiz audio muted" : "🔊 Quiz audio on", "info");
+  const label = learnState.fcActive ? "Flashcard" : "Quiz";
+  showToast(muted ? `🔇 ${label} audio muted` : `🔊 ${label} audio on`, "info");
 }
 
 function renderQuizQuestion() {
@@ -6070,6 +6207,7 @@ function bindFlashcardSwipeGestures() {
   let dy = 0;
   let axis = null; // null | "x" | "y"
   let captured = false;
+  let canInnerScrollY = false;
 
   wrap.addEventListener("dragstart", (e) => e.preventDefault());
 
@@ -6077,6 +6215,11 @@ function bindFlashcardSwipeGestures() {
     if (learnState.fcIsTransitioning) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.target.closest("button, a, input")) return;
+
+    const scrollBox = e.target.closest(".learn-card-body, .mn-fc-hint-box");
+    canInnerScrollY = Boolean(
+      scrollBox && scrollBox.scrollHeight > scrollBox.clientHeight + 2
+    );
 
     activePointerId = e.pointerId;
     startX = e.clientX;
@@ -6097,7 +6240,8 @@ function bindFlashcardSwipeGestures() {
     if (axis === null) {
       if (Math.hypot(dx, dy) < 8) return;
 
-      if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+      const ratio = canInnerScrollY ? 1.15 : 0.75;
+      if (Math.abs(dx) > Math.abs(dy) * ratio) {
         axis = "x";
         wrap.classList.remove("is-entering-left", "is-entering-right");
         wrap.classList.add("is-dragging");
@@ -6215,6 +6359,7 @@ function bindFlashcardSwipeGestures() {
     if (
       learnState.activeTab !== "learn" ||
       learnState.learnSubMode !== "flashcards" ||
+      !learnState.fcActive ||
       learnState.quiz.active
     ) {
       return;
@@ -6233,7 +6378,10 @@ function bindFlashcardSwipeGestures() {
       return;
     }
 
-    if (e.key === "ArrowRight") {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      exitFlashcardSession();
+    } else if (e.key === "ArrowRight") {
       e.preventDefault();
       goToNextFlashcard(false);
     } else if (e.key === "ArrowLeft") {
@@ -7757,6 +7905,9 @@ function syncLearnSubModeUI() {
 
 function switchLearnSubMode(mode, silent = false) {
   const next = mode === "tricks" ? "tricks" : "flashcards";
+  if (next === "tricks" && learnState.fcActive) {
+    exitFlashcardSession(true);
+  }
   learnState.learnSubMode = next;
   syncLearnSubModeUI();
 
@@ -7767,7 +7918,9 @@ function switchLearnSubMode(mode, silent = false) {
   } else {
     renderLearnOverview(true);
     renderLearnFilterChips();
-    if (!learnState.fcCurrentRecord) loadNextFlashcard("none");
+    if (learnState.fcActive && !learnState.fcCurrentRecord) {
+      loadNextFlashcard("none");
+    }
   }
 }
 
@@ -7775,6 +7928,7 @@ function jumpToRecordStoryFromLearn(recordId, officeName) {
   if (!officeName) return;
 
   const applyJump = () => {
+    if (learnState.fcActive) exitFlashcardSession(true);
     if (learnState.officeScope !== officeName) {
       resetLearnFlashcardDeck();
     }

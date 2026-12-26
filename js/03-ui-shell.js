@@ -1124,13 +1124,16 @@ function updateAppBarHeader(viewId = null) {
     const isHeroCollapsed = Boolean(
       viewEl?.querySelector(".search-hero-collapse-wrap.collapsed")
     );
-    const isQuizFocus =
+    const isLearnFocus =
       activeId === "learn" &&
-      Boolean(viewEl?.classList.contains("is-quiz-active"));
+      Boolean(
+        viewEl?.classList.contains("is-quiz-active") ||
+          viewEl?.classList.contains("is-fc-active")
+      );
     const shouldShowViewTitle =
       activeId !== "search" &&
       Boolean(APP_BAR_VIEW_TITLES[activeId]) &&
-      (isHeroCollapsed || isQuizFocus);
+      (isHeroCollapsed || isLearnFocus);
 
     const nextTitle = shouldShowViewTitle
       ? APP_BAR_VIEW_TITLES[activeId]
@@ -4054,11 +4057,12 @@ function filterHelpGuide(resetScroll = false) {
   }
 
   function isActiveLearnQuiz() {
+    const learnView = document.getElementById("view-learn");
     return Boolean(
-      document
-        .getElementById("view-learn")
-        ?.classList.contains("is-quiz-active") ||
-        (typeof learnState !== "undefined" && learnState?.quiz?.active)
+      learnView?.classList.contains("is-quiz-active") ||
+        learnView?.classList.contains("is-fc-active") ||
+        (typeof learnState !== "undefined" &&
+          (learnState?.quiz?.active || learnState?.fcActive))
     );
   }
 
@@ -5817,6 +5821,7 @@ const VIEW_RESETTERS = {
           learnState.categoryFilter !== defaultCategory ||
           learnState.officePickerOpenScope ||
           learnState.officePickerSort !== "az" ||
+          learnState.fcActive ||
           learnState.quiz.active ||
           sumOpen
       );
@@ -5827,6 +5832,9 @@ const VIEW_RESETTERS = {
           typeof LEARN_DEFAULT_CATEGORY === "string"
             ? LEARN_DEFAULT_CATEGORY
             : "priority";
+        if (typeof exitFlashcardSession === "function") {
+          exitFlashcardSession(true);
+        }
         if (typeof showQuizSetup === "function") showQuizSetup();
         learnState.learnSubMode = "flashcards";
         learnState.tricksRecallTest = false;
@@ -6369,7 +6377,7 @@ function resetCurrentView() {
       if (!(e.target instanceof Element)) return;
       if (
         e.target.closest(
-          'input[type="range"], select, .autocomplete-dropdown.show, .learn-office-panel, #crop-stage, #lightbox-stage, #refv-viewport, .sa-bulk-action-bar'
+          'input[type="range"], select, .autocomplete-dropdown.show, .learn-office-panel, #fc-active-view, #crop-stage, #lightbox-stage, #refv-viewport, .sa-bulk-action-bar'
         )
       ) {
         return;

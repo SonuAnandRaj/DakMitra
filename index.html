@@ -7389,67 +7389,120 @@
 
                 <!-- SUB-PANEL A: 3D FLASHCARDS -->
                 <div id="learn-subpanel-flashcards">
-                  <!-- 3D Flip Flashcard Stage -->
-                  <div
-                    id="learn-flashcard-stage"
-                    class="learn-flashcard-stage"
-                  ></div>
+                  <!-- Flashcard Setup Launch CTA (Hidden during active study) -->
+                  <div id="fc-setup-cta-wrap" class="fc-setup-cta-wrap">
+                    <button
+                      type="button"
+                      id="fc-start-btn"
+                      class="dm-btn dm-btn-primary dm-btn-full"
+                      onclick="startFlashcardSession()"
+                    >
+                      🃏 Start Flashcards
+                    </button>
+                  </div>
 
-                  <!-- Fixed-Height Bottom Action Slot (Zero Layout Jump on Flip) -->
-                  <div id="learn-action-slot" class="learn-action-slot">
-                    <!-- Browse Nav Bar (Shown before flipping) -->
-                    <div id="learn-nav-bar" class="learn-nav-bar hidden">
+                  <!-- Dedicated Focus Flashcard Screen (Matches Quiz Active View) -->
+                  <div id="fc-active-view" class="fc-active-view hidden">
+                    <!-- Compact HUD Bar (Reuses Quiz HUD) -->
+                    <div class="quiz-hud fc-hud">
                       <button
                         type="button"
-                        id="learn-prev-btn"
-                        class="learn-nav-btn"
-                        onclick="goToPrevFlashcard()"
-                        disabled
+                        class="dm-close-btn"
+                        onclick="exitFlashcardSession()"
+                        title="Back to Setup"
+                        aria-label="Exit Flashcards"
                       >
-                        ‹ Prev
+                        ✕
                       </button>
-                      <div id="learn-nav-counter" class="learn-nav-counter">
-                        Card 1
+                      <div class="quiz-hud-center">
+                        <div class="quiz-hud-label" id="fc-hud-title">
+                          Flashcards
+                        </div>
+                        <div class="quiz-progress-track">
+                          <div
+                            class="quiz-progress-fill"
+                            id="fc-hud-progress-fill"
+                            style="width: 0%"
+                          ></div>
+                        </div>
                       </div>
                       <button
                         type="button"
-                        id="learn-next-btn"
-                        class="learn-nav-btn"
-                        onclick="goToNextFlashcard()"
+                        id="fc-mute-btn"
+                        class="dm-close-btn"
+                        onclick="toggleQuizSoundMute()"
+                        title="Mute or unmute flashcard audio"
+                        aria-label="Toggle flashcard sound"
                       >
-                        Next ›
+                        🔊
                       </button>
                     </div>
 
-                    <!-- Spaced-Repetition Rating Bar (Shown after flipping) -->
-                    <div id="learn-rating-bar" class="learn-rating-bar hidden">
-                      <button
-                        type="button"
-                        class="learn-rate-btn is-again"
-                        data-rate="again"
-                        onclick="rateLearnCard('again')"
+                    <!-- 3D Flip Flashcard Stage -->
+                    <div
+                      id="learn-flashcard-stage"
+                      class="learn-flashcard-stage"
+                    ></div>
+
+                    <!-- Fixed-Height Bottom Action Slot (Zero Layout Jump on Flip) -->
+                    <div id="learn-action-slot" class="learn-action-slot">
+                      <!-- Browse Nav Bar (Shown before flipping) -->
+                      <div id="learn-nav-bar" class="learn-nav-bar hidden">
+                        <button
+                          type="button"
+                          id="learn-prev-btn"
+                          class="learn-nav-btn"
+                          onclick="goToPrevFlashcard()"
+                          disabled
+                        >
+                          ‹ Prev
+                        </button>
+                        <div id="learn-nav-counter" class="learn-nav-counter">
+                          Card 1
+                        </div>
+                        <button
+                          type="button"
+                          id="learn-next-btn"
+                          class="learn-nav-btn"
+                          onclick="goToNextFlashcard()"
+                        >
+                          Next ›
+                        </button>
+                      </div>
+
+                      <!-- Spaced-Repetition Rating Bar (Shown after flipping) -->
+                      <div
+                        id="learn-rating-bar"
+                        class="learn-rating-bar hidden"
                       >
-                        <strong>Again</strong>
-                        <span id="fc-int-again">2 min</span>
-                      </button>
-                      <button
-                        type="button"
-                        class="learn-rate-btn is-good"
-                        data-rate="good"
-                        onclick="rateLearnCard('good')"
-                      >
-                        <strong>Good</strong>
-                        <span id="fc-int-good">1 day</span>
-                      </button>
-                      <button
-                        type="button"
-                        class="learn-rate-btn is-easy"
-                        data-rate="easy"
-                        onclick="rateLearnCard('easy')"
-                      >
-                        <strong>Easy</strong>
-                        <span id="fc-int-easy">3 days</span>
-                      </button>
+                        <button
+                          type="button"
+                          class="learn-rate-btn is-again"
+                          data-rate="again"
+                          onclick="rateLearnCard('again')"
+                        >
+                          <strong>Again</strong>
+                          <span id="fc-int-again">2 min</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="learn-rate-btn is-good"
+                          data-rate="good"
+                          onclick="rateLearnCard('good')"
+                        >
+                          <strong>Good</strong>
+                          <span id="fc-int-good">1 day</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="learn-rate-btn is-easy"
+                          data-rate="easy"
+                          onclick="rateLearnCard('easy')"
+                        >
+                          <strong>Easy</strong>
+                          <span id="fc-int-easy">3 days</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
