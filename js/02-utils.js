@@ -821,8 +821,9 @@ function resolveVerifiedBadgeVariant(rowOrVariant) {
       rowOrVariant.id !== undefined &&
       rowOrVariant.id !== null &&
       rowOrVariant.id !== "" &&
-      typeof hasPostOfficeRef === "function" &&
-      hasPostOfficeRef(rowOrVariant.id)
+      (Number(rowOrVariant._rc) > 0 ||
+        (typeof hasPostOfficeRef === "function" &&
+          hasPostOfficeRef(rowOrVariant.id)))
     ) {
       return "ref";
     }
@@ -3260,31 +3261,38 @@ function ensureUsageStateLoaded(uid = null) {
     dmUsageState = fresh;
   }
 
-  // Reconcile asynchronously with IndexedDB vault (protects against DevTools localStorage wipe)
-  readUsageVaultMirror(key).then((mirror) => {
-    if (!mirror || dmUsageState.userId !== targetUid) return;
-    if (mirror.date === dmUsageState.date) {
-      mergeUsageCountersMax(dmUsageState.server, mirror.server);
-      mergeUsageCountersMax(dmUsageState.pending, mirror.pending);
-    }
-    dmUsageState.maxSeenMs = Math.max(
-      Number(dmUsageState.maxSeenMs || 0),
-      Number(mirror.maxSeenMs || 0)
-    );
-    dmUsageState.lastOnlineMs = Math.max(
-      Number(dmUsageState.lastOnlineMs || 0),
-      Number(mirror.lastOnlineMs || 0)
-    );
-    dmUsageState.offlineRefillDays = Math.max(
-      Number(dmUsageState.offlineRefillDays || 0),
-      Number(mirror.offlineRefillDays || 0)
-    );
-    if (!saved && mirror.plan) {
-      dmUsageState.plan = { ...dmUsageState.plan, ...mirror.plan };
-    }
-    persistUsageStateLocal();
-    window.onUsageStateUpdated?.();
-  });
+  // Reconcile asynchronously with IndexedDB vault after initial paint (keeps boot off IDB IPC)
+  const scheduleVaultSync = () => {
+    const run = window.requestIdleCallback || ((cb) => setTimeout(cb, 0));
+    run(() => {
+      if (dmUsageState.userId !== targetUid) return;
+      readUsageVaultMirror(key).then((mirror) => {
+        if (!mirror || dmUsageState.userId !== targetUid) return;
+        if (mirror.date === dmUsageState.date) {
+          mergeUsageCountersMax(dmUsageState.server, mirror.server);
+          mergeUsageCountersMax(dmUsageState.pending, mirror.pending);
+        }
+        dmUsageState.maxSeenMs = Math.max(
+          Number(dmUsageState.maxSeenMs || 0),
+          Number(mirror.maxSeenMs || 0)
+        );
+        dmUsageState.lastOnlineMs = Math.max(
+          Number(dmUsageState.lastOnlineMs || 0),
+          Number(mirror.lastOnlineMs || 0)
+        );
+        dmUsageState.offlineRefillDays = Math.max(
+          Number(dmUsageState.offlineRefillDays || 0),
+          Number(mirror.offlineRefillDays || 0)
+        );
+        if (!saved && mirror.plan) {
+          dmUsageState.plan = { ...dmUsageState.plan, ...mirror.plan };
+        }
+        persistUsageStateLocal();
+        window.onUsageStateUpdated?.();
+      });
+    });
+  };
+  setTimeout(scheduleVaultSync, 900);
 
   return dmUsageState;
 }

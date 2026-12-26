@@ -858,6 +858,129 @@ function loadOfficeStaffFromCache() {
   return loadedOffices;
 }
 
+// --- COMPACT BOOT SNAPSHOT & ON-DEMAND FULL DB HYDRATION ---
+let _offlineDbHydrated = false;
+let _bootSnapshotSaveTimer = null;
+
+function resetOfflineDbHydratedFlag() {
+  _offlineDbHydrated = false;
+  clearTimeout(_bootSnapshotSaveTimer);
+  _bootSnapshotSaveTimer = null;
+}
+
+function readBootSnapshotFromCache() {
+  try {
+    const raw = localStorage.getItem(BOOT_SNAPSHOT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      parsed.v === 1 &&
+      Array.isArray(parsed.top) &&
+      parsed.top.length > 0 &&
+      Number(parsed.total) > 0
+    ) {
+      return parsed;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function ensureOfflineDbHydrated() {
+  if (_offlineDbHydrated && cachedPostOffices.length > 0) return true;
+
+  if (cachedDeliveryOffices.length === 0) {
+    loadDeliveryOfficesFromCache();
+  }
+  if (preparedRefEntries.length === 0 && !postOfficeRefsMapComplete) {
+    loadPostOfficeRefIndexFromCache();
+  }
+  hydratePostOfficeDetailsFromCache();
+
+  if (cachedPostOffices.length === 0) {
+    const cachedDataString = localStorage.getItem("dakmitra_offline_db");
+    if (cachedDataString) {
+      try {
+        const parsed = JSON.parse(cachedDataString);
+        if (Array.isArray(parsed)) {
+          cachedPostOffices = parsed;
+          hydrateAllCachedPostOffices();
+        }
+      } catch (e) {
+        cachedPostOffices = [];
+      }
+    }
+  }
+
+  _offlineDbHydrated = cachedPostOffices.length > 0;
+  return _offlineDbHydrated;
+}
+
+function saveBootSnapshot() {
+  if (!Array.isArray(cachedPostOffices) || cachedPostOffices.length === 0)
+    return;
+
+  try {
+    const limit =
+      typeof SEARCH_INITIAL_LIMIT === "number" ? SEARCH_INITIAL_LIMIT : 18;
+    const sorted = getDefaultSortedResults(true);
+    const topSlice = sorted.slice(0, limit);
+
+    const topRows = topSlice.map((entry) => {
+      const row = entry.item;
+      const refs =
+        typeof getPostOfficeRefs === "function"
+          ? getPostOfficeRefs(row.id)
+          : [];
+      const customMap =
+        typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id);
+      return {
+        id: row.id,
+        Address: row.Address,
+        Office: row.Office,
+        Pin: row.Pin ?? "",
+        office_id: row.office_id,
+        priority: row.priority,
+        ...(refs.length > 0
+          ? { _rc: refs.length, _rn: refs[0]?.name || "" }
+          : {}),
+        ...(customMap ? { _cm: 1 } : {}),
+      };
+    });
+
+    const officeSet = new Set();
+    for (let i = 0; i < cachedPostOffices.length; i++) {
+      const k = cachedPostOffices[i].office_id ?? cachedPostOffices[i].Office;
+      if (k) officeSet.add(k);
+    }
+
+    const counts =
+      typeof computeUniversalFilterCounts === "function"
+        ? computeUniversalFilterCounts(cachedPostOffices, false)
+        : null;
+
+    localStorage.setItem(
+      BOOT_SNAPSHOT_CACHE_KEY,
+      JSON.stringify({
+        v: 1,
+        total: cachedPostOffices.length,
+        offices: officeSet.size,
+        counts,
+        top: topRows,
+      })
+    );
+  } catch (_) {}
+}
+
+function scheduleBootSnapshotSave(delayMs = 350) {
+  clearTimeout(_bootSnapshotSaveTimer);
+  _bootSnapshotSaveTimer = setTimeout(() => {
+    _bootSnapshotSaveTimer = null;
+    const run = window.requestIdleCallback || ((cb) => setTimeout(cb, 0));
+    run(() => saveBootSnapshot());
+  }, delayMs);
+}
+
 // Slim serialization (localStorage) & O(1) in-memory hydration (Office + Pin)
 function serializePostOfficeRow(row) {
   return {
@@ -1511,6 +1634,7 @@ async function fetchPostOfficeRefIndexBackground(triggerRefresh = true) {
       rebuildPostOfficeRefsMap();
       persistPostOfficeRefIndexCache();
       warmPostOfficeRefsMapInBackground();
+      scheduleBootSnapshotSave();
       if (triggerRefresh && cachedPostOffices.length > 0) {
         refreshSearchInPlace(true);
         refreshDirectoryInPlace();
@@ -1575,6 +1699,7 @@ function persistPostOfficeDetailsCache() {
 }
 
 function notifyPostOfficeDetailsChanged() {
+  scheduleBootSnapshotSave();
   if (typeof refreshPoInfoModalIfOpen === "function") {
     refreshPoInfoModalIfOpen();
   }
@@ -2225,6 +2350,7 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
           if (newJson !== oldJson || !hasNormalizedPoCache) {
             cachedPostOffices = slimRows;
             hydrateAllCachedPostOffices();
+            _offlineDbHydrated = cachedPostOffices.length > 0;
             localStorage.setItem("dakmitra_offline_db", newJson);
             officesOrPoChanged = true;
           }
@@ -2317,10 +2443,12 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
       // Single consolidated in-place patch after all changed tables finish syncing
       if (officesOrPoChanged) {
         initializeSearchAndRender(true);
+        scheduleBootSnapshotSave();
         if (typeof onLearnDatabaseUpdated === "function") {
           onLearnDatabaseUpdated();
         }
       } else if (refIndexChanged && cachedPostOffices.length > 0) {
+        scheduleBootSnapshotSave();
         refreshSearchInPlace(true);
         refreshDirectoryInPlace();
       }
@@ -2864,6 +2992,8 @@ function persistPostOfficeCache() {
   try {
     const slimRows = cachedPostOffices.map(serializePostOfficeRow);
     localStorage.setItem("dakmitra_offline_db", JSON.stringify(slimRows));
+    _offlineDbHydrated = cachedPostOffices.length > 0;
+    scheduleBootSnapshotSave();
   } catch (e) {
     console.warn("Failed to persist offline DB:", e);
   }

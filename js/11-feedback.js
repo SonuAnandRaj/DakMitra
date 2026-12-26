@@ -1492,6 +1492,7 @@ function openFeedbackAdminModal(feedbackId) {
   const item = feedbackItemsById.get(String(feedbackId));
   if (!item) return;
 
+  window.ensureModalMounted?.("feedback-admin-modal-overlay");
   activeAdminFeedbackId = String(feedbackId);
   document.getElementById("fb-admin-modal-subtitle").textContent = item.title;
   document.getElementById("fb-admin-status").value = item.status || "OPEN";

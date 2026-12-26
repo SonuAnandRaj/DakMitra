@@ -131,6 +131,23 @@ function updateSearchUniversalFilterUI(sourceResults = null) {
   }
 }
 
+function applyBootSnapshotFilterCounts(counts) {
+  if (!counts || typeof counts !== "object") return;
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val ?? 0);
+  };
+  setTxt("search-count-all", counts.all);
+  setTxt("search-count-fav", getSavedFavoriteIdSet().size);
+  setTxt("search-count-verified", counts.verified);
+  setTxt("search-count-ref", counts.ref);
+  setTxt("search-count-office", counts.office);
+  setTxt("search-count-priority", counts.priority);
+  setTxt("search-count-regular", counts.regular);
+  setTxt("search-count-unverified", counts.unverified);
+  syncSearchMyOfficeChipUI();
+}
+
 function toggleSearchFilterChip(type) {
   if (typeof closeAllDirectoryActionTrays === "function") {
     closeAllDirectoryActionTrays();
@@ -1539,6 +1556,12 @@ function triggerSearch(hidePanels = false, options = {}) {
   }
 
   if (!cachedPostOffices || cachedPostOffices.length === 0) {
+    if (typeof ensureOfflineDbHydrated === "function") {
+      ensureOfflineDbHydrated();
+    }
+  }
+
+  if (!cachedPostOffices || cachedPostOffices.length === 0) {
     searchUnfilteredResults = [];
     currentFilteredData = [];
     updateSearchUniversalFilterUI([]);
@@ -2103,6 +2126,12 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
 }
 
 function openSearchRecordReference(recordId) {
+  if (
+    (!cachedPostOffices || cachedPostOffices.length === 0) &&
+    typeof ensureOfflineDbHydrated === "function"
+  ) {
+    ensureOfflineDbHydrated();
+  }
   const refs =
     typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(recordId) : [];
   if (!refs.length) {
@@ -2257,13 +2286,15 @@ function buildSearchListItemHTML(result) {
 
   const recordRefs =
     typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(row.id) : [];
-  const hasRef = recordRefs.length > 0;
+  const refCount = recordRefs.length || Number(row._rc || 0);
+  const primaryRefName = recordRefs[0]?.name || row._rn || "Reference File";
+  const hasRef = refCount > 0;
   const refTitle = hasRef
-    ? recordRefs.length > 1
-      ? `Open ${recordRefs[0].name} (+${recordRefs.length - 1} more reference ${
-          recordRefs.length - 1 === 1 ? "file" : "files"
+    ? refCount > 1
+      ? `Open ${primaryRefName} (+${refCount - 1} more reference ${
+          refCount - 1 === 1 ? "file" : "files"
         })`
-      : `Open reference file: ${recordRefs[0].name}`
+      : `Open reference file: ${primaryRefName}`
     : "";
   const refToggleHtml = hasRef
     ? `<button
@@ -2278,11 +2309,7 @@ function buildSearchListItemHTML(result) {
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
         </svg>
-        ${
-          recordRefs.length > 1
-            ? `<span class="ref-count-dot">${recordRefs.length}</span>`
-            : ""
-        }
+        ${refCount > 1 ? `<span class="ref-count-dot">${refCount}</span>` : ""}
       </button>`
     : "";
 
@@ -2303,7 +2330,8 @@ function buildSearchListItemHTML(result) {
     : "";
 
   const hasCustomMap =
-    typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id);
+    Boolean(row._cm) ||
+    (typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id));
 
   const sideActionsHtml =
     priorityToggleHtml || refToggleHtml || verifyToggleHtml
@@ -2382,11 +2410,13 @@ function buildSearchTableRowHTML(result) {
 
   const recordRefs =
     typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(row.id) : [];
-  const hasRef = recordRefs.length > 0;
+  const refCount = recordRefs.length || Number(row._rc || 0);
+  const primaryRefName = recordRefs[0]?.name || row._rn || "Reference File";
+  const hasRef = refCount > 0;
   const refTitle = hasRef
-    ? recordRefs.length > 1
-      ? `Open ${recordRefs[0].name} (+${recordRefs.length - 1} more)`
-      : `Open reference file: ${recordRefs[0].name}`
+    ? refCount > 1
+      ? `Open ${primaryRefName} (+${refCount - 1} more)`
+      : `Open reference file: ${primaryRefName}`
     : "";
   const tableRefBtn = hasRef
     ? `<button
@@ -2401,11 +2431,7 @@ function buildSearchTableRowHTML(result) {
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
         </svg>
-        ${
-          recordRefs.length > 1
-            ? `<span class="ref-count-dot">${recordRefs.length}</span>`
-            : ""
-        }
+        ${refCount > 1 ? `<span class="ref-count-dot">${refCount}</span>` : ""}
       </button>`
     : "";
 
@@ -2426,7 +2452,8 @@ function buildSearchTableRowHTML(result) {
     : "";
 
   const hasCustomMap =
-    typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id);
+    Boolean(row._cm) ||
+    (typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id));
 
   const tableActionsHtml =
     tablePriorityBtn || tableRefBtn || tableVerifyBtn

@@ -686,6 +686,133 @@
         </div>
       </header>
 
+      <!-- FRAME-0 SHELL REVEAL (Paints App Bar & Search before defer JS runs) -->
+      <script>
+        (function () {
+          try {
+            var hash = String(window.location.hash || "");
+            var search = String(window.location.search || "");
+            var isRecovery =
+              /type=recovery/i.test(hash) || /type=recovery/i.test(search);
+            var hasSession = false;
+            var sessUserId = null;
+
+            if (!isRecovery) {
+              var rawTok = localStorage.getItem(
+                "sb-mbaxhhpktidwkxvnvcgx-auth-token"
+              );
+              if (rawTok) {
+                var parsed = JSON.parse(rawTok);
+                var sess = parsed && (parsed.session || parsed);
+                if (sess && sess.user && sess.user.id) {
+                  hasSession = true;
+                  sessUserId = String(sess.user.id);
+                }
+              }
+            }
+
+            var authEl = document.getElementById("auth-view");
+            var dashEl = document.getElementById("dashboard-view");
+            var splashEl = document.getElementById("splash-screen");
+            if (!authEl || !dashEl) return;
+
+            if (hasSession) {
+              var prof = null;
+              try {
+                prof = JSON.parse(
+                  localStorage.getItem("dakmitra_cached_profile")
+                );
+              } catch (_) {}
+
+              // Respect 48h offline expiry guard so expired sessions never flash dashboard
+              var bypassed = Boolean(
+                prof && (prof.is_superadmin || prof.device_id === "NO_LOCK")
+              );
+              var isExpired = false;
+              if (!bypassed) {
+                var graceHrs = 48;
+                try {
+                  var cfg = JSON.parse(
+                    localStorage.getItem("dakmitra_app_config")
+                  );
+                  var g = Number(
+                    cfg &&
+                      cfg.usage_plans_config &&
+                      cfg.usage_plans_config.offline_grace_hours
+                  );
+                  if (g >= 1) graceHrs = g;
+                } catch (_) {}
+
+                var lastTs = 0;
+                try {
+                  var ver = JSON.parse(
+                    localStorage.getItem("dakmitra_offline_verified_at")
+                  );
+                  if (
+                    ver &&
+                    Number(ver.ts) > 0 &&
+                    (!ver.userId || String(ver.userId) === sessUserId)
+                  ) {
+                    lastTs = Number(ver.ts);
+                  }
+                } catch (_) {}
+                if (!lastTs) {
+                  lastTs = Number(
+                    localStorage.getItem("dakmitra_last_seen_ping_ts") || 0
+                  );
+                }
+                var hwm = Number(
+                  localStorage.getItem("dakmitra_offline_clock_hwm") || 0
+                );
+                var now = Date.now();
+                if (
+                  (hwm > 0 && now < hwm - 600000) ||
+                  !lastTs ||
+                  now - lastTs >= graceHrs * 3600000
+                ) {
+                  isExpired = true;
+                }
+              }
+
+              if (isExpired) {
+                if (navigator.onLine && splashEl) {
+                  splashEl.classList.remove("hidden-splash");
+                }
+                return;
+              }
+
+              dashEl.classList.remove("hidden");
+              authEl.classList.add("hidden");
+
+              // Paint cached avatar/initial immediately so top bar never flickers "U"
+              var btn = document.getElementById("top-profile-btn");
+              if (btn && prof) {
+                var avatarUrl = prof.avatar_url || "";
+                var initial =
+                  String(prof.name || prof.email || "U")
+                    .trim()
+                    .charAt(0)
+                    .toUpperCase() || "U";
+                if (avatarUrl) {
+                  btn.dataset.renderedAvatar = "img:" + avatarUrl;
+                  var img = document.createElement("img");
+                  img.src = avatarUrl;
+                  img.alt = "Profile";
+                  btn.textContent = "";
+                  btn.appendChild(img);
+                } else {
+                  btn.dataset.renderedAvatar = "txt:" + initial;
+                  btn.textContent = initial;
+                }
+              }
+            } else {
+              authEl.classList.remove("hidden");
+              dashEl.classList.add("hidden");
+            }
+          } catch (_) {}
+        })();
+      </script>
+
       <!-- Sidebar Drawer -->
       <div
         id="sidebar-overlay"
@@ -1175,453 +1302,351 @@
 
         <!-- PROFILE VIEW -->
         <section id="view-profile" class="view-section">
-          <div
-            class="search-hero-collapse-wrap"
-            id="profile-hero-collapse-wrap"
-          >
-            <div class="search-hero-collapse-inner">
-              <div class="search-hero settings-hero">
-                <h2>Profile</h2>
-                <p>
-                  Manage your employee details, contributions, and preferences.
-                </p>
+          <template id="tpl-view-profile">
+            <div
+              class="search-hero-collapse-wrap"
+              id="profile-hero-collapse-wrap"
+            >
+              <div class="search-hero-collapse-inner">
+                <div class="search-hero settings-hero">
+                  <h2>Profile</h2>
+                  <p>
+                    Manage your employee details, contributions, and
+                    preferences.
+                  </p>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div
-            id="profile-display-area"
-            class="results-container-scroll expanded"
-          >
-            <div class="profile-hero-card" id="profile-hero-card">
-              <div class="profile-cover-banner">
-                <div class="profile-banner-fx" aria-hidden="true"></div>
-                <div
-                  id="profile-banner-watermark"
-                  class="profile-banner-watermark"
-                  aria-hidden="true"
-                ></div>
-                <div
-                  id="profile-hero-banner-bar"
-                  class="profile-banner-bar hidden"
-                >
-                  <button
-                    type="button"
-                    id="profile-hero-rank-pill"
-                    class="profile-banner-pill is-rank"
-                    onclick="openContribGuideModal('levels')"
-                    title="View level ranks &amp; crests"
-                  ></button>
-                  <button
-                    type="button"
-                    id="profile-hero-pts-pill"
-                    class="profile-banner-pill is-pts"
-                    onclick="openContributorsLeaderboard()"
-                    title="View Top Contributors Leaderboard"
-                  ></button>
-                </div>
-                <div
-                  id="profile-banner-progress"
-                  class="profile-banner-progress hidden"
-                  aria-hidden="true"
-                >
+            <div
+              id="profile-display-area"
+              class="results-container-scroll expanded"
+            >
+              <div class="profile-hero-card" id="profile-hero-card">
+                <div class="profile-cover-banner">
+                  <div class="profile-banner-fx" aria-hidden="true"></div>
                   <div
-                    id="profile-banner-progress-fill"
-                    class="profile-banner-progress-fill"
+                    id="profile-banner-watermark"
+                    class="profile-banner-watermark"
+                    aria-hidden="true"
                   ></div>
-                </div>
-              </div>
-
-              <div class="profile-avatar-wrapper">
-                <div
-                  class="profile-avatar-large"
-                  id="profile-page-avatar"
-                  onclick="openProfilePhotoModal()"
-                  title="Tap to view full profile photo"
-                >
-                  U
-                </div>
-                <label
-                  for="profile-pic-input"
-                  class="avatar-Upload-fab"
-                  title="Change Profile Picture"
-                >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
+                  <div
+                    id="profile-hero-banner-bar"
+                    class="profile-banner-bar hidden"
                   >
-                    <path
-                      d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
-                    ></path>
-                    <circle cx="12" cy="13" r="4"></circle>
-                  </svg>
-                </label>
-                <input
-                  type="file"
-                  id="profile-pic-input"
-                  accept="image/*"
-                  class="hidden"
-                  onchange="handleProfilePicUpload(event)"
-                />
-              </div>
-
-              <h2
-                id="profile-page-name"
-                style="
-                  font-size: 22px;
-                  font-weight: 800;
-                  color: var(--text);
-                  margin-bottom: 6px;
-                "
-              >
-                Loading...
-              </h2>
-              <div
-                class="sidebar-designation"
-                id="profile-page-designation"
-                style="margin: 0 auto 12px; font-size: 12px; padding: 6px 12px"
-              >
-                Employee
-              </div>
-
-              <div class="profile-info-grid">
-                <div class="profile-detail-box">
-                  <span>Employee ID</span>
-                  <strong id="profile-page-empid">—</strong>
-                </div>
-                <div class="profile-detail-box">
-                  <span>Mobile Number</span>
-                  <strong id="profile-page-mobile">—</strong>
-                </div>
-                <div class="profile-detail-box" style="grid-column: 1 / -1">
-                  <span>Office</span>
-                  <strong id="profile-page-office">Not Assigned</strong>
+                    <button
+                      type="button"
+                      id="profile-hero-rank-pill"
+                      class="profile-banner-pill is-rank"
+                      onclick="openContribGuideModal('levels')"
+                      title="View level ranks &amp; crests"
+                    ></button>
+                    <button
+                      type="button"
+                      id="profile-hero-pts-pill"
+                      class="profile-banner-pill is-pts"
+                      onclick="openContributorsLeaderboard()"
+                      title="View Top Contributors Leaderboard"
+                    ></button>
+                  </div>
                   <div
-                    id="profile-page-office-sub"
-                    class="hidden"
-                    style="
-                      font-size: 11.5px;
-                      color: var(--text-light);
-                      margin-top: 4px;
-                      font-weight: 600;
-                    "
-                  ></div>
+                    id="profile-banner-progress"
+                    class="profile-banner-progress hidden"
+                    aria-hidden="true"
+                  >
+                    <div
+                      id="profile-banner-progress-fill"
+                      class="profile-banner-progress-fill"
+                    ></div>
+                  </div>
                 </div>
-                <div class="profile-detail-box" style="grid-column: 1 / -1">
-                  <span>Email Address</span>
-                  <strong id="profile-page-email">—</strong>
-                </div>
-              </div>
-            </div>
 
-            <!-- Contributions, Level & Badges Card -->
-            <div
-              id="profile-contributions-card"
-              class="dm-surface contrib-profile-card"
-            >
-              <div
-                class="dm-header contrib-header-toggle"
-                style="margin-bottom: 14px"
-                onclick="toggleProfileContributionsCard()"
-                title="Tap to show or hide contribution details"
-              >
-                <div class="dm-header-left">
-                  <div class="dm-icon-badge contrib-icon-badge">
+                <div class="profile-avatar-wrapper">
+                  <div
+                    class="profile-avatar-large"
+                    id="profile-page-avatar"
+                    onclick="openProfilePhotoModal()"
+                    title="Tap to view full profile photo"
+                  >
+                    U
+                  </div>
+                  <label
+                    for="profile-pic-input"
+                    class="avatar-Upload-fab"
+                    title="Change Profile Picture"
+                  >
                     <svg
-                      width="20"
-                      height="20"
+                      width="16"
+                      height="16"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
-                      stroke-width="2.1"
+                      stroke-width="2.5"
                       stroke-linecap="round"
                       stroke-linejoin="round"
-                    >
-                      <circle cx="12" cy="8" r="6"></circle>
-                      <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
-                    </svg>
-                  </div>
-                  <div style="min-width: 0">
-                    <h3 class="settings-card-title">
-                      Contributions &amp; Badges
-                    </h3>
-                    <span id="profile-contrib-sub" class="settings-card-sub">
-                      Your database accuracy points &amp; level
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  class="help-jump-btn"
-                  onclick="event.stopPropagation(); openContributorsLeaderboard()"
-                  title="View Top Contributors Leaderboard"
-                >
-                  🏆 Board →
-                </button>
-              </div>
-
-              <div id="profile-contrib-body">
-                <div class="skeleton-line medium"></div>
-                <div class="skeleton-line short" style="margin-bottom: 0"></div>
-              </div>
-            </div>
-
-            <!-- Plan & Daily Usage Card (Auto-hidden in off/track_only modes) -->
-            <div
-              id="profile-usage-card"
-              class="dm-surface contrib-profile-card hidden"
-            >
-              <div
-                class="dm-header contrib-header-toggle"
-                style="margin-bottom: 14px"
-                onclick="toggleProfileUsageCard()"
-                title="Tap to show or hide daily usage breakdown"
-              >
-                <div class="dm-header-left">
-                  <div class="dm-icon-badge usage-icon-badge">
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.1"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
                     >
                       <path
-                        d="M3.5 17 9 11.5l4 3.5 7.5-8.5V19.5H3.5Z"
-                        fill="currentColor"
-                        fill-opacity="0.14"
-                        stroke="none"
+                        d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
                       ></path>
-                      <polyline
-                        points="3.5 17 9 11.5 13 15 20.5 6.5"
-                      ></polyline>
-                      <polyline points="16.5 6.5 20.5 6.5 20.5 10.5"></polyline>
-                      <line
-                        x1="3.5"
-                        y1="20"
-                        x2="20.5"
-                        y2="20"
-                        stroke-opacity="0.4"
-                      ></line>
+                      <circle cx="12" cy="13" r="4"></circle>
+                    </svg>
+                  </label>
+                  <input
+                    type="file"
+                    id="profile-pic-input"
+                    accept="image/*"
+                    class="hidden"
+                    onchange="handleProfilePicUpload(event)"
+                  />
+                </div>
+
+                <h2
+                  id="profile-page-name"
+                  style="
+                    font-size: 22px;
+                    font-weight: 800;
+                    color: var(--text);
+                    margin-bottom: 6px;
+                  "
+                >
+                  Loading...
+                </h2>
+                <div
+                  class="sidebar-designation"
+                  id="profile-page-designation"
+                  style="
+                    margin: 0 auto 12px;
+                    font-size: 12px;
+                    padding: 6px 12px;
+                  "
+                >
+                  Employee
+                </div>
+
+                <div class="profile-info-grid">
+                  <div class="profile-detail-box">
+                    <span>Employee ID</span>
+                    <strong id="profile-page-empid">—</strong>
+                  </div>
+                  <div class="profile-detail-box">
+                    <span>Mobile Number</span>
+                    <strong id="profile-page-mobile">—</strong>
+                  </div>
+                  <div class="profile-detail-box" style="grid-column: 1 / -1">
+                    <span>Office</span>
+                    <strong id="profile-page-office">Not Assigned</strong>
+                    <div
+                      id="profile-page-office-sub"
+                      class="hidden"
+                      style="
+                        font-size: 11.5px;
+                        color: var(--text-light);
+                        margin-top: 4px;
+                        font-weight: 600;
+                      "
+                    ></div>
+                  </div>
+                  <div class="profile-detail-box" style="grid-column: 1 / -1">
+                    <span>Email Address</span>
+                    <strong id="profile-page-email">—</strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Contributions, Level & Badges Card -->
+              <div
+                id="profile-contributions-card"
+                class="dm-surface contrib-profile-card"
+              >
+                <div
+                  class="dm-header contrib-header-toggle"
+                  style="margin-bottom: 14px"
+                  onclick="toggleProfileContributionsCard()"
+                  title="Tap to show or hide contribution details"
+                >
+                  <div class="dm-header-left">
+                    <div class="dm-icon-badge contrib-icon-badge">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="8" r="6"></circle>
+                        <path
+                          d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"
+                        ></path>
+                      </svg>
+                    </div>
+                    <div style="min-width: 0">
+                      <h3 class="settings-card-title">
+                        Contributions &amp; Badges
+                      </h3>
+                      <span id="profile-contrib-sub" class="settings-card-sub">
+                        Your database accuracy points &amp; level
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="help-jump-btn"
+                    onclick="event.stopPropagation(); openContributorsLeaderboard()"
+                    title="View Top Contributors Leaderboard"
+                  >
+                    🏆 Board →
+                  </button>
+                </div>
+
+                <div id="profile-contrib-body">
+                  <div class="skeleton-line medium"></div>
+                  <div
+                    class="skeleton-line short"
+                    style="margin-bottom: 0"
+                  ></div>
+                </div>
+              </div>
+
+              <!-- Plan & Daily Usage Card (Auto-hidden in off/track_only modes) -->
+              <div
+                id="profile-usage-card"
+                class="dm-surface contrib-profile-card hidden"
+              >
+                <div
+                  class="dm-header contrib-header-toggle"
+                  style="margin-bottom: 14px"
+                  onclick="toggleProfileUsageCard()"
+                  title="Tap to show or hide daily usage breakdown"
+                >
+                  <div class="dm-header-left">
+                    <div class="dm-icon-badge usage-icon-badge">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M3.5 17 9 11.5l4 3.5 7.5-8.5V19.5H3.5Z"
+                          fill="currentColor"
+                          fill-opacity="0.14"
+                          stroke="none"
+                        ></path>
+                        <polyline
+                          points="3.5 17 9 11.5 13 15 20.5 6.5"
+                        ></polyline>
+                        <polyline
+                          points="16.5 6.5 20.5 6.5 20.5 10.5"
+                        ></polyline>
+                        <line
+                          x1="3.5"
+                          y1="20"
+                          x2="20.5"
+                          y2="20"
+                          stroke-opacity="0.4"
+                        ></line>
+                      </svg>
+                    </div>
+                    <div style="min-width: 0">
+                      <h3 class="settings-card-title">
+                        Plan &amp; Daily Usage
+                      </h3>
+                      <span id="profile-usage-sub" class="settings-card-sub">
+                        Refills daily at midnight IST
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    id="profile-usage-upgrade-btn"
+                    class="help-jump-btn"
+                    onclick="event.stopPropagation(); openQuotaPlanModal()"
+                  >
+                    ⭐ Plans →
+                  </button>
+                </div>
+
+                <div id="profile-usage-body"></div>
+              </div>
+
+              <!-- Update Profile Details Card -->
+              <div class="profile-edit-card">
+                <div class="profile-edit-header">
+                  <div class="profile-edit-icon">
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M12 20h9"></path>
+                      <path
+                        d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"
+                      ></path>
                     </svg>
                   </div>
-                  <div style="min-width: 0">
-                    <h3 class="settings-card-title">Plan &amp; Daily Usage</h3>
-                    <span id="profile-usage-sub" class="settings-card-sub">
-                      Refills daily at midnight IST
+                  <div>
+                    <h3
+                      style="
+                        font-size: 18px;
+                        font-weight: 800;
+                        color: var(--text);
+                        margin: 0;
+                      "
+                    >
+                      Edit Profile Details
+                    </h3>
+                    <span
+                      style="
+                        font-size: 12px;
+                        color: var(--text-light);
+                        font-weight: 500;
+                      "
+                    >
+                      Keep your employee details up to date
                     </span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  id="profile-usage-upgrade-btn"
-                  class="help-jump-btn"
-                  onclick="event.stopPropagation(); openQuotaPlanModal()"
-                >
-                  ⭐ Plans →
-                </button>
-              </div>
 
-              <div id="profile-usage-body"></div>
-            </div>
-
-            <!-- Update Profile Details Card -->
-            <div class="profile-edit-card">
-              <div class="profile-edit-header">
-                <div class="profile-edit-icon">
-                  <svg
-                    width="20"
-                    height="20"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M12 20h9"></path>
-                    <path
-                      d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"
-                    ></path>
-                  </svg>
+                <div class="input-group">
+                  <label>Full Name</label>
+                  <div class="profile-input-wrapper">
+                    <svg
+                      class="field-icon"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"
+                      ></path>
+                      <circle cx="12" cy="7" r="4"></circle>
+                    </svg>
+                    <input
+                      type="text"
+                      id="edit-profile-name"
+                      placeholder="Your Full Name"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <h3
-                    style="
-                      font-size: 18px;
-                      font-weight: 800;
-                      color: var(--text);
-                      margin: 0;
-                    "
-                  >
-                    Edit Profile Details
-                  </h3>
-                  <span
-                    style="
-                      font-size: 12px;
-                      color: var(--text-light);
-                      font-weight: 500;
-                    "
-                  >
-                    Keep your employee details up to date
-                  </span>
-                </div>
-              </div>
 
-              <div class="input-group">
-                <label>Full Name</label>
-                <div class="profile-input-wrapper">
-                  <svg
-                    class="field-icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                    <circle cx="12" cy="7" r="4"></circle>
-                  </svg>
-                  <input
-                    type="text"
-                    id="edit-profile-name"
-                    placeholder="Your Full Name"
-                  />
-                </div>
-              </div>
-
-              <div class="input-group">
-                <label>Mobile Number</label>
-                <div class="profile-input-wrapper">
-                  <svg
-                    class="field-icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <rect
-                      x="5"
-                      y="2"
-                      width="14"
-                      height="20"
-                      rx="2"
-                      ry="2"
-                    ></rect>
-                    <line x1="12" y1="18" x2="12.01" y2="18"></line>
-                  </svg>
-                  <input
-                    type="tel"
-                    inputmode="numeric"
-                    id="edit-profile-mobile"
-                    placeholder="10-digit mobile number"
-                    maxlength="10"
-                  />
-                </div>
-              </div>
-
-              <div class="input-group">
-                <label for="edit-profile-designation">Designation</label>
-                <div class="profile-input-wrapper">
-                  <svg
-                    class="field-icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <rect
-                      x="2"
-                      y="7"
-                      width="20"
-                      height="14"
-                      rx="2"
-                      ry="2"
-                    ></rect>
-                    <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
-                  </svg>
-                  <select
-                    id="edit-profile-designation"
-                    onchange="handleProfileOfficeDesignationChange('edit-profile')"
-                  >
-                    <option value="" disabled selected>
-                      Select your designation
-                    </option>
-                    <option value="Post Master (PM)">Post Master (PM)</option>
-                    <option value="Sub Post Master (SPM)">
-                      Sub Post Master (SPM)
-                    </option>
-                    <option value="Postal Assistant (PA)">
-                      Postal Assistant (PA)
-                    </option>
-                    <option value="Post Man">Post Man</option>
-                    <option value="Sorting Assistant (SA)">
-                      Sorting Assistant (SA)
-                    </option>
-                    <option value="Multi Tasking Staff (MTS)">
-                      Multi Tasking Staff (MTS)
-                    </option>
-                    <option value="Branch Post Master (BPM)">
-                      Branch Post Master (BPM)
-                    </option>
-                    <option value="Assistant Branch Post Master (ABPM)">
-                      Assistant Branch Post Master (ABPM)
-                    </option>
-                  </select>
-                </div>
-              </div>
-
-              <div
-                id="edit-profile-office-type-group"
-                class="input-group hidden"
-              >
-                <label for="edit-profile-office-type">Office Type</label>
-                <div class="profile-input-wrapper">
-                  <svg
-                    class="field-icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M3 21h18"></path>
-                    <path d="M5 21V7l8-4v18"></path>
-                    <path d="M19 21V11l-6-4"></path>
-                  </svg>
-                  <select
-                    id="edit-profile-office-type"
-                    onchange="handleProfileOfficeTypeChange('edit-profile')"
-                  ></select>
-                </div>
-              </div>
-
-              <div
-                id="edit-profile-office-group"
-                class="input-group dm-office-picker-field hidden"
-              >
-                <label
-                  id="edit-profile-office-label"
-                  for="edit-profile-office-input"
-                  >Office</label
-                >
-                <div class="autocomplete-wrapper">
+                <div class="input-group">
+                  <label>Mobile Number</label>
                   <div class="profile-input-wrapper">
                     <svg
                       class="field-icon"
@@ -1633,65 +1658,27 @@
                       stroke-linejoin="round"
                     >
                       <rect
-                        x="4"
+                        x="5"
                         y="2"
-                        width="16"
+                        width="14"
                         height="20"
                         rx="2"
                         ry="2"
                       ></rect>
-                      <path d="M9 22v-4h6v4"></path>
-                      <path d="M8 6h.01"></path>
-                      <path d="M16 6h.01"></path>
-                      <path d="M12 6h.01"></path>
-                      <path d="M12 10h.01"></path>
+                      <line x1="12" y1="18" x2="12.01" y2="18"></line>
                     </svg>
                     <input
-                      type="search"
-                      id="edit-profile-office-input"
-                      placeholder="Search &amp; Select Office..."
-                      autocomplete="off"
-                      oninput="handleProfileOfficeSearchInput('edit-profile', this)"
-                      onfocus="handleProfileOfficeSearchInput('edit-profile', this)"
-                      onclick="handleProfileOfficeSearchInput('edit-profile', this)"
-                      onblur="scheduleOfficeBlurCleanup(this, 'edit-profile-office-clear')"
-                      style="padding-right: 40px; width: 100%"
+                      type="tel"
+                      inputmode="numeric"
+                      id="edit-profile-mobile"
+                      placeholder="10-digit mobile number"
+                      maxlength="10"
                     />
-                    <button
-                      type="button"
-                      id="edit-profile-office-clear"
-                      class="clear-btn hidden"
-                      onpointerdown="event.preventDefault()"
-                      style="
-                        position: absolute;
-                        right: 6px;
-                        top: 50%;
-                        transform: translateY(-50%);
-                        width: 34px;
-                        height: 34px;
-                        padding: 0;
-                        margin: 0;
-                        z-index: 2;
-                      "
-                      onclick="clearProfileOfficeField('edit-profile')"
-                      title="Clear Office"
-                    >
-                      ✕
-                    </button>
                   </div>
-                  <div
-                    id="edit-profile-office-dropdown"
-                    class="autocomplete-dropdown"
-                  ></div>
                 </div>
-              </div>
 
-              <div
-                id="edit-profile-bo-group"
-                class="input-group dm-office-picker-field hidden"
-              >
-                <label for="edit-profile-bo-input">Branch Office (BO)</label>
-                <div class="autocomplete-wrapper">
+                <div class="input-group">
+                  <label for="edit-profile-designation">Designation</label>
                   <div class="profile-input-wrapper">
                     <svg
                       class="field-icon"
@@ -1702,94 +1689,430 @@
                       stroke-linecap="round"
                       stroke-linejoin="round"
                     >
+                      <rect
+                        x="2"
+                        y="7"
+                        width="20"
+                        height="14"
+                        rx="2"
+                        ry="2"
+                      ></rect>
                       <path
-                        d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                        d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"
                       ></path>
-                      <polyline points="9 22 9 12 15 12 15 22"></polyline>
                     </svg>
+                    <select
+                      id="edit-profile-designation"
+                      onchange="handleProfileOfficeDesignationChange('edit-profile')"
+                    >
+                      <option value="" disabled selected>
+                        Select your designation
+                      </option>
+                      <option value="Post Master (PM)">Post Master (PM)</option>
+                      <option value="Sub Post Master (SPM)">
+                        Sub Post Master (SPM)
+                      </option>
+                      <option value="Postal Assistant (PA)">
+                        Postal Assistant (PA)
+                      </option>
+                      <option value="Post Man">Post Man</option>
+                      <option value="Sorting Assistant (SA)">
+                        Sorting Assistant (SA)
+                      </option>
+                      <option value="Multi Tasking Staff (MTS)">
+                        Multi Tasking Staff (MTS)
+                      </option>
+                      <option value="Branch Post Master (BPM)">
+                        Branch Post Master (BPM)
+                      </option>
+                      <option value="Assistant Branch Post Master (ABPM)">
+                        Assistant Branch Post Master (ABPM)
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                <div
+                  id="edit-profile-office-type-group"
+                  class="input-group hidden"
+                >
+                  <label for="edit-profile-office-type">Office Type</label>
+                  <div class="profile-input-wrapper">
+                    <svg
+                      class="field-icon"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M3 21h18"></path>
+                      <path d="M5 21V7l8-4v18"></path>
+                      <path d="M19 21V11l-6-4"></path>
+                    </svg>
+                    <select
+                      id="edit-profile-office-type"
+                      onchange="handleProfileOfficeTypeChange('edit-profile')"
+                    ></select>
+                  </div>
+                </div>
+
+                <div
+                  id="edit-profile-office-group"
+                  class="input-group dm-office-picker-field hidden"
+                >
+                  <label
+                    id="edit-profile-office-label"
+                    for="edit-profile-office-input"
+                    >Office</label
+                  >
+                  <div class="autocomplete-wrapper">
+                    <div class="profile-input-wrapper">
+                      <svg
+                        class="field-icon"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect
+                          x="4"
+                          y="2"
+                          width="16"
+                          height="20"
+                          rx="2"
+                          ry="2"
+                        ></rect>
+                        <path d="M9 22v-4h6v4"></path>
+                        <path d="M8 6h.01"></path>
+                        <path d="M16 6h.01"></path>
+                        <path d="M12 6h.01"></path>
+                        <path d="M12 10h.01"></path>
+                      </svg>
+                      <input
+                        type="search"
+                        id="edit-profile-office-input"
+                        placeholder="Search &amp; Select Office..."
+                        autocomplete="off"
+                        oninput="handleProfileOfficeSearchInput('edit-profile', this)"
+                        onfocus="handleProfileOfficeSearchInput('edit-profile', this)"
+                        onclick="handleProfileOfficeSearchInput('edit-profile', this)"
+                        onblur="scheduleOfficeBlurCleanup(this, 'edit-profile-office-clear')"
+                        style="padding-right: 40px; width: 100%"
+                      />
+                      <button
+                        type="button"
+                        id="edit-profile-office-clear"
+                        class="clear-btn hidden"
+                        onpointerdown="event.preventDefault()"
+                        style="
+                          position: absolute;
+                          right: 6px;
+                          top: 50%;
+                          transform: translateY(-50%);
+                          width: 34px;
+                          height: 34px;
+                          padding: 0;
+                          margin: 0;
+                          z-index: 2;
+                        "
+                        onclick="clearProfileOfficeField('edit-profile')"
+                        title="Clear Office"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <div
+                      id="edit-profile-office-dropdown"
+                      class="autocomplete-dropdown"
+                    ></div>
+                  </div>
+                </div>
+
+                <div
+                  id="edit-profile-bo-group"
+                  class="input-group dm-office-picker-field hidden"
+                >
+                  <label for="edit-profile-bo-input">Branch Office (BO)</label>
+                  <div class="autocomplete-wrapper">
+                    <div class="profile-input-wrapper">
+                      <svg
+                        class="field-icon"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                        ></path>
+                        <polyline points="9 22 9 12 15 12 15 22"></polyline>
+                      </svg>
+                      <input
+                        type="search"
+                        id="edit-profile-bo-input"
+                        placeholder="Search &amp; Select Branch Office..."
+                        autocomplete="off"
+                        oninput="handleProfileBoSearchInput('edit-profile', this)"
+                        onfocus="handleProfileBoSearchInput('edit-profile', this)"
+                        onclick="handleProfileBoSearchInput('edit-profile', this)"
+                        onblur="scheduleOfficeBlurCleanup(this, 'edit-profile-bo-clear')"
+                        style="padding-right: 40px; width: 100%"
+                      />
+                      <button
+                        type="button"
+                        id="edit-profile-bo-clear"
+                        class="clear-btn hidden"
+                        onpointerdown="event.preventDefault()"
+                        style="
+                          position: absolute;
+                          right: 6px;
+                          top: 50%;
+                          transform: translateY(-50%);
+                          width: 34px;
+                          height: 34px;
+                          padding: 0;
+                          margin: 0;
+                          z-index: 2;
+                        "
+                        onclick="clearProfileBoField('edit-profile')"
+                        title="Clear Branch Office"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <div
+                      id="edit-profile-bo-dropdown"
+                      class="autocomplete-dropdown"
+                    ></div>
+                  </div>
+                </div>
+
+                <div
+                  id="edit-profile-admin-pause-note"
+                  class="confirm-callout is-warning hidden"
+                  style="margin-bottom: 16px"
+                >
+                  ⏳ Changing Designation or Office pauses Office Admin
+                  privileges until verified by the admin.
+                </div>
+
+                <div class="dm-toggle-row">
+                  <div>
+                    <strong
+                      style="
+                        display: block;
+                        font-size: 14px;
+                        color: var(--text);
+                      "
+                    >
+                      Show Mobile to Colleagues
+                    </strong>
+                    <span style="font-size: 12px; color: var(--text-light)">
+                      Allow other DakMitra users to see and call your mobile
+                      number
+                    </span>
+                  </div>
+                  <label
+                    class="dm-toggle-switch"
+                    title="Toggle mobile visibility"
+                  >
                     <input
-                      type="search"
-                      id="edit-profile-bo-input"
-                      placeholder="Search &amp; Select Branch Office..."
-                      autocomplete="off"
-                      oninput="handleProfileBoSearchInput('edit-profile', this)"
-                      onfocus="handleProfileBoSearchInput('edit-profile', this)"
-                      onclick="handleProfileBoSearchInput('edit-profile', this)"
-                      onblur="scheduleOfficeBlurCleanup(this, 'edit-profile-bo-clear')"
-                      style="padding-right: 40px; width: 100%"
+                      type="checkbox"
+                      id="edit-profile-show-mobile"
+                      checked
                     />
+                    <span class="dm-toggle-slider"></span>
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  class="btn-save-profile"
+                  id="save-profile-btn"
+                  onclick="saveProfileDetails()"
+                >
+                  <span class="btn-content" id="save-profile-btn-content">
+                    <svg
+                      class="dm-ico-save"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="12"
+                        cy="12"
+                        r="9.5"
+                        fill="currentColor"
+                        fill-opacity="0.14"
+                        stroke="none"
+                      ></circle>
+                      <path d="M21.5 11.2V12a9.5 9.5 0 1 1-5.63-8.68"></path>
+                      <polyline points="21.5 4.5 12 14 9 11"></polyline>
+                    </svg>
+                    <span>Save Profile Changes</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </template>
+        </section>
+
+        <!-- MEMBERS DIRECTORY VIEW -->
+        <section id="view-members" class="view-section">
+          <template id="tpl-view-members">
+            <div
+              class="search-hero-collapse-wrap"
+              id="members-hero-collapse-wrap"
+            >
+              <div class="search-hero-collapse-inner">
+                <div
+                  class="search-hero approvals-hero"
+                  style="text-align: center"
+                >
+                  <h2 style="margin-bottom: 4px">Employees</h2>
+                  <p style="color: var(--text-light); font-size: 13.5px">
+                    Connect with DakMitra colleagues &amp; celebrate top
+                    contributors.
+                  </p>
+
+                  <!-- Colleagues / Top Contributors Switcher -->
+                  <div
+                    class="auth-segmented-tabs"
+                    id="members-segmented-tabs"
+                    role="tablist"
+                    aria-label="Employees sections"
+                    style="margin-top: 14px"
+                  >
+                    <div class="auth-tab-slider" aria-hidden="true"></div>
                     <button
                       type="button"
-                      id="edit-profile-bo-clear"
-                      class="clear-btn hidden"
-                      onpointerdown="event.preventDefault()"
-                      style="
-                        position: absolute;
-                        right: 6px;
-                        top: 50%;
-                        transform: translateY(-50%);
-                        width: 34px;
-                        height: 34px;
-                        padding: 0;
-                        margin: 0;
-                        z-index: 2;
-                      "
-                      onclick="clearProfileBoField('edit-profile')"
-                      title="Clear Branch Office"
+                      class="tab-btn active"
+                      id="tab-members-colleagues"
+                      role="tab"
+                      aria-selected="true"
+                      onclick="switchMembersTab('colleagues')"
                     >
-                      ✕
+                      👥 Colleagues
+                    </button>
+                    <button
+                      type="button"
+                      class="tab-btn"
+                      id="tab-members-contributors"
+                      role="tab"
+                      aria-selected="false"
+                      onclick="switchMembersTab('contributors')"
+                    >
+                      🏆 Contributors
                     </button>
                   </div>
+
                   <div
-                    id="edit-profile-bo-dropdown"
-                    class="autocomplete-dropdown"
-                  ></div>
-                </div>
-              </div>
-
-              <div
-                id="edit-profile-admin-pause-note"
-                class="confirm-callout is-warning hidden"
-                style="margin-bottom: 16px"
-              >
-                ⏳ Changing Designation or Office pauses Office Admin privileges
-                until verified by the admin.
-              </div>
-
-              <div class="dm-toggle-row">
-                <div>
-                  <strong
-                    style="display: block; font-size: 14px; color: var(--text)"
+                    id="members-search-wrap"
+                    style="
+                      margin-top: 12px;
+                      max-width: 420px;
+                      margin-left: auto;
+                      margin-right: auto;
+                    "
                   >
-                    Show Mobile to Colleagues
-                  </strong>
-                  <span style="font-size: 12px; color: var(--text-light)">
-                    Allow other DakMitra users to see and call your mobile
-                    number
-                  </span>
+                    <div class="search-input-wrapper">
+                      <span class="search-lead-icon"
+                        ><svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="11" cy="11" r="8"></circle>
+                          <line
+                            x1="21"
+                            y1="21"
+                            x2="16.65"
+                            y2="16.65"
+                          ></line></svg
+                      ></span>
+                      <input
+                        type="search"
+                        id="members-filter-input"
+                        placeholder="Search by name, Emp ID, or role..."
+                        oninput="filterMembersDirectory()"
+                        autocomplete="off"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <label
-                  class="dm-toggle-switch"
-                  title="Toggle mobile visibility"
-                >
-                  <input
-                    type="checkbox"
-                    id="edit-profile-show-mobile"
-                    checked
-                  />
-                  <span class="dm-toggle-slider"></span>
-                </label>
               </div>
+            </div>
 
-              <button
-                type="button"
-                class="btn-save-profile"
-                id="save-profile-btn"
-                onclick="saveProfileDetails()"
-              >
-                <span class="btn-content" id="save-profile-btn-content">
+            <!-- Designation Filter Chips (Colleagues tab — stays pinned) -->
+            <div id="members-colleagues-filter-bar" class="dir-filter-bar">
+              <div
+                id="members-filter-chips"
+                class="dir-filter-chips"
+                role="group"
+                aria-label="Filter employees by designation"
+              ></div>
+            </div>
+
+            <!-- Contributors Filter Strip (Contributors tab — stays pinned) -->
+            <div
+              id="members-contributors-filter-bar"
+              class="dir-filter-bar hidden"
+            >
+              <div class="contrib-lb-controls-row">
+                <div
+                  class="dir-filter-chips"
+                  role="group"
+                  aria-label="Filter contributors leaderboard"
+                >
+                  <button
+                    type="button"
+                    id="contrib-period-all"
+                    class="dir-filter-chip active"
+                    onclick="setContributorsPeriod('all_time')"
+                  >
+                    <span>All Time</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="contrib-period-month"
+                    class="dir-filter-chip is-office"
+                    onclick="setContributorsPeriod('month')"
+                  >
+                    <span>This Month</span>
+                  </button>
+                  <span class="appr-chip-divider" aria-hidden="true"></span>
+                  <button
+                    type="button"
+                    id="contrib-exclude-admins-chip"
+                    class="dir-filter-chip is-priority"
+                    onclick="toggleContributorsExcludeAdmins()"
+                    title="Toggle showing Global Admins on the leaderboard"
+                  >
+                    <span>Exclude Admins</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="contrib-refresh-btn"
+                  onclick="openContribGuideModal('points')"
+                  title="Points, Badges &amp; Levels Guide"
+                  aria-label="Open Contribution Guide"
+                >
                   <svg
-                    class="dm-ico-save"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -1798,215 +2121,50 @@
                     stroke-linejoin="round"
                     aria-hidden="true"
                   >
-                    <circle
-                      cx="12"
-                      cy="12"
-                      r="9.5"
-                      fill="currentColor"
-                      fill-opacity="0.14"
-                      stroke="none"
-                    ></circle>
-                    <path d="M21.5 11.2V12a9.5 9.5 0 1 1-5.63-8.68"></path>
-                    <polyline points="21.5 4.5 12 14 9 11"></polyline>
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
                   </svg>
-                  <span>Save Profile Changes</span>
-                </span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <!-- MEMBERS DIRECTORY VIEW -->
-        <section id="view-members" class="view-section">
-          <div
-            class="search-hero-collapse-wrap"
-            id="members-hero-collapse-wrap"
-          >
-            <div class="search-hero-collapse-inner">
-              <div
-                class="search-hero approvals-hero"
-                style="text-align: center"
-              >
-                <h2 style="margin-bottom: 4px">Employees</h2>
-                <p style="color: var(--text-light); font-size: 13.5px">
-                  Connect with DakMitra colleagues &amp; celebrate top
-                  contributors.
-                </p>
-
-                <!-- Colleagues / Top Contributors Switcher -->
-                <div
-                  class="auth-segmented-tabs"
-                  id="members-segmented-tabs"
-                  role="tablist"
-                  aria-label="Employees sections"
-                  style="margin-top: 14px"
+                </button>
+                <button
+                  type="button"
+                  id="contrib-lb-refresh-btn"
+                  class="contrib-refresh-btn"
+                  onclick="loadContributorsLeaderboard(true)"
+                  title="Refresh Leaderboard"
+                  aria-label="Refresh Leaderboard"
                 >
-                  <div class="auth-tab-slider" aria-hidden="true"></div>
-                  <button
-                    type="button"
-                    class="tab-btn active"
-                    id="tab-members-colleagues"
-                    role="tab"
-                    aria-selected="true"
-                    onclick="switchMembersTab('colleagues')"
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
                   >
-                    👥 Colleagues
-                  </button>
-                  <button
-                    type="button"
-                    class="tab-btn"
-                    id="tab-members-contributors"
-                    role="tab"
-                    aria-selected="false"
-                    onclick="switchMembersTab('contributors')"
-                  >
-                    🏆 Contributors
-                  </button>
-                </div>
-
-                <div
-                  id="members-search-wrap"
-                  style="
-                    margin-top: 12px;
-                    max-width: 420px;
-                    margin-left: auto;
-                    margin-right: auto;
-                  "
-                >
-                  <div class="search-input-wrapper">
-                    <span class="search-lead-icon"
-                      ><svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2.2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <circle cx="11" cy="11" r="8"></circle>
-                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg
-                    ></span>
-                    <input
-                      type="search"
-                      id="members-filter-input"
-                      placeholder="Search by name, Emp ID, or role..."
-                      oninput="filterMembersDirectory()"
-                      autocomplete="off"
-                    />
-                  </div>
-                </div>
+                    <polyline points="23 4 23 10 17 10"></polyline>
+                    <polyline points="1 20 1 14 7 14"></polyline>
+                    <path
+                      d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+                    ></path>
+                  </svg>
+                </button>
               </div>
             </div>
-          </div>
 
-          <!-- Designation Filter Chips (Colleagues tab — stays pinned) -->
-          <div id="members-colleagues-filter-bar" class="dir-filter-bar">
             <div
-              id="members-filter-chips"
-              class="dir-filter-chips"
-              role="group"
-              aria-label="Filter employees by designation"
-            ></div>
-          </div>
-
-          <!-- Contributors Filter Strip (Contributors tab — stays pinned) -->
-          <div
-            id="members-contributors-filter-bar"
-            class="dir-filter-bar hidden"
-          >
-            <div class="contrib-lb-controls-row">
+              class="results-container-scroll expanded"
+              id="members-display-area"
+            >
+              <div id="members-content" style="padding: 8px"></div>
               <div
-                class="dir-filter-chips"
-                role="group"
-                aria-label="Filter contributors leaderboard"
-              >
-                <button
-                  type="button"
-                  id="contrib-period-all"
-                  class="dir-filter-chip active"
-                  onclick="setContributorsPeriod('all_time')"
-                >
-                  <span>All Time</span>
-                </button>
-                <button
-                  type="button"
-                  id="contrib-period-month"
-                  class="dir-filter-chip is-office"
-                  onclick="setContributorsPeriod('month')"
-                >
-                  <span>This Month</span>
-                </button>
-                <span class="appr-chip-divider" aria-hidden="true"></span>
-                <button
-                  type="button"
-                  id="contrib-exclude-admins-chip"
-                  class="dir-filter-chip is-priority"
-                  onclick="toggleContributorsExcludeAdmins()"
-                  title="Toggle showing Global Admins on the leaderboard"
-                >
-                  <span>Exclude Admins</span>
-                </button>
-              </div>
-              <button
-                type="button"
-                class="contrib-refresh-btn"
-                onclick="openContribGuideModal('points')"
-                title="Points, Badges &amp; Levels Guide"
-                aria-label="Open Contribution Guide"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
-                  <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                </svg>
-              </button>
-              <button
-                type="button"
-                id="contrib-lb-refresh-btn"
-                class="contrib-refresh-btn"
-                onclick="loadContributorsLeaderboard(true)"
-                title="Refresh Leaderboard"
-                aria-label="Refresh Leaderboard"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="23 4 23 10 17 10"></polyline>
-                  <polyline points="1 20 1 14 7 14"></polyline>
-                  <path
-                    d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
-                  ></path>
-                </svg>
-              </button>
+                id="contributors-content"
+                class="hidden"
+                style="padding: 8px"
+              ></div>
             </div>
-          </div>
-
-          <div
-            class="results-container-scroll expanded"
-            id="members-display-area"
-          >
-            <div id="members-content" style="padding: 8px"></div>
-            <div
-              id="contributors-content"
-              class="hidden"
-              style="padding: 8px"
-            ></div>
-          </div>
+          </template>
         </section>
 
         <section id="view-favorites" class="view-section">
@@ -3278,241 +3436,305 @@
 
         <!-- DIRECTORY VIEW -->
         <section id="view-directory" class="view-section">
-          <div
-            class="search-hero-collapse-wrap"
-            id="directory-hero-collapse-wrap"
-          >
-            <div class="search-hero-collapse-inner">
-              <div
-                class="search-hero approvals-hero"
-                style="text-align: center"
-              >
-                <h2 style="margin-bottom: 6px">Directory</h2>
-                <p style="color: var(--text-light); font-size: 13.5px">
-                  Bird's-eye view of all addresses grouped by their respective
-                  offices.
-                </p>
+          <template id="tpl-view-directory">
+            <div
+              class="search-hero-collapse-wrap"
+              id="directory-hero-collapse-wrap"
+            >
+              <div class="search-hero-collapse-inner">
+                <div
+                  class="search-hero approvals-hero"
+                  style="text-align: center"
+                >
+                  <h2 style="margin-bottom: 6px">Directory</h2>
+                  <p style="color: var(--text-light); font-size: 13.5px">
+                    Bird's-eye view of all addresses grouped by their respective
+                    offices.
+                  </p>
 
-                <!-- Search Bar (Address, Office, PIN + Voice) -->
-                <div style="margin-top: 14px">
+                  <!-- Search Bar (Address, Office, PIN + Voice) -->
+                  <div style="margin-top: 14px">
+                    <div
+                      class="search-input-wrapper"
+                      id="directory-search-wrapper"
+                    >
+                      <span class="search-lead-icon"
+                        ><svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="11" cy="11" r="8"></circle>
+                          <line
+                            x1="21"
+                            y1="21"
+                            x2="16.65"
+                            y2="16.65"
+                          ></line></svg
+                      ></span>
+                      <input
+                        type="search"
+                        id="directory-filter-input"
+                        placeholder="Search address, office, or Pin..."
+                        onfocus="handleDirectorySearchFocus()"
+                        oninput="handleDirectorySearchInput(this)"
+                        autocomplete="off"
+                      />
+                      <button
+                        type="button"
+                        id="clear-dir-filter-btn"
+                        class="clear-btn hidden"
+                        onclick="clearDirectoryFilter()"
+                        title="Clear Search"
+                      >
+                        ✕
+                      </button>
+                      <button
+                        type="button"
+                        class="mic-btn"
+                        id="dir-mic-btn"
+                        onclick="startDirectoryVoiceSearch()"
+                        title="Voice Search"
+                      >
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          height="24px"
+                          viewBox="0 0 24 24"
+                          width="24px"
+                          fill="currentColor"
+                        >
+                          <path d="M0 0h24v24H0V0z" fill="none" />
+                          <path
+                            d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5-3c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Toggle Buttons Row (Reuses Search Page UI) -->
                   <div
-                    class="search-input-wrapper"
-                    id="directory-search-wrapper"
+                    style="
+                      display: flex;
+                      gap: 8px;
+                      flex-wrap: wrap;
+                      margin-top: 8px;
+                    "
                   >
-                    <span class="search-lead-icon"
-                      ><svg
+                    <button
+                      type="button"
+                      id="dir-history-toggle-btn"
+                      class="advanced-filter-toggle hidden"
+                      style="
+                        margin-top: 0;
+                        flex: 1 1 130px;
+                        justify-content: center;
+                        padding: 8px 4px;
+                        font-size: 13px;
+                        white-space: nowrap;
+                      "
+                      onclick="toggleDirectorySearchHistory()"
+                    >
+                      <svg
+                        class="dm-inline-ico"
                         viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        stroke-width="2.2"
+                        stroke-width="2.1"
                         stroke-linecap="round"
                         stroke-linejoin="round"
                         aria-hidden="true"
                       >
-                        <circle cx="11" cy="11" r="8"></circle>
-                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg
-                    ></span>
-                    <input
-                      type="search"
-                      id="directory-filter-input"
-                      placeholder="Search address, office, or Pin..."
-                      onfocus="handleDirectorySearchFocus()"
-                      oninput="handleDirectorySearchInput(this)"
-                      autocomplete="off"
-                    />
-                    <button
-                      type="button"
-                      id="clear-dir-filter-btn"
-                      class="clear-btn hidden"
-                      onclick="clearDirectoryFilter()"
-                      title="Clear Search"
-                    >
-                      ✕
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      <span>Recent Searches</span>
                     </button>
+
                     <button
                       type="button"
-                      class="mic-btn"
-                      id="dir-mic-btn"
-                      onclick="startDirectoryVoiceSearch()"
-                      title="Voice Search"
+                      id="dir-advanced-filter-toggle-btn"
+                      class="advanced-filter-toggle"
+                      style="
+                        margin-top: 0;
+                        flex: 1 1 130px;
+                        justify-content: center;
+                        padding: 8px 4px;
+                        font-size: 13px;
+                        white-space: nowrap;
+                      "
+                      onclick="toggleDirectoryAdvancedFilters()"
                     >
                       <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        height="24px"
+                        class="dm-inline-ico"
                         viewBox="0 0 24 24"
-                        width="24px"
-                        fill="currentColor"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
                       >
-                        <path d="M0 0h24v24H0V0z" fill="none" />
-                        <path
-                          d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5-3c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"
-                        />
+                        <line x1="4" y1="21" x2="4" y2="14"></line>
+                        <line x1="4" y1="10" x2="4" y2="3"></line>
+                        <line x1="12" y1="21" x2="12" y2="12"></line>
+                        <line x1="12" y1="8" x2="12" y2="3"></line>
+                        <line x1="20" y1="21" x2="20" y2="16"></line>
+                        <line x1="20" y1="12" x2="20" y2="3"></line>
+                        <line x1="1" y1="14" x2="7" y2="14"></line>
+                        <line x1="9" y1="8" x2="15" y2="8"></line>
+                        <line x1="17" y1="16" x2="23" y2="16"></line>
                       </svg>
+                      <span>Search Options</span>
                     </button>
                   </div>
-                </div>
 
-                <!-- Toggle Buttons Row (Reuses Search Page UI) -->
-                <div
-                  style="
-                    display: flex;
-                    gap: 8px;
-                    flex-wrap: wrap;
-                    margin-top: 8px;
-                  "
-                >
-                  <button
-                    type="button"
-                    id="dir-history-toggle-btn"
-                    class="advanced-filter-toggle hidden"
-                    style="
-                      margin-top: 0;
-                      flex: 1 1 130px;
-                      justify-content: center;
-                      padding: 8px 4px;
-                      font-size: 13px;
-                      white-space: nowrap;
-                    "
-                    onclick="toggleDirectorySearchHistory()"
-                  >
-                    <svg
-                      class="dm-inline-ico"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.1"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <polyline points="12 6 12 12 16 14"></polyline>
-                    </svg>
-                    <span>Recent Searches</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    id="dir-advanced-filter-toggle-btn"
-                    class="advanced-filter-toggle"
-                    style="
-                      margin-top: 0;
-                      flex: 1 1 130px;
-                      justify-content: center;
-                      padding: 8px 4px;
-                      font-size: 13px;
-                      white-space: nowrap;
-                    "
-                    onclick="toggleDirectoryAdvancedFilters()"
-                  >
-                    <svg
-                      class="dm-inline-ico"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.1"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <line x1="4" y1="21" x2="4" y2="14"></line>
-                      <line x1="4" y1="10" x2="4" y2="3"></line>
-                      <line x1="12" y1="21" x2="12" y2="12"></line>
-                      <line x1="12" y1="8" x2="12" y2="3"></line>
-                      <line x1="20" y1="21" x2="20" y2="16"></line>
-                      <line x1="20" y1="12" x2="20" y2="3"></line>
-                      <line x1="1" y1="14" x2="7" y2="14"></line>
-                      <line x1="9" y1="8" x2="15" y2="8"></line>
-                      <line x1="17" y1="16" x2="23" y2="16"></line>
-                    </svg>
-                    <span>Search Options</span>
-                  </button>
-                </div>
-
-                <!-- Active Filter Pills Bar -->
-                <div
-                  id="dir-active-filters-bar"
-                  class="active-filters-bar hidden"
-                ></div>
-
-                <!-- Recent Searches Panel -->
-                <div
-                  id="dir-search-history-panel"
-                  class="advanced-filters-panel hidden"
-                  style="text-align: left"
-                >
-                  <span
-                    style="
-                      font-size: 13px;
-                      font-weight: 600;
-                      color: var(--text-light);
-                      display: block;
-                      margin-bottom: 10px;
-                    "
-                    >Recent Searches:</span
-                  >
+                  <!-- Active Filter Pills Bar -->
                   <div
-                    id="dir-search-history-chips"
-                    style="display: flex; gap: 8px; flex-wrap: wrap"
+                    id="dir-active-filters-bar"
+                    class="active-filters-bar hidden"
                   ></div>
-                </div>
 
-                <!-- Search Options Drawer -->
-                <div
-                  id="dir-advanced-filters-panel"
-                  class="advanced-filters-panel hidden"
-                  style="text-align: left"
-                >
-                  <!-- Row 1: Search Scope -->
-                  <div class="search-filters-row">
-                    <span class="filter-label">Search in:</span>
-                    <div class="chips-container">
-                      <label class="filter-chip">
-                        <input
-                          type="radio"
-                          name="dirSearchFilter"
-                          value="all"
-                          checked
-                          onchange="filterDirectory()"
-                        />
-                        <span>All</span>
-                      </label>
-                      <label class="filter-chip">
-                        <input
-                          type="radio"
-                          name="dirSearchFilter"
-                          value="address"
-                          onchange="filterDirectory()"
-                        />
-                        <span>Address</span>
-                      </label>
-                      <label class="filter-chip">
-                        <input
-                          type="radio"
-                          name="dirSearchFilter"
-                          value="office"
-                          onchange="filterDirectory()"
-                        />
-                        <span>Office</span>
-                      </label>
-                      <label class="filter-chip">
-                        <input
-                          type="radio"
-                          name="dirSearchFilter"
-                          value="pin"
-                          onchange="filterDirectory()"
-                        />
-                        <span>Pin</span>
-                      </label>
-                    </div>
+                  <!-- Recent Searches Panel -->
+                  <div
+                    id="dir-search-history-panel"
+                    class="advanced-filters-panel hidden"
+                    style="text-align: left"
+                  >
+                    <span
+                      style="
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: var(--text-light);
+                        display: block;
+                        margin-bottom: 10px;
+                      "
+                      >Recent Searches:</span
+                    >
+                    <div
+                      id="dir-search-history-chips"
+                      style="display: flex; gap: 8px; flex-wrap: wrap"
+                    ></div>
                   </div>
 
-                  <!-- Row 2: Secondary Office & PIN Filters -->
-                  <div class="advanced-filters-inputs">
-                    <div
-                      class="autocomplete-wrapper"
-                      style="flex: 1; min-width: 0"
-                    >
+                  <!-- Search Options Drawer -->
+                  <div
+                    id="dir-advanced-filters-panel"
+                    class="advanced-filters-panel hidden"
+                    style="text-align: left"
+                  >
+                    <!-- Row 1: Search Scope -->
+                    <div class="search-filters-row">
+                      <span class="filter-label">Search in:</span>
+                      <div class="chips-container">
+                        <label class="filter-chip">
+                          <input
+                            type="radio"
+                            name="dirSearchFilter"
+                            value="all"
+                            checked
+                            onchange="filterDirectory()"
+                          />
+                          <span>All</span>
+                        </label>
+                        <label class="filter-chip">
+                          <input
+                            type="radio"
+                            name="dirSearchFilter"
+                            value="address"
+                            onchange="filterDirectory()"
+                          />
+                          <span>Address</span>
+                        </label>
+                        <label class="filter-chip">
+                          <input
+                            type="radio"
+                            name="dirSearchFilter"
+                            value="office"
+                            onchange="filterDirectory()"
+                          />
+                          <span>Office</span>
+                        </label>
+                        <label class="filter-chip">
+                          <input
+                            type="radio"
+                            name="dirSearchFilter"
+                            value="pin"
+                            onchange="filterDirectory()"
+                          />
+                          <span>Pin</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <!-- Row 2: Secondary Office & PIN Filters -->
+                    <div class="advanced-filters-inputs">
+                      <div
+                        class="autocomplete-wrapper"
+                        style="flex: 1; min-width: 0"
+                      >
+                        <div class="search-input-wrapper filter-wrapper">
+                          <span class="filter-icon"
+                            ><svg
+                              class="dm-inline-ico"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2.1"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect
+                                x="4"
+                                y="2"
+                                width="16"
+                                height="20"
+                                rx="2"
+                                ry="2"
+                              ></rect>
+                              <path d="M9 22v-4h6v4"></path>
+                              <path d="M8 6h.01"></path>
+                              <path d="M16 6h.01"></path>
+                              <path d="M12 6h.01"></path>
+                              <path d="M12 10h.01"></path></svg
+                          ></span>
+                          <input
+                            type="search"
+                            id="dir-filter-office"
+                            placeholder="Must be in Office..."
+                            oninput="handleDirectoryOfficeFilterInput(this)"
+                            onfocus="handleDirectoryOfficeFilterInput(this)"
+                            onclick="handleDirectoryOfficeFilterInput(this)"
+                            onblur="scheduleOfficeBlurCleanup(this, 'clear-dir-office-btn')"
+                            autocomplete="off"
+                          />
+                          <button
+                            type="button"
+                            id="clear-dir-office-btn"
+                            class="clear-btn hidden"
+                            onpointerdown="event.preventDefault()"
+                            onclick="
+                            clearDirectoryFilterInput(
+                              'dir-filter-office',
+                              'clear-dir-office-btn',
+                            )
+                          "
+                            title="Clear Office Filter"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                        <div
+                          id="dir-filter-office-dropdown"
+                          class="autocomplete-dropdown"
+                        ></div>
+                      </div>
+
                       <div class="search-input-wrapper filter-wrapper">
                         <span class="filter-icon"
                           ><svg
@@ -3525,265 +3747,212 @@
                             stroke-linejoin="round"
                             aria-hidden="true"
                           >
-                            <rect
-                              x="4"
-                              y="2"
-                              width="16"
-                              height="20"
-                              rx="2"
-                              ry="2"
-                            ></rect>
-                            <path d="M9 22v-4h6v4"></path>
-                            <path d="M8 6h.01"></path>
-                            <path d="M16 6h.01"></path>
-                            <path d="M12 6h.01"></path>
-                            <path d="M12 10h.01"></path></svg
+                            <path
+                              d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"
+                            ></path>
+                            <circle cx="12" cy="10" r="3"></circle></svg
                         ></span>
                         <input
                           type="search"
-                          id="dir-filter-office"
-                          placeholder="Must be in Office..."
-                          oninput="handleDirectoryOfficeFilterInput(this)"
-                          onfocus="handleDirectoryOfficeFilterInput(this)"
-                          onclick="handleDirectoryOfficeFilterInput(this)"
-                          onblur="scheduleOfficeBlurCleanup(this, 'clear-dir-office-btn')"
+                          id="dir-filter-pin"
+                          inputmode="numeric"
+                          placeholder="Must have Pin..."
+                          oninput="filterDirectory()"
                           autocomplete="off"
                         />
-                        <button
-                          type="button"
-                          id="clear-dir-office-btn"
-                          class="clear-btn hidden"
-                          onpointerdown="event.preventDefault()"
-                          onclick="
-                            clearDirectoryFilterInput(
-                              'dir-filter-office',
-                              'clear-dir-office-btn',
-                            )
-                          "
-                          title="Clear Office Filter"
-                        >
-                          ✕
-                        </button>
                       </div>
-                      <div
-                        id="dir-filter-office-dropdown"
-                        class="autocomplete-dropdown"
-                      ></div>
-                    </div>
-
-                    <div class="search-input-wrapper filter-wrapper">
-                      <span class="filter-icon"
-                        ><svg
-                          class="dm-inline-ico"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="2.1"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path
-                            d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"
-                          ></path>
-                          <circle cx="12" cy="10" r="3"></circle></svg
-                      ></span>
-                      <input
-                        type="search"
-                        id="dir-filter-pin"
-                        inputmode="numeric"
-                        placeholder="Must have Pin..."
-                        oninput="filterDirectory()"
-                        autocomplete="off"
-                      />
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <!-- UNIVERSAL DIRECTORY FILTER BAR (Stays pinned when hero collapses) -->
-          <div id="directory-universal-filters" class="dir-filter-bar">
-            <div class="search-filter-row">
-              <div
-                class="dir-filter-chips"
-                role="group"
-                aria-label="Filter directory addresses"
-              >
-                <button
-                  type="button"
-                  id="dir-chip-all"
-                  class="dir-filter-chip active"
-                  onclick="toggleDirectoryFilterChip('all')"
+            <!-- UNIVERSAL DIRECTORY FILTER BAR (Stays pinned when hero collapses) -->
+            <div id="directory-universal-filters" class="dir-filter-bar">
+              <div class="search-filter-row">
+                <div
+                  class="dir-filter-chips"
+                  role="group"
+                  aria-label="Filter directory addresses"
                 >
-                  <span>All</span>
-                  <span class="dir-chip-count" id="dir-count-all">0</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="dir-chip-my-office"
-                  class="dir-filter-chip is-priority hidden"
-                  onclick="toggleDirectoryMyOfficeChip()"
-                  title="Filter directory to your assigned office"
-                >
-                  <span>🏢 My Office</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="dir-chip-verified"
-                  class="dir-filter-chip is-verified"
-                  onclick="toggleDirectoryFilterChip('verified')"
-                  title="Show all verified addresses (Offices, Priority & Regular)"
-                >
-                  <span>✓ Verified</span>
-                  <span class="dir-chip-count" id="dir-count-verified">0</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="dir-chip-ref"
-                  class="dir-filter-chip is-ref"
-                  onclick="toggleDirectoryFilterChip('ref')"
-                  title="Show addresses with an attached reference file (combines with other chips)"
-                >
-                  <span>📎 Ref</span>
-                  <span class="dir-chip-count" id="dir-count-ref">0</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="dir-chip-unverified"
-                  class="dir-filter-chip is-unverified"
-                  onclick="toggleDirectoryFilterChip('unverified')"
-                  title="Show unverified bulk-uploaded addresses"
-                >
-                  <span>⚠️ Unverified</span>
-                  <span class="dir-chip-count" id="dir-count-unverified"
-                    >0</span
-                  >
-                </button>
-
-                <span class="appr-chip-divider" aria-hidden="true"></span>
-
-                <button
-                  type="button"
-                  id="dir-chip-office"
-                  class="dir-filter-chip is-office"
-                  onclick="toggleDirectoryFilterChip('office')"
-                  title="Show Office addresses"
-                >
-                  <span>📮 Offices</span>
-                  <span class="dir-chip-count" id="dir-count-office">0</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="dir-chip-priority"
-                  class="dir-filter-chip is-priority"
-                  onclick="toggleDirectoryFilterChip('priority')"
-                  title="Show Priority addresses"
-                >
-                  <span>⚡ Priority</span>
-                  <span class="dir-chip-count" id="dir-count-priority">0</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="dir-chip-regular"
-                  class="dir-filter-chip is-regular"
-                  onclick="toggleDirectoryFilterChip('regular')"
-                  title="Show verified regular villages"
-                >
-                  <span>Regular</span>
-                  <span class="dir-chip-count" id="dir-count-regular">0</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                id="dir-filter-reset-btn"
-                class="dir-filter-reset-btn hidden"
-                onclick="resetDirectoryUniversalFilters()"
-                title="Reset Directory filter chips"
-              >
-                Reset
-              </button>
-            </div>
-
-            <div class="dir-toolbar-row">
-              <div class="dir-toolbar-left">
-                <div class="view-mode-switch" id="dir-view-mode-switch">
-                  <div class="view-mode-slider" aria-hidden="true"></div>
                   <button
                     type="button"
-                    class="toolbar-btn active"
-                    id="dir-view-cards-btn"
-                    onclick="setDirectoryViewMode('cards')"
+                    id="dir-chip-all"
+                    class="dir-filter-chip active"
+                    onclick="toggleDirectoryFilterChip('all')"
                   >
-                    Cards
+                    <span>All</span>
+                    <span class="dir-chip-count" id="dir-count-all">0</span>
                   </button>
+
                   <button
                     type="button"
-                    class="toolbar-btn"
-                    id="dir-view-table-btn"
-                    onclick="setDirectoryViewMode('table')"
+                    id="dir-chip-my-office"
+                    class="dir-filter-chip is-priority hidden"
+                    onclick="toggleDirectoryMyOfficeChip()"
+                    title="Filter directory to your assigned office"
                   >
-                    Table
+                    <span>🏢 My Office</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    id="dir-chip-verified"
+                    class="dir-filter-chip is-verified"
+                    onclick="toggleDirectoryFilterChip('verified')"
+                    title="Show all verified addresses (Offices, Priority & Regular)"
+                  >
+                    <span>✓ Verified</span>
+                    <span class="dir-chip-count" id="dir-count-verified"
+                      >0</span
+                    >
+                  </button>
+
+                  <button
+                    type="button"
+                    id="dir-chip-ref"
+                    class="dir-filter-chip is-ref"
+                    onclick="toggleDirectoryFilterChip('ref')"
+                    title="Show addresses with an attached reference file (combines with other chips)"
+                  >
+                    <span>📎 Ref</span>
+                    <span class="dir-chip-count" id="dir-count-ref">0</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    id="dir-chip-unverified"
+                    class="dir-filter-chip is-unverified"
+                    onclick="toggleDirectoryFilterChip('unverified')"
+                    title="Show unverified bulk-uploaded addresses"
+                  >
+                    <span>⚠️ Unverified</span>
+                    <span class="dir-chip-count" id="dir-count-unverified"
+                      >0</span
+                    >
+                  </button>
+
+                  <span class="appr-chip-divider" aria-hidden="true"></span>
+
+                  <button
+                    type="button"
+                    id="dir-chip-office"
+                    class="dir-filter-chip is-office"
+                    onclick="toggleDirectoryFilterChip('office')"
+                    title="Show Office addresses"
+                  >
+                    <span>📮 Offices</span>
+                    <span class="dir-chip-count" id="dir-count-office">0</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    id="dir-chip-priority"
+                    class="dir-filter-chip is-priority"
+                    onclick="toggleDirectoryFilterChip('priority')"
+                    title="Show Priority addresses"
+                  >
+                    <span>⚡ Priority</span>
+                    <span class="dir-chip-count" id="dir-count-priority"
+                      >0</span
+                    >
+                  </button>
+
+                  <button
+                    type="button"
+                    id="dir-chip-regular"
+                    class="dir-filter-chip is-regular"
+                    onclick="toggleDirectoryFilterChip('regular')"
+                    title="Show verified regular villages"
+                  >
+                    <span>Regular</span>
+                    <span class="dir-chip-count" id="dir-count-regular">0</span>
                   </button>
                 </div>
 
                 <button
                   type="button"
-                  id="dir-duplicates-btn"
-                  class="dir-duplicates-btn"
-                  onclick="openCrossOfficeDuplicatesModal()"
-                  title="Audit addresses appearing in multiple offices"
+                  id="dir-filter-reset-btn"
+                  class="dir-filter-reset-btn hidden"
+                  onclick="resetDirectoryUniversalFilters()"
+                  title="Reset Directory filter chips"
                 >
-                  <svg
-                    class="dm-inline-ico"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.1"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <rect x="8" y="8" width="13" height="13" rx="2"></rect>
-                    <path
-                      d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"
-                    ></path>
-                  </svg>
-                  <span>Duplicates</span>
-                  <span class="dir-chip-count" id="dir-duplicates-count-pill"
-                    >0</span
-                  >
+                  Reset
                 </button>
               </div>
-              <div class="dir-toolbar-meta">
-                <span id="dir-table-totals" class="dir-table-totals"></span>
-              </div>
-            </div>
-          </div>
 
-          <div
-            class="results-container-scroll expanded"
-            id="directory-display-area"
-          >
-            <div style="padding: 4px">
-              <div class="skeleton-card">
-                <div class="skeleton-line medium"></div>
-                <div class="skeleton-line badges"></div>
-              </div>
-              <div class="skeleton-card">
-                <div class="skeleton-line medium"></div>
-                <div class="skeleton-line badges"></div>
+              <div class="dir-toolbar-row">
+                <div class="dir-toolbar-left">
+                  <div class="view-mode-switch" id="dir-view-mode-switch">
+                    <div class="view-mode-slider" aria-hidden="true"></div>
+                    <button
+                      type="button"
+                      class="toolbar-btn active"
+                      id="dir-view-cards-btn"
+                      onclick="setDirectoryViewMode('cards')"
+                    >
+                      Cards
+                    </button>
+                    <button
+                      type="button"
+                      class="toolbar-btn"
+                      id="dir-view-table-btn"
+                      onclick="setDirectoryViewMode('table')"
+                    >
+                      Table
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    id="dir-duplicates-btn"
+                    class="dir-duplicates-btn"
+                    onclick="openCrossOfficeDuplicatesModal()"
+                    title="Audit addresses appearing in multiple offices"
+                  >
+                    <svg
+                      class="dm-inline-ico"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.1"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="8" y="8" width="13" height="13" rx="2"></rect>
+                      <path
+                        d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"
+                      ></path>
+                    </svg>
+                    <span>Duplicates</span>
+                    <span class="dir-chip-count" id="dir-duplicates-count-pill"
+                      >0</span
+                    >
+                  </button>
+                </div>
+                <div class="dir-toolbar-meta">
+                  <span id="dir-table-totals" class="dir-table-totals"></span>
+                </div>
               </div>
             </div>
-          </div>
+
+            <div
+              class="results-container-scroll expanded"
+              id="directory-display-area"
+            >
+              <div style="padding: 4px">
+                <div class="skeleton-card">
+                  <div class="skeleton-line medium"></div>
+                  <div class="skeleton-line badges"></div>
+                </div>
+                <div class="skeleton-card">
+                  <div class="skeleton-line medium"></div>
+                  <div class="skeleton-line badges"></div>
+                </div>
+              </div>
+            </div>
+          </template>
         </section>
 
         <!-- SETTINGS VIEW -->
@@ -12652,122 +12821,124 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeFeedbackAdminModal();"
     >
-      <div class="modal-card edit-modal-card">
-        <div class="edit-modal-header">
-          <div class="edit-modal-header-left">
-            <div class="edit-modal-icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-              </svg>
+      <template>
+        <div class="modal-card edit-modal-card">
+          <div class="edit-modal-header">
+            <div class="edit-modal-header-left">
+              <div class="edit-modal-icon">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+              </div>
+              <div style="min-width: 0">
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  Manage Submission
+                </h3>
+                <span
+                  id="fb-admin-modal-subtitle"
+                  style="
+                    font-size: 12px;
+                    color: var(--text-light);
+                    font-weight: 600;
+                  "
+                >
+                  Update status & official response
+                </span>
+              </div>
             </div>
-            <div style="min-width: 0">
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                Manage Submission
-              </h3>
-              <span
-                id="fb-admin-modal-subtitle"
-                style="
-                  font-size: 12px;
-                  color: var(--text-light);
-                  font-weight: 600;
-                "
-              >
-                Update status & official response
-              </span>
-            </div>
+            <button
+              type="button"
+              class="edit-modal-close-btn"
+              onclick="closeFeedbackAdminModal()"
+              title="Close"
+            >
+              ✕
+            </button>
           </div>
-          <button
-            type="button"
-            class="edit-modal-close-btn"
-            onclick="closeFeedbackAdminModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
 
-        <div class="input-group edit-modal-field" style="margin-bottom: 14px">
-          <label for="fb-admin-status">Status</label>
-          <select id="fb-admin-status">
-            <option value="OPEN">🟡 Open</option>
-            <option value="REVIEWING">🔍 Reviewing</option>
-            <option value="PLANNED">🗓️ Planned</option>
-            <option value="IN_PROGRESS">🛠️ In Progress</option>
-            <option value="RESOLVED">✅ Resolved</option>
-            <option value="DECLINED">⛔ Declined</option>
-          </select>
-        </div>
+          <div class="input-group edit-modal-field" style="margin-bottom: 14px">
+            <label for="fb-admin-status">Status</label>
+            <select id="fb-admin-status">
+              <option value="OPEN">🟡 Open</option>
+              <option value="REVIEWING">🔍 Reviewing</option>
+              <option value="PLANNED">🗓️ Planned</option>
+              <option value="IN_PROGRESS">🛠️ In Progress</option>
+              <option value="RESOLVED">✅ Resolved</option>
+              <option value="DECLINED">⛔ Declined</option>
+            </select>
+          </div>
 
-        <div class="input-group edit-modal-field" style="margin-bottom: 14px">
-          <label for="fb-admin-version"
-            >Target / Fixed Version (Optional)</label
-          >
-          <input
-            type="text"
-            id="fb-admin-version"
-            placeholder="e.g. v1.1.0"
-            maxlength="24"
-            autocomplete="off"
-          />
-        </div>
+          <div class="input-group edit-modal-field" style="margin-bottom: 14px">
+            <label for="fb-admin-version"
+              >Target / Fixed Version (Optional)</label
+            >
+            <input
+              type="text"
+              id="fb-admin-version"
+              placeholder="e.g. v1.1.0"
+              maxlength="24"
+              autocomplete="off"
+            />
+          </div>
 
-        <div class="input-group edit-modal-field" style="margin-bottom: 12px">
-          <label for="fb-admin-response"
-            >Official Admin / Developer Response</label
-          >
-          <textarea
-            id="fb-admin-response"
-            class="bulk-textarea"
-            style="min-height: 95px"
-            maxlength="1500"
-            placeholder="Share a clear status update or fix note for colleagues..."
-          ></textarea>
-        </div>
+          <div class="input-group edit-modal-field" style="margin-bottom: 12px">
+            <label for="fb-admin-response"
+              >Official Admin / Developer Response</label
+            >
+            <textarea
+              id="fb-admin-response"
+              class="bulk-textarea"
+              style="min-height: 95px"
+              maxlength="1500"
+              placeholder="Share a clear status update or fix note for colleagues..."
+            ></textarea>
+          </div>
 
-        <div
-          id="fb-admin-diag-box"
-          class="feedback-diag-box edit-modal-field hidden"
-        ></div>
+          <div
+            id="fb-admin-diag-box"
+            class="feedback-diag-box edit-modal-field hidden"
+          ></div>
 
-        <div class="edit-modal-actions">
-          <button
-            type="button"
-            class="btn modal-btn-cancel"
-            onclick="closeFeedbackAdminModal()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="fb-admin-save-btn"
-            class="btn-save-profile"
-            onclick="saveFeedbackAdminUpdate()"
-          >
-            <span class="btn-content" id="fb-admin-save-btn-content">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-              <span>Save Update</span>
-            </span>
-          </button>
+          <div class="edit-modal-actions">
+            <button
+              type="button"
+              class="btn modal-btn-cancel"
+              onclick="closeFeedbackAdminModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="fb-admin-save-btn"
+              class="btn-save-profile"
+              onclick="saveFeedbackAdminUpdate()"
+            >
+              <span class="btn-content" id="fb-admin-save-btn-content">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+                <span>Save Update</span>
+              </span>
+            </button>
+          </div>
         </div>
-      </div>
+      </template>
     </div>
 
     <!-- MEMORY TRICK QUICK-RECALL MODAL (All Users) -->
@@ -13422,91 +13593,93 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeSuperadminDbModal();"
     >
-      <div
-        class="modal-card edit-modal-card"
-        style="
-          max-width: 500px;
-          max-height: 85vh;
-          display: flex;
-          flex-direction: column;
-        "
-      >
-        <div class="edit-modal-header" style="margin-bottom: 12px">
-          <div>
-            <h3
-              id="sa-db-modal-title"
-              class="modal-title"
-              style="margin: 0; font-size: 18px"
-            >
-              Edit Row
-            </h3>
-            <span
-              id="sa-db-modal-sub"
-              style="font-size: 12px; color: var(--text-light)"
-            ></span>
-          </div>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closeSuperadminDbModal()"
-          >
-            ✕
-          </button>
-        </div>
-
+      <template>
         <div
-          id="sa-db-modal-fields"
-          style="flex: 1; overflow-y: auto; padding-right: 4px"
-        ></div>
-
-        <div class="modal-actions" style="margin-top: 16px">
-          <button
-            type="button"
-            id="sa-db-delete-btn"
-            class="dm-btn dm-btn-danger-soft dm-btn-sm hidden"
-            onclick="deleteSuperadminDbRow()"
-          >
-            🗑️ Delete
-          </button>
-          <button
-            type="button"
-            class="dm-btn dm-btn-secondary dm-btn-sm"
-            onclick="closeSuperadminDbModal()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="sa-db-save-btn"
-            class="dm-btn dm-btn-primary dm-btn-sm"
-            style="flex: 1"
-            onclick="saveSuperadminDbRow()"
-          >
-            <svg
-              class="dm-inline-ico dm-ico-save"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
+          class="modal-card edit-modal-card"
+          style="
+            max-width: 500px;
+            max-height: 85vh;
+            display: flex;
+            flex-direction: column;
+          "
+        >
+          <div class="edit-modal-header" style="margin-bottom: 12px">
+            <div>
+              <h3
+                id="sa-db-modal-title"
+                class="modal-title"
+                style="margin: 0; font-size: 18px"
+              >
+                Edit Row
+              </h3>
+              <span
+                id="sa-db-modal-sub"
+                style="font-size: 12px; color: var(--text-light)"
+              ></span>
+            </div>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeSuperadminDbModal()"
             >
-              <circle
-                cx="12"
-                cy="12"
-                r="9.5"
-                fill="currentColor"
-                fill-opacity="0.14"
-                stroke="none"
-              ></circle>
-              <path d="M21.5 11.2V12a9.5 9.5 0 1 1-5.63-8.68"></path>
-              <polyline points="21.5 4.5 12 14 9 11"></polyline>
-            </svg>
-            <span>Save Row</span>
-          </button>
+              ✕
+            </button>
+          </div>
+
+          <div
+            id="sa-db-modal-fields"
+            style="flex: 1; overflow-y: auto; padding-right: 4px"
+          ></div>
+
+          <div class="modal-actions" style="margin-top: 16px">
+            <button
+              type="button"
+              id="sa-db-delete-btn"
+              class="dm-btn dm-btn-danger-soft dm-btn-sm hidden"
+              onclick="deleteSuperadminDbRow()"
+            >
+              🗑️ Delete
+            </button>
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary dm-btn-sm"
+              onclick="closeSuperadminDbModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="sa-db-save-btn"
+              class="dm-btn dm-btn-primary dm-btn-sm"
+              style="flex: 1"
+              onclick="saveSuperadminDbRow()"
+            >
+              <svg
+                class="dm-inline-ico dm-ico-save"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9.5"
+                  fill="currentColor"
+                  fill-opacity="0.14"
+                  stroke="none"
+                ></circle>
+                <path d="M21.5 11.2V12a9.5 9.5 0 1 1-5.63-8.68"></path>
+                <polyline points="21.5 4.5 12 14 9 11"></polyline>
+              </svg>
+              <span>Save Row</span>
+            </button>
+          </div>
         </div>
-      </div>
+      </template>
     </div>
 
     <!-- SUPERADMIN USER ACTION MODAL (Password Reset / Status Note) -->
@@ -13515,50 +13688,56 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeSuperadminUserModal();"
     >
-      <div class="modal-card edit-modal-card" style="max-width: 400px">
-        <div class="edit-modal-header" style="margin-bottom: 12px">
-          <h3
-            id="sa-user-modal-title"
-            class="modal-title"
-            style="margin: 0; font-size: 18px"
-          >
-            User Action
-          </h3>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closeSuperadminUserModal()"
-          >
-            ✕
-          </button>
+      <template>
+        <div class="modal-card edit-modal-card" style="max-width: 400px">
+          <div class="edit-modal-header" style="margin-bottom: 12px">
+            <h3
+              id="sa-user-modal-title"
+              class="modal-title"
+              style="margin: 0; font-size: 18px"
+            >
+              User Action
+            </h3>
+            <button
+              type="button"
+              class="dm-close-btn"
+              onclick="closeSuperadminUserModal()"
+            >
+              ✕
+            </button>
+          </div>
+          <p
+            id="sa-user-modal-desc"
+            style="
+              font-size: 13px;
+              color: var(--text-light);
+              margin-bottom: 14px;
+            "
+          ></p>
+          <div class="input-group" style="margin-bottom: 14px">
+            <label id="sa-user-modal-label">Value</label>
+            <input type="text" id="sa-user-modal-input" autocomplete="off" />
+          </div>
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="dm-btn dm-btn-secondary"
+              style="flex: 0.45"
+              onclick="closeSuperadminUserModal()"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="sa-user-modal-confirm"
+              class="dm-btn dm-btn-primary"
+              style="flex: 1"
+            >
+              Confirm
+            </button>
+          </div>
         </div>
-        <p
-          id="sa-user-modal-desc"
-          style="font-size: 13px; color: var(--text-light); margin-bottom: 14px"
-        ></p>
-        <div class="input-group" style="margin-bottom: 14px">
-          <label id="sa-user-modal-label">Value</label>
-          <input type="text" id="sa-user-modal-input" autocomplete="off" />
-        </div>
-        <div class="modal-actions">
-          <button
-            type="button"
-            class="dm-btn dm-btn-secondary"
-            style="flex: 0.45"
-            onclick="closeSuperadminUserModal()"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            id="sa-user-modal-confirm"
-            class="dm-btn dm-btn-primary"
-            style="flex: 1"
-          >
-            Confirm
-          </button>
-        </div>
-      </div>
+      </template>
     </div>
 
     <!-- FORGOT PASSWORD & RECOVERY RESET MODAL -->
@@ -13567,189 +13746,192 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeForgotPasswordModal();"
     >
-      <div
-        class="modal-card edit-modal-card"
-        style="max-width: 410px; width: 92%"
-      >
-        <div class="dm-header" style="margin-bottom: 14px">
-          <div class="dm-header-left">
-            <div class="dm-icon-badge">🔑</div>
-            <div>
-              <h3
-                id="fp-modal-title"
-                class="modal-title"
-                style="margin: 0; font-size: 19px"
-              >
-                Forgot Password
-              </h3>
-              <span
-                id="fp-modal-subtitle"
-                style="font-size: 12px; color: var(--text-light)"
-              >
-                Receive a 6-digit reset code by email
-              </span>
+      <template>
+        <div
+          class="modal-card edit-modal-card"
+          style="max-width: 410px; width: 92%"
+        >
+          <div class="dm-header" style="margin-bottom: 14px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge">🔑</div>
+              <div>
+                <h3
+                  id="fp-modal-title"
+                  class="modal-title"
+                  style="margin: 0; font-size: 19px"
+                >
+                  Forgot Password
+                </h3>
+                <span
+                  id="fp-modal-subtitle"
+                  style="font-size: 12px; color: var(--text-light)"
+                >
+                  Receive a 6-digit reset code by email
+                </span>
+              </div>
             </div>
-          </div>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closeForgotPasswordModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div id="fp-alert-box" class="alert"></div>
-
-        <!-- Step 1: Request 6-Digit Reset Code -->
-        <form
-          id="fp-request-step"
-          onsubmit="event.preventDefault(); sendForgotPasswordCode();"
-        >
-          <div class="input-group" style="margin-bottom: 14px">
-            <label for="fp-email-input">Registered Email Address</label>
-            <input
-              type="email"
-              id="fp-email-input"
-              placeholder="name@example.com"
-              autocomplete="email"
-              disabled
-            />
-          </div>
-          <p class="auth-pw-hint">
-            We will send a 6-digit verification code to your registered email.
-            Enter it here to set a new password.
-          </p>
-          <p class="auth-pw-hint" style="margin-top: 6px">
-            Your new password must be at least 6 characters.
-          </p>
-          <div class="modal-actions" style="margin-top: 16px">
             <button
               type="button"
-              class="dm-btn dm-btn-secondary"
-              style="flex: 0.45"
+              class="dm-close-btn"
               onclick="closeForgotPasswordModal()"
+              title="Close"
             >
-              Cancel
-            </button>
-            <button
-              type="button"
-              id="fp-send-btn"
-              class="dm-btn dm-btn-primary"
-              style="flex: 1"
-              onclick="sendForgotPasswordCode()"
-            >
-              Send 6-Digit Code
-            </button>
-          </div>
-        </form>
-
-        <!-- Step 2: Enter 6-Digit Code & Set New Password -->
-        <form
-          id="fp-reset-step"
-          class="hidden"
-          onsubmit="event.preventDefault(); submitRecoveryNewPassword();"
-        >
-          <p class="auth-pw-hint" style="margin-bottom: 8px">
-            Enter the 6-digit code sent to
-            <strong id="fp-reset-email-display"></strong> (check Spam/Junk too).
-          </p>
-
-          <div
-            style="
-              display: flex;
-              justify-content: space-between;
-              align-items: center;
-              margin-bottom: 12px;
-            "
-          >
-            <button
-              type="button"
-              class="auth-forgot-link-btn"
-              onclick="backToForgotPasswordRequestStep()"
-            >
-              ← Change Email
-            </button>
-            <button
-              type="button"
-              id="fp-resend-btn"
-              class="auth-forgot-link-btn"
-              onclick="resendForgotPasswordCode()"
-            >
-              Resend Code
+              ✕
             </button>
           </div>
 
-          <div
-            id="fp-otp-group"
-            class="input-group"
-            style="margin-bottom: 12px"
+          <div id="fp-alert-box" class="alert"></div>
+
+          <!-- Step 1: Request 6-Digit Reset Code -->
+          <form
+            id="fp-request-step"
+            onsubmit="event.preventDefault(); sendForgotPasswordCode();"
           >
-            <label for="fp-otp-input">6-Digit Verification Code</label>
-            <input
-              type="text"
-              id="fp-otp-input"
-              inputmode="numeric"
-              pattern="[0-9]{6}"
-              maxlength="6"
-              placeholder="000000"
-              autocomplete="one-time-code"
-              data-no-clear
-              oninput="this.value = this.value.replace(/\D/g, '').slice(0, 6)"
+            <div class="input-group" style="margin-bottom: 14px">
+              <label for="fp-email-input">Registered Email Address</label>
+              <input
+                type="email"
+                id="fp-email-input"
+                placeholder="name@example.com"
+                autocomplete="email"
+                disabled
+              />
+            </div>
+            <p class="auth-pw-hint">
+              We will send a 6-digit verification code to your registered email.
+              Enter it here to set a new password.
+            </p>
+            <p class="auth-pw-hint" style="margin-top: 6px">
+              Your new password must be at least 6 characters.
+            </p>
+            <div class="modal-actions" style="margin-top: 16px">
+              <button
+                type="button"
+                class="dm-btn dm-btn-secondary"
+                style="flex: 0.45"
+                onclick="closeForgotPasswordModal()"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                id="fp-send-btn"
+                class="dm-btn dm-btn-primary"
+                style="flex: 1"
+                onclick="sendForgotPasswordCode()"
+              >
+                Send 6-Digit Code
+              </button>
+            </div>
+          </form>
+
+          <!-- Step 2: Enter 6-Digit Code & Set New Password -->
+          <form
+            id="fp-reset-step"
+            class="hidden"
+            onsubmit="event.preventDefault(); submitRecoveryNewPassword();"
+          >
+            <p class="auth-pw-hint" style="margin-bottom: 8px">
+              Enter the 6-digit code sent to
+              <strong id="fp-reset-email-display"></strong> (check Spam/Junk
+              too).
+            </p>
+
+            <div
               style="
-                text-align: center;
-                letter-spacing: 6px;
-                font-size: 18px;
-                font-weight: 800;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 12px;
               "
-              disabled
-            />
-          </div>
-
-          <div class="input-group" style="margin-bottom: 12px">
-            <label for="fp-new-password">New Password</label>
-            <input
-              type="password"
-              id="fp-new-password"
-              placeholder="At least 6 characters"
-              autocomplete="new-password"
-              disabled
-            />
-          </div>
-
-          <div class="input-group" style="margin-bottom: 14px">
-            <label for="fp-confirm-password">Confirm New Password</label>
-            <input
-              type="password"
-              id="fp-confirm-password"
-              placeholder="Re-enter new password"
-              autocomplete="new-password"
-              disabled
-            />
-          </div>
-
-          <div class="modal-actions" style="margin-top: 16px">
-            <button
-              type="button"
-              class="dm-btn dm-btn-secondary"
-              style="flex: 0.45"
-              onclick="closeForgotPasswordModal()"
             >
-              Cancel
-            </button>
-            <button
-              type="button"
-              id="fp-save-btn"
-              class="dm-btn dm-btn-primary"
-              style="flex: 1"
-              onclick="submitRecoveryNewPassword()"
+              <button
+                type="button"
+                class="auth-forgot-link-btn"
+                onclick="backToForgotPasswordRequestStep()"
+              >
+                ← Change Email
+              </button>
+              <button
+                type="button"
+                id="fp-resend-btn"
+                class="auth-forgot-link-btn"
+                onclick="resendForgotPasswordCode()"
+              >
+                Resend Code
+              </button>
+            </div>
+
+            <div
+              id="fp-otp-group"
+              class="input-group"
+              style="margin-bottom: 12px"
             >
-              Update Password
-            </button>
-          </div>
-        </form>
-      </div>
+              <label for="fp-otp-input">6-Digit Verification Code</label>
+              <input
+                type="text"
+                id="fp-otp-input"
+                inputmode="numeric"
+                pattern="[0-9]{6}"
+                maxlength="6"
+                placeholder="000000"
+                autocomplete="one-time-code"
+                data-no-clear
+                oninput="this.value = this.value.replace(/\D/g, '').slice(0, 6)"
+                style="
+                  text-align: center;
+                  letter-spacing: 6px;
+                  font-size: 18px;
+                  font-weight: 800;
+                "
+                disabled
+              />
+            </div>
+
+            <div class="input-group" style="margin-bottom: 12px">
+              <label for="fp-new-password">New Password</label>
+              <input
+                type="password"
+                id="fp-new-password"
+                placeholder="At least 6 characters"
+                autocomplete="new-password"
+                disabled
+              />
+            </div>
+
+            <div class="input-group" style="margin-bottom: 14px">
+              <label for="fp-confirm-password">Confirm New Password</label>
+              <input
+                type="password"
+                id="fp-confirm-password"
+                placeholder="Re-enter new password"
+                autocomplete="new-password"
+                disabled
+              />
+            </div>
+
+            <div class="modal-actions" style="margin-top: 16px">
+              <button
+                type="button"
+                class="dm-btn dm-btn-secondary"
+                style="flex: 0.45"
+                onclick="closeForgotPasswordModal()"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                id="fp-save-btn"
+                class="dm-btn dm-btn-primary"
+                style="flex: 1"
+                onclick="submitRecoveryNewPassword()"
+              >
+                Update Password
+              </button>
+            </div>
+          </form>
+        </div>
+      </template>
     </div>
 
     <!-- CHANGE PASSWORD MODAL (LOGGED-IN USERS) -->
@@ -13758,92 +13940,94 @@
       class="modal-overlay"
       onclick="if (event.target === this) closeChangePasswordModal();"
     >
-      <div
-        class="modal-card edit-modal-card"
-        style="max-width: 410px; width: 92%"
-      >
-        <div class="dm-header" style="margin-bottom: 14px">
-          <div class="dm-header-left">
-            <div class="dm-icon-badge">🔒</div>
-            <div>
-              <h3 class="modal-title" style="margin: 0; font-size: 19px">
-                Change Password
-              </h3>
-              <span style="font-size: 12px; color: var(--text-light)">
-                Choose a new password for your account
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="dm-close-btn"
-            onclick="closeChangePasswordModal()"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div id="cp-alert-box" class="alert"></div>
-
-        <form
-          id="change-password-form"
-          onsubmit="event.preventDefault(); submitChangePassword();"
+      <template>
+        <div
+          class="modal-card edit-modal-card"
+          style="max-width: 410px; width: 92%"
         >
-          <div class="input-group" style="margin-bottom: 12px">
-            <label for="cp-current-password">Current Password</label>
-            <input
-              type="password"
-              id="cp-current-password"
-              placeholder="Enter current password"
-              autocomplete="current-password"
-              disabled
-            />
-          </div>
-
-          <div class="input-group" style="margin-bottom: 12px">
-            <label for="cp-new-password">New Password</label>
-            <input
-              type="password"
-              id="cp-new-password"
-              placeholder="At least 6 characters"
-              autocomplete="new-password"
-              disabled
-            />
-          </div>
-
-          <div class="input-group" style="margin-bottom: 14px">
-            <label for="cp-confirm-password">Confirm New Password</label>
-            <input
-              type="password"
-              id="cp-confirm-password"
-              placeholder="Re-enter new password"
-              autocomplete="new-password"
-              disabled
-            />
-          </div>
-
-          <div class="modal-actions" style="margin-top: 16px">
+          <div class="dm-header" style="margin-bottom: 14px">
+            <div class="dm-header-left">
+              <div class="dm-icon-badge">🔒</div>
+              <div>
+                <h3 class="modal-title" style="margin: 0; font-size: 19px">
+                  Change Password
+                </h3>
+                <span style="font-size: 12px; color: var(--text-light)">
+                  Choose a new password for your account
+                </span>
+              </div>
+            </div>
             <button
               type="button"
-              class="dm-btn dm-btn-secondary"
-              style="flex: 0.45"
+              class="dm-close-btn"
               onclick="closeChangePasswordModal()"
+              title="Close"
             >
-              Cancel
-            </button>
-            <button
-              type="button"
-              id="cp-save-btn"
-              class="dm-btn dm-btn-primary"
-              style="flex: 1"
-              onclick="submitChangePassword()"
-            >
-              Save Password
+              ✕
             </button>
           </div>
-        </form>
-      </div>
+
+          <div id="cp-alert-box" class="alert"></div>
+
+          <form
+            id="change-password-form"
+            onsubmit="event.preventDefault(); submitChangePassword();"
+          >
+            <div class="input-group" style="margin-bottom: 12px">
+              <label for="cp-current-password">Current Password</label>
+              <input
+                type="password"
+                id="cp-current-password"
+                placeholder="Enter current password"
+                autocomplete="current-password"
+                disabled
+              />
+            </div>
+
+            <div class="input-group" style="margin-bottom: 12px">
+              <label for="cp-new-password">New Password</label>
+              <input
+                type="password"
+                id="cp-new-password"
+                placeholder="At least 6 characters"
+                autocomplete="new-password"
+                disabled
+              />
+            </div>
+
+            <div class="input-group" style="margin-bottom: 14px">
+              <label for="cp-confirm-password">Confirm New Password</label>
+              <input
+                type="password"
+                id="cp-confirm-password"
+                placeholder="Re-enter new password"
+                autocomplete="new-password"
+                disabled
+              />
+            </div>
+
+            <div class="modal-actions" style="margin-top: 16px">
+              <button
+                type="button"
+                class="dm-btn dm-btn-secondary"
+                style="flex: 0.45"
+                onclick="closeChangePasswordModal()"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                id="cp-save-btn"
+                class="dm-btn dm-btn-primary"
+                style="flex: 1"
+                onclick="submitChangePassword()"
+              >
+                Save Password
+              </button>
+            </div>
+          </form>
+        </div>
+      </template>
     </div>
 
     <!-- DIRECT SUPPORT MODAL (Sign-In Help & Lockout Recovery) -->

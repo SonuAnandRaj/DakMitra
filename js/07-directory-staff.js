@@ -311,9 +311,10 @@ function scheduleDirectoryQuotaCommit(lookupKey, delayMs = 900) {
   );
 }
 
-(function initDirectoryQuotaListeners() {
+function bindDirectoryQuotaListeners() {
   const dirArea = document.getElementById("directory-display-area");
-  if (!dirArea) return;
+  if (!dirArea || dirArea.dataset.quotaBound === "1") return;
+  dirArea.dataset.quotaBound = "1";
   dirArea.addEventListener(
     "scroll",
     () => {
@@ -335,7 +336,9 @@ function scheduleDirectoryQuotaCommit(lookupKey, delayMs = 900) {
     },
     { passive: true }
   );
-})();
+}
+window.bindDirectoryQuotaListeners = bindDirectoryQuotaListeners;
+bindDirectoryQuotaListeners();
 
 let directoryViewMode = "cards";
 

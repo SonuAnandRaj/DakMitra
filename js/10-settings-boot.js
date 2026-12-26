@@ -144,6 +144,10 @@ function clearAppCache() {
       localStorage.removeItem(HISTORY_KEY);
       localStorage.removeItem("dakmitra_default_view");
       localStorage.removeItem("dakmitra_offline_db");
+      localStorage.removeItem(BOOT_SNAPSHOT_CACHE_KEY);
+      if (typeof resetOfflineDbHydratedFlag === "function") {
+        resetOfflineDbHydratedFlag();
+      }
       localStorage.removeItem(DELIVERY_OFFICES_CACHE_KEY);
       localStorage.removeItem(BRANCH_OFFICE_STAFF_CACHE_KEY);
       localStorage.removeItem(DUPLICATE_RESOLUTIONS_CACHE_KEY);
@@ -1039,77 +1043,158 @@ function bootAppInstantly() {
       : null;
     applyAdminUI();
 
-    if (typeof loadOfficeStaffFromCache === "function") {
-      loadOfficeStaffFromCache();
-    }
+    // Defer hidden Sidebar & Profile DOM rendering until right after Search cards paint
+    requestAnimationFrame(() => {
+      setTimeout(() => renderUserProfileUI(profileData, userEmail), 40);
+    });
 
-    const cachedDataString = localStorage.getItem("dakmitra_offline_db");
-    let hasCachedDb = false;
-    if (cachedDataString) {
-      try {
-        const parsedDb = JSON.parse(cachedDataString);
-        if (Array.isArray(parsedDb)) {
-          cachedPostOffices = parsedDb;
-          if (typeof hydrateAllCachedPostOffices === "function") {
-            hydrateAllCachedPostOffices();
-          }
-          hasCachedDb = true;
+    const earlySearchInput = document.getElementById("search-input");
+    const earlyTypedQuery = earlySearchInput
+      ? earlySearchInput.value.trim()
+      : "";
+    const bootSnap =
+      !earlyTypedQuery && typeof readBootSnapshotFromCache === "function"
+        ? readBootSnapshotFromCache()
+        : null;
+
+    const scheduleSecondaryBootWarmup = () => {
+      const deferBootWork =
+        window.requestIdleCallback || ((cb) => setTimeout(cb, 50));
+      deferBootWork(() => {
+        if (typeof loadBranchOfficeStaffFromCache === "function") {
+          loadBranchOfficeStaffFromCache();
         }
-      } catch (e) {
-        cachedPostOffices = [];
-      }
-    }
-
-    renderUserProfileUI(profileData, userEmail);
-
-    if (hasCachedDb) {
-      try {
-        document.getElementById("stat-addresses").textContent =
-          cachedPostOffices.length;
-        const officeSet = new Set();
-        for (let i = 0; i < cachedPostOffices.length; i++) {
-          const k =
-            cachedPostOffices[i].office_id ?? cachedPostOffices[i].Office;
-          if (k) officeSet.add(k);
+        if (typeof loadDuplicateResolutionsFromCache === "function") {
+          loadDuplicateResolutionsFromCache();
         }
-        document.getElementById("stat-offices").textContent = officeSet.size;
+        if (typeof loadOfficeMnemonicsFromCache === "function") {
+          loadOfficeMnemonicsFromCache();
+        }
+        if (typeof updateSidebarLearnBadge === "function") {
+          updateSidebarLearnBadge();
+        } else {
+          paintSidebarLearnBadgeFromCache();
+        }
+        if (typeof warmSearchIndexInBackground === "function") {
+          warmSearchIndexInBackground();
+        }
+        if (typeof warmPostOfficeRefsMapInBackground === "function") {
+          warmPostOfficeRefsMapInBackground();
+        }
+      });
+    };
 
-        currentFilteredData =
-          typeof getDefaultSortedResults === "function"
-            ? getDefaultSortedResults(true)
-            : cachedPostOffices.map((item) => ({ item, matches: [] }));
+    if (bootSnap) {
+      // ULTRA-FAST PATH: Paint top 18 cards + chip counts from ~3 KB snapshot (< 5ms)
+      try {
+        document.getElementById("stat-addresses").textContent = bootSnap.total;
+        document.getElementById("stat-offices").textContent = bootSnap.offices;
+
+        currentFilteredData = bootSnap.top.map((item) => ({
+          item,
+          matches: [],
+        }));
         renderResults(false, false, true);
 
-        if (typeof updateSearchUniversalFilterUI === "function") {
-          requestAnimationFrame(() => {
-            setTimeout(() => {
-              if (searchUnfilteredResults.length === 0) {
-                updateSearchUniversalFilterUI(cachedPostOffices);
+        if (typeof applyBootSnapshotFilterCounts === "function") {
+          applyBootSnapshotFilterCounts(bootSnap.counts);
+        }
+
+        // Hydrate full DB & sentinel right after first paint without blocking Frame 1
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            if (
+              typeof ensureOfflineDbHydrated === "function" &&
+              ensureOfflineDbHydrated()
+            ) {
+              const typedNow = (
+                document.getElementById("search-input")?.value || ""
+              ).trim();
+              const hasActiveFilters =
+                (typeof hasActiveSearchUniversalFilter === "function" &&
+                  hasActiveSearchUniversalFilter()) ||
+                (typeof hasActiveSearchQueryOrOptions === "function" &&
+                  hasActiveSearchQueryOrOptions());
+
+              if (typedNow || hasActiveFilters) {
+                if (typeof triggerSearch === "function") {
+                  triggerSearch(false, { silent: true, isTyping: true });
+                }
+              } else {
+                currentFilteredData =
+                  typeof getDefaultSortedResults === "function"
+                    ? getDefaultSortedResults(true)
+                    : cachedPostOffices.map((item) => ({ item, matches: [] }));
+                if (
+                  document
+                    .getElementById("view-search")
+                    ?.classList.contains("active")
+                ) {
+                  renderResults(false, true, true);
+                }
               }
-            }, 50);
-          });
-        }
-        if (typeof buildPinSuffixIndex === "function") {
-          setTimeout(() => buildPinSuffixIndex(), 120);
-        }
-        setTimeout(() => {
-          const deferBootWork =
-            window.requestIdleCallback || ((cb) => setTimeout(cb, 50));
-          deferBootWork(() => {
-            if (typeof updateSidebarLearnBadge === "function") {
-              updateSidebarLearnBadge();
-            } else {
-              paintSidebarLearnBadgeFromCache();
+
+              if (typeof buildPinSuffixIndex === "function") {
+                setTimeout(() => buildPinSuffixIndex(), 180);
+              }
             }
-            if (typeof warmSearchIndexInBackground === "function") {
-              warmSearchIndexInBackground();
-            }
-            if (typeof warmPostOfficeRefsMapInBackground === "function") {
-              warmPostOfficeRefsMapInBackground();
-            }
-          });
-        }, 2500);
+            setTimeout(scheduleSecondaryBootWarmup, 1800);
+          }, 30);
+        });
       } catch (e) {}
+    } else {
+      // FALLBACK PATH: First open before snapshot exists, or user typed during Frame 0
+      const hasCachedDb =
+        typeof ensureOfflineDbHydrated === "function"
+          ? ensureOfflineDbHydrated()
+          : false;
+
+      if (hasCachedDb) {
+        try {
+          document.getElementById("stat-addresses").textContent =
+            cachedPostOffices.length;
+          const officeSet = new Set();
+          for (let i = 0; i < cachedPostOffices.length; i++) {
+            const k =
+              cachedPostOffices[i].office_id ?? cachedPostOffices[i].Office;
+            if (k) officeSet.add(k);
+          }
+          document.getElementById("stat-offices").textContent = officeSet.size;
+
+          if (earlyTypedQuery) {
+            document
+              .getElementById("clear-search-btn")
+              ?.classList.remove("hidden");
+            if (typeof triggerSearch === "function") {
+              triggerSearch(false, { isTyping: true });
+            }
+          } else {
+            currentFilteredData =
+              typeof getDefaultSortedResults === "function"
+                ? getDefaultSortedResults(true)
+                : cachedPostOffices.map((item) => ({ item, matches: [] }));
+            renderResults(false, false, true);
+
+            if (typeof updateSearchUniversalFilterUI === "function") {
+              requestAnimationFrame(() => {
+                setTimeout(() => {
+                  if (searchUnfilteredResults.length === 0) {
+                    updateSearchUniversalFilterUI(cachedPostOffices);
+                  }
+                }, 50);
+              });
+            }
+          }
+
+          if (typeof scheduleBootSnapshotSave === "function") {
+            scheduleBootSnapshotSave(200);
+          }
+          if (typeof buildPinSuffixIndex === "function") {
+            setTimeout(() => buildPinSuffixIndex(), 150);
+          }
+          setTimeout(scheduleSecondaryBootWarmup, 2000);
+        } catch (e) {}
+      }
     }
   } else {
     currentUserId = null;
@@ -1500,12 +1585,21 @@ async function checkUserSession() {
       }, 2000);
     }
 
-    if (cachedPostOffices.length === 0) {
+    const hasLocalOfflineDb =
+      cachedPostOffices.length > 0 ||
+      Boolean(localStorage.getItem("dakmitra_offline_db"));
+
+    if (!hasLocalOfflineDb) {
       fetchAllPostOffices();
     } else {
       const deferSync =
         window.requestIdleCallback || ((cb) => setTimeout(cb, 600));
-      deferSync(() => fetchAllPostOffices());
+      deferSync(() => {
+        if (typeof ensureOfflineDbHydrated === "function") {
+          ensureOfflineDbHydrated();
+        }
+        fetchAllPostOffices();
+      });
     }
   } else {
     window._dmPendingOnlineVerify = false;
@@ -1553,8 +1647,29 @@ window.addEventListener("DOMContentLoaded", () => {
   ) {
     startOnlineSession();
   } else {
+    // Avoid parsing Supabase SDK (~130 KB) mid-keystroke if user starts typing immediately
+    let lastTypeMs = 0;
+    const bootStartedMs = Date.now();
+    const onBootType = (e) => {
+      if (e.target && e.target.id === "search-input") {
+        lastTypeMs = Date.now();
+      }
+    };
+    document.addEventListener("input", onBootType, { passive: true });
+
+    const launchWhenIdle = () => {
+      const typingRecently = lastTypeMs > 0 && Date.now() - lastTypeMs < 450;
+      const underCap = Date.now() - bootStartedMs < 1800;
+      if (typingRecently && underCap) {
+        setTimeout(launchWhenIdle, 250);
+        return;
+      }
+      document.removeEventListener("input", onBootType);
+      startOnlineSession();
+    };
+
     requestAnimationFrame(() => {
-      setTimeout(startOnlineSession, 120);
+      setTimeout(launchWhenIdle, 380);
     });
   }
 });

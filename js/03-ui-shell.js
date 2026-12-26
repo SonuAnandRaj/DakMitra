@@ -777,6 +777,54 @@ function ensureViewMounted(viewId) {
       { collapseAccum: 110, minScrollTop: 70 }
     );
     if (typeof applyAppConfigUI === "function") applyAppConfigUI();
+  } else if (viewId === "directory") {
+    directoryHeroController = createCollapsibleHero(
+      "directory-display-area",
+      "directory-hero-collapse-wrap",
+      () => {
+        document.getElementById("directory-filter-input")?.blur();
+        document
+          .getElementById("dir-advanced-filters-panel")
+          ?.classList.add("hidden");
+        document
+          .getElementById("dir-search-history-panel")
+          ?.classList.add("hidden");
+        closeAllDropdowns();
+      }
+    );
+    if (typeof loadSearchHistory === "function") loadSearchHistory();
+    window.bindDirectoryQuotaListeners?.();
+  } else if (viewId === "members") {
+    membersHeroController = createCollapsibleHero(
+      "members-display-area",
+      "members-hero-collapse-wrap",
+      () => {
+        document.getElementById("members-filter-input")?.blur();
+      }
+    );
+  } else if (viewId === "profile") {
+    profileHeroController = createCollapsibleHero(
+      "profile-display-area",
+      "profile-hero-collapse-wrap",
+      () => {
+        const activeWrap = document.activeElement?.closest?.(
+          ".autocomplete-wrapper"
+        );
+        if (!activeWrap) {
+          closeAllDropdowns();
+        }
+      },
+      { collapseAccum: 110, minScrollTop: 70 }
+    );
+    try {
+      const cachedProf = JSON.parse(
+        localStorage.getItem("dakmitra_cached_profile")
+      );
+      if (cachedProf && typeof renderUserProfileUI === "function") {
+        renderUserProfileUI(cachedProf, cachedProf.email || "");
+      }
+    } catch (_) {}
+    if (typeof renderUsagePlanUI === "function") renderUsagePlanUI();
   } else if (viewId === "learn") {
     learnHeroController = createCollapsibleHero(
       "learn-display-area",
@@ -1130,6 +1178,13 @@ function handleTopBarBack() {
 
 function switchDashboardView(viewId) {
   ensureViewMounted(viewId);
+  if (
+    viewId !== "search" &&
+    (!cachedPostOffices || cachedPostOffices.length === 0) &&
+    typeof ensureOfflineDbHydrated === "function"
+  ) {
+    ensureOfflineDbHydrated();
+  }
 
   const prevActiveSection = document.querySelector(".view-section.active");
   const prevViewId = prevActiveSection?.id?.replace(/^view-/, "");
@@ -3857,43 +3912,9 @@ const NOOP_HERO_CTRL = {
 };
 
 let approvalsHeroController = NOOP_HERO_CTRL;
-
-const directoryHeroController = createCollapsibleHero(
-  "directory-display-area",
-  "directory-hero-collapse-wrap",
-  () => {
-    document.getElementById("directory-filter-input")?.blur();
-    document
-      .getElementById("dir-advanced-filters-panel")
-      ?.classList.add("hidden");
-    document
-      .getElementById("dir-search-history-panel")
-      ?.classList.add("hidden");
-    closeAllDropdowns();
-  }
-);
-
-const membersHeroController = createCollapsibleHero(
-  "members-display-area",
-  "members-hero-collapse-wrap",
-  () => {
-    document.getElementById("members-filter-input")?.blur();
-  }
-);
-
-const profileHeroController = createCollapsibleHero(
-  "profile-display-area",
-  "profile-hero-collapse-wrap",
-  () => {
-    const activeWrap = document.activeElement?.closest?.(
-      ".autocomplete-wrapper"
-    );
-    if (!activeWrap) {
-      closeAllDropdowns();
-    }
-  },
-  { collapseAccum: 110, minScrollTop: 70 }
-);
+let directoryHeroController = NOOP_HERO_CTRL;
+let membersHeroController = NOOP_HERO_CTRL;
+let profileHeroController = NOOP_HERO_CTRL;
 
 let feedbackHeroController = NOOP_HERO_CTRL;
 let superadminHeroController = NOOP_HERO_CTRL;
@@ -6614,6 +6635,17 @@ function resetCurrentView() {
       btn.style.removeProperty("font-size");
     }
     btn.classList.remove("dm-btn-ellipsize");
+    delete btn.dataset.dmFitted;
+  }
+
+  function hasFastButtonOverflow(btn) {
+    if (btn.scrollWidth > btn.clientWidth + 1) return true;
+    const spans = btn.querySelectorAll("span");
+    for (let i = 0; i < spans.length; i++) {
+      const s = spans[i];
+      if (s.clientWidth > 0 && s.scrollWidth > s.clientWidth + 1) return true;
+    }
+    return false;
   }
 
   function fitSingleButton(btn) {
@@ -6627,7 +6659,15 @@ function resetCurrentView() {
     const sig = `${width}|${text}`;
     if (btn._dmFitSig === sig) return;
 
-    restoreOriginalFontSize(btn);
+    // Fast read-only exit: avoid style writes & forced layout when button already fits
+    if (btn.dataset.dmFitted !== "1" && !hasFastButtonOverflow(btn)) {
+      btn._dmFitSig = sig;
+      return;
+    }
+
+    if (btn.dataset.dmFitted === "1") {
+      restoreOriginalFontSize(btn);
+    }
 
     const cs = getComputedStyle(btn);
     const baseSize = parseFloat(cs.fontSize) || 14;
@@ -6641,6 +6681,12 @@ function resetCurrentView() {
       return;
     }
 
+    if (btn.dataset.dmOrigFs === undefined) {
+      btn.dataset.dmOrigFs = btn.style.getPropertyValue("font-size") || "";
+      btn.dataset.dmOrigFsPri =
+        btn.style.getPropertyPriority("font-size") || "";
+    }
+
     const minSize = Math.max(9.5, Math.min(10.5, baseSize * 0.72));
     const neededW = availW + overflow;
     let size = Math.max(
@@ -6648,6 +6694,7 @@ function resetCurrentView() {
       Math.floor(((baseSize * availW) / neededW) * 2) / 2
     );
 
+    btn.dataset.dmFitted = "1";
     btn.style.setProperty("font-size", `${size}px`, "important");
     overflow = measureButtonOverflowPx(btn, padL, padR);
 
@@ -6768,14 +6815,21 @@ function resetCurrentView() {
     scheduleFitButtons(document.body, 80);
   });
 
+  const scheduleIdleBodyFit = (delayMs = 450) => {
+    setTimeout(() => {
+      const run = window.requestIdleCallback || ((cb) => setTimeout(cb, 0));
+      run(() => scheduleFitButtons(document.body, 0));
+    }, delayMs);
+  };
+
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => {
       document.querySelectorAll(FIT_BTN_SELECTOR).forEach((btn) => {
         btn._dmFitSig = "";
       });
-      scheduleFitButtons(document.body, 0);
+      scheduleIdleBodyFit(120);
     });
   }
 
-  scheduleFitButtons(document.body, 120);
+  scheduleIdleBodyFit(600);
 })();

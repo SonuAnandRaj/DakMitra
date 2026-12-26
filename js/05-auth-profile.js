@@ -361,7 +361,9 @@ function handleProfileOfficeDesignationChange(
     !(desig === "Post Man" && st.isNonDeliverySo);
 
   handleProfileOfficeTypeChange(scope, keepOffice);
-  ensureSignupOfficesLoaded();
+  if (!preserveSelection) {
+    ensureSignupOfficesLoaded();
+  }
 }
 
 function handleProfileOfficeTypeChange(scope, preserveSelection = false) {
@@ -950,6 +952,7 @@ function startForgotCooldown(seconds = 60) {
 }
 
 function openForgotPasswordModal(forceResetStep = false) {
+  window.ensureModalMounted?.("forgot-password-modal-overlay");
   setModalAlert("fp-alert-box", "");
   const emailInput = document.getElementById("fp-email-input");
   const authEmail = document.getElementById("email")?.value.trim() || "";
@@ -1302,6 +1305,7 @@ async function submitRecoveryNewPassword() {
 }
 
 function openChangePasswordModal() {
+  window.ensureModalMounted?.("change-password-modal-overlay");
   setModalAlert("cp-alert-box", "");
   ["cp-current-password", "cp-new-password", "cp-confirm-password"].forEach(
     (id) => {
@@ -2214,6 +2218,10 @@ async function forceLogoutBlockedUser(reasonMsg, alertMeta = null) {
 
   clearSessionCachesAndState();
   localStorage.removeItem("dakmitra_offline_db");
+  localStorage.removeItem(BOOT_SNAPSHOT_CACHE_KEY);
+  if (typeof resetOfflineDbHydratedFlag === "function") {
+    resetOfflineDbHydratedFlag();
+  }
   localStorage.removeItem(DELIVERY_OFFICES_CACHE_KEY);
   localStorage.removeItem(BRANCH_OFFICE_STAFF_CACHE_KEY);
   localStorage.removeItem(DUPLICATE_RESOLUTIONS_CACHE_KEY);
@@ -2477,7 +2485,11 @@ function renderUserProfileUI(profileData, userEmail) {
   const initial = name.charAt(0).toUpperCase();
   const officeDisplay = formatProfileOfficeDisplay(profileData);
 
+  const isProfileMounted = Boolean(
+    document.getElementById("profile-page-name")
+  );
   const profileSig = [
+    isProfileMounted ? "1" : "0",
     name,
     designation,
     empId,
@@ -2500,15 +2512,20 @@ function renderUserProfileUI(profileData, userEmail) {
   }
   lastRenderedProfileSig = profileSig;
 
-  document.getElementById("user-name-display").textContent = name;
-  document.getElementById("user-designation-display").textContent = designation;
-  document.getElementById("user-email-display").textContent = userEmail;
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
 
-  document.getElementById("profile-page-name").textContent = name;
-  document.getElementById("profile-page-designation").textContent = designation;
-  document.getElementById("profile-page-empid").textContent = empId;
-  document.getElementById("profile-page-mobile").textContent = mobile;
-  document.getElementById("profile-page-email").textContent = userEmail;
+  setTxt("user-name-display", name);
+  setTxt("user-designation-display", designation);
+  setTxt("user-email-display", userEmail);
+
+  setTxt("profile-page-name", name);
+  setTxt("profile-page-designation", designation);
+  setTxt("profile-page-empid", empId);
+  setTxt("profile-page-mobile", mobile);
+  setTxt("profile-page-email", userEmail);
 
   const officePageEl = document.getElementById("profile-page-office");
   const officeSubEl = document.getElementById("profile-page-office-sub");
@@ -2555,8 +2572,8 @@ function renderUserProfileUI(profileData, userEmail) {
         (opt) => opt.value === rawDesig && rawDesig !== ""
       );
       desigSelect.value = hasOption ? rawDesig : "";
+      hydrateEditProfileOfficePicker(profileData);
     }
-    hydrateEditProfileOfficePicker(profileData);
 
     const showMobileToggle = document.getElementById(
       "edit-profile-show-mobile"
@@ -5012,8 +5029,8 @@ function renderMyProfileContributionsCard(stats, isOffline = false) {
 }
 
 async function loadMyProfileContributions(force = false, cacheOnly = false) {
+  if (!currentUserId) return;
   const bodyEl = document.getElementById("profile-contrib-body");
-  if (!bodyEl || !currentUserId) return;
 
   // 1. Instant paint from memory or localStorage
   if (
@@ -5084,7 +5101,7 @@ async function loadMyProfileContributions(force = false, cacheOnly = false) {
     }
   } catch (err) {
     console.warn("Could not load user contributions:", err?.message || err);
-    if (!myProfileContribState.data) {
+    if (!myProfileContribState.data && bodyEl) {
       bodyEl.innerHTML = `<div class="list-empty" style="margin: 0; padding: 18px 12px; font-size: 13px;">Could not load contributions right now.</div>`;
     }
   }

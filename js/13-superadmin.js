@@ -1335,6 +1335,7 @@ function openSuperadminUserModal({
   confirmText = "Confirm",
   onConfirm,
 }) {
+  window.ensureModalMounted?.("sa-user-modal-overlay");
   document.getElementById("sa-user-modal-title").textContent = title;
   document.getElementById("sa-user-modal-desc").textContent = desc;
   document.getElementById("sa-user-modal-label").textContent = label;
@@ -1667,6 +1668,8 @@ function normalizePgArrayLiteral(rawInput) {
 function openSuperadminDbRowModal(op, rowIdx = null) {
   const tMeta = getActiveDbTableMeta();
   if (!tMeta) return;
+  window.ensureModalMounted?.("sa-db-modal-overlay");
+  window.observeDynamicClearContainer?.("sa-db-modal-fields");
   saState.dbModalOp = op;
   saState.dbModalRow = op === "UPDATE" ? saState.dbRows[rowIdx] : null;
 
