@@ -2849,6 +2849,7 @@
                       id="search-input"
                       name="postal_query"
                       placeholder="Type address, office, or Pin..."
+                      enterkeyhint="search"
                       autocomplete="off"
                       autocorrect="off"
                       autocapitalize="off"
@@ -2944,6 +2945,44 @@
                     </svg>
                   </button>
                 </form>
+                <script>
+                  (function () {
+                    try {
+                      if (
+                        sessionStorage.getItem("dakmitra_boot_autofocused") ===
+                        "1"
+                      ) {
+                        return;
+                      }
+                      var dashEl = document.getElementById("dashboard-view");
+                      var splashEl = document.getElementById("splash-screen");
+                      var inputEl = document.getElementById("search-input");
+                      if (
+                        !inputEl ||
+                        !dashEl ||
+                        dashEl.classList.contains("hidden") ||
+                        (splashEl &&
+                          !splashEl.classList.contains("hidden-splash"))
+                      ) {
+                        return;
+                      }
+                      sessionStorage.setItem("dakmitra_boot_autofocused", "1");
+                      try {
+                        inputEl.focus({ preventScroll: true });
+                      } catch (_) {
+                        inputEl.focus();
+                      }
+                      if (
+                        navigator.virtualKeyboard &&
+                        typeof navigator.virtualKeyboard.show === "function"
+                      ) {
+                        try {
+                          navigator.virtualKeyboard.show();
+                        } catch (_) {}
+                      }
+                    } catch (_) {}
+                  })();
+                </script>
                 <!-- TOGGLE BUTTONS ROW -->
                 <div
                   style="
