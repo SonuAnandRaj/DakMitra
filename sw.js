@@ -1,4 +1,4 @@
-const CACHE_NAME = "po-directory-v107";
+const CACHE_NAME = "po-directory-v108";
 const REF_FILES_CACHE_NAME = "dakmitra-batch-refs-v1";
 const VENDOR_CDN_CACHE_NAME = "dakmitra-vendor-cdn-v3";
 
@@ -142,6 +142,7 @@ self.addEventListener("fetch", (event) => {
 
   if (
     (!isPublicAvatar && event.request.url.includes("supabase.co")) ||
+    event.request.url.includes("/dakmitra-data/") ||
     event.request.url.includes("generate_204") ||
     event.request.url.includes("postalpincode.in")
   ) {

@@ -4553,3 +4553,154 @@ function dmTestSensoryFeedback() {
     }
   });
 })();
+
+// =========================================================
+// INDEXEDDB BULK DATA & DISTRICT PACK CACHE (Lifts 5 MB localStorage Cap)
+// =========================================================
+const DM_DATA_IDB_NAME = "dakmitra_data_cache_v1";
+const DM_DATA_IDB_STORE = "kv";
+let _dmDataIdbPromise = null;
+
+function openDataCacheDb() {
+  if (!("indexedDB" in window)) return Promise.resolve(null);
+  if (!_dmDataIdbPromise) {
+    _dmDataIdbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(DM_DATA_IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(DM_DATA_IDB_STORE)) {
+            db.createObjectStore(DM_DATA_IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => {
+          _dmDataIdbPromise = null;
+          resolve(null);
+        };
+      } catch (_) {
+        _dmDataIdbPromise = null;
+        resolve(null);
+      }
+    });
+  }
+  return _dmDataIdbPromise;
+}
+
+function dmCacheGet(key) {
+  return openDataCacheDb().then((db) => {
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(DM_DATA_IDB_STORE, "readonly");
+        const req = tx.objectStore(DM_DATA_IDB_STORE).get(String(key));
+        req.onsuccess = () =>
+          resolve(req.result !== undefined ? req.result : null);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  });
+}
+
+function dmCacheSet(key, value) {
+  return openDataCacheDb().then((db) => {
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(DM_DATA_IDB_STORE, "readwrite");
+        tx.objectStore(DM_DATA_IDB_STORE).put(value, String(key));
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  });
+}
+
+function dmCacheDelete(key) {
+  return openDataCacheDb().then((db) => {
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(DM_DATA_IDB_STORE, "readwrite");
+        tx.objectStore(DM_DATA_IDB_STORE).delete(String(key));
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  });
+}
+
+function dmCacheClearAll() {
+  return openDataCacheDb().then((db) => {
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(DM_DATA_IDB_STORE, "readwrite");
+        tx.objectStore(DM_DATA_IDB_STORE).clear();
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  });
+}
+
+function dmCachePruneExplorePacks(
+  maxExplorePacks = 10,
+  protectedDistrictCodes = []
+) {
+  const protectedSet = new Set(
+    (Array.isArray(protectedDistrictCodes) ? protectedDistrictCodes : []).map(
+      (dc) => `pack_${Number(dc)}`
+    )
+  );
+  return openDataCacheDb().then((db) => {
+    if (!db) return 0;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(DM_DATA_IDB_STORE, "readwrite");
+        const store = tx.objectStore(DM_DATA_IDB_STORE);
+        const exploreEntries = [];
+        const req = store.openCursor();
+        req.onsuccess = (ev) => {
+          const cursor = ev.target.result;
+          if (cursor) {
+            const k = String(cursor.key || "");
+            if (k.startsWith("pack_") && !protectedSet.has(k)) {
+              const val = cursor.value || {};
+              exploreEntries.push({
+                key: k,
+                ts: Number(val.lastUsedAt || val.cachedAt || 0),
+              });
+            }
+            cursor.continue();
+            return;
+          }
+          if (exploreEntries.length <= maxExplorePacks) {
+            resolve(0);
+            return;
+          }
+          exploreEntries.sort((a, b) => a.ts - b.ts);
+          const toRemove = exploreEntries.slice(
+            0,
+            exploreEntries.length - maxExplorePacks
+          );
+          toRemove.forEach((entry) => store.delete(entry.key));
+          tx.oncomplete = () => resolve(toRemove.length);
+          tx.onerror = () => resolve(0);
+        };
+        req.onerror = () => resolve(0);
+      } catch (_) {
+        resolve(0);
+      }
+    });
+  });
+}
