@@ -327,6 +327,9 @@ const PO_DETAILS_CACHE_KEY = "dakmitra_offline_po_details";
 const POST_OFFICE_REF_INDEX_CACHE_KEY = "dakmitra_offline_ref_index";
 const OFFICE_MNEMONICS_CACHE_KEY = "dakmitra_offline_mnemonics";
 const BOOT_SNAPSHOT_CACHE_KEY = "dakmitra_boot_snapshot";
+const INDIA_DATA_CDN_BASE = "https://sonuanandraj.github.io/dakmitra-data";
+const HUB_ROUTING_CACHE_KEY = "dakmitra_hub_routing";
+const ACTIVE_COCOON_CACHE_KEY = "dakmitra_active_cocoon";
 
 const ICON_STAR_FILLED = `<svg height="18px" viewBox="0 0 24 24" width="18px" fill="currentColor"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`;
 const ICON_STAR_OUTLINE = `<svg height="18px" viewBox="0 0 24 24" width="18px" fill="currentColor"><path d="M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z"/></svg>`;
@@ -552,6 +555,35 @@ let isCurrentUserSuperadmin = false;
 let currentUserId = null;
 let currentUserOfficeId = null;
 let currentUserOfficeAdminId = null;
+let currentUserAdminHubId = null;
+
+// --- ALL-INDIA COCOON, ROUTING & SCOPE STATE ---
+let activeCocoon = null;
+let hubRoutingBundle = null;
+let indiaMetaCache = null;
+let forwardingIndexCache = null;
+let activeSearchScope = "local"; // "local" | "area:<id>" | "forwarding" | "explore"
+let activeExploreDistrictCode = null;
+let activeExploreDistrictMeta = null;
+let activeExplorePostOffices = [];
+let activeExploreDeliveryOffices = [];
+
+try {
+  const savedCocoon = JSON.parse(localStorage.getItem(ACTIVE_COCOON_CACHE_KEY));
+  if (savedCocoon && typeof savedCocoon === "object") {
+    activeCocoon = savedCocoon;
+    currentUserAdminHubId = savedCocoon.admin_hub_id
+      ? Number(savedCocoon.admin_hub_id)
+      : null;
+  }
+} catch (_) {}
+
+try {
+  const savedRouting = JSON.parse(localStorage.getItem(HUB_ROUTING_CACHE_KEY));
+  if (savedRouting && typeof savedRouting === "object") {
+    hubRoutingBundle = savedRouting;
+  }
+} catch (_) {}
 
 function canAdminOffice(officeId) {
   if (isCurrentUserSuperadmin || isCurrentUserAdmin) return true;
@@ -614,6 +646,114 @@ function getTrackedOfficeName() {
     }
   } catch (_) {}
   return "";
+}
+
+function setActiveCocoon(cocoonObj) {
+  activeCocoon = cocoonObj && typeof cocoonObj === "object" ? cocoonObj : null;
+  currentUserAdminHubId = activeCocoon?.admin_hub_id
+    ? Number(activeCocoon.admin_hub_id)
+    : null;
+  try {
+    if (activeCocoon) {
+      localStorage.setItem(
+        ACTIVE_COCOON_CACHE_KEY,
+        JSON.stringify(activeCocoon)
+      );
+    } else {
+      localStorage.removeItem(ACTIVE_COCOON_CACHE_KEY);
+    }
+  } catch (_) {}
+}
+
+function setHubRoutingBundle(bundleObj) {
+  hubRoutingBundle =
+    bundleObj && typeof bundleObj === "object" ? bundleObj : null;
+  try {
+    if (hubRoutingBundle) {
+      localStorage.setItem(
+        HUB_ROUTING_CACHE_KEY,
+        JSON.stringify(hubRoutingBundle)
+      );
+    } else {
+      localStorage.removeItem(HUB_ROUTING_CACHE_KEY);
+    }
+  } catch (_) {}
+}
+
+function getActiveCocoonDistricts() {
+  if (
+    Array.isArray(activeCocoon?.cocoon_districts) &&
+    activeCocoon.cocoon_districts.length > 0
+  ) {
+    return activeCocoon.cocoon_districts
+      .map((d) => Number(d))
+      .filter((d) => Number.isFinite(d) && d > 0);
+  }
+  const homeDc = Number(activeCocoon?.home_district_code);
+  if (Number.isFinite(homeDc) && homeDc > 0) return [homeDc];
+  return [];
+}
+
+function isDistrictInActiveCocoon(districtCode) {
+  if (isCurrentUserSuperadmin) return true;
+  const dc = Number(districtCode);
+  if (!Number.isFinite(dc) || dc <= 0) return true;
+  const dcs = getActiveCocoonDistricts();
+  if (dcs.length === 0) return true;
+  return dcs.includes(dc);
+}
+
+function getActiveCocoonLocalAreas() {
+  const areas = Array.isArray(activeCocoon?.areas) ? activeCocoon.areas : [];
+  return areas.filter((a) => a && a.type === "LOCAL");
+}
+
+function getSortingAreaForDistrict(districtCode) {
+  const dc = Number(districtCode);
+  if (!Number.isFinite(dc) || dc <= 0) return null;
+  const areas = getActiveCocoonLocalAreas();
+  for (let i = 0; i < areas.length; i++) {
+    const a = areas[i];
+    if (
+      Array.isArray(a.districts) &&
+      a.districts.some((d) => Number(d) === dc)
+    ) {
+      return a;
+    }
+  }
+  return null;
+}
+
+function getDistrictBasePackMode(districtCode) {
+  const dc = Number(districtCode);
+  if (!Number.isFinite(dc) || dc <= 0) return "MERGE";
+  const entry = hubRoutingBundle?.district_modes?.[String(dc)];
+  if (entry && (entry.mode === "SUPABASE_ONLY" || entry.mode === "MERGE")) {
+    return entry.mode;
+  }
+  if (dc === 170 || dc === 184) return "SUPABASE_ONLY";
+  return "MERGE";
+}
+
+function getDistrictPackVersion(districtCode) {
+  const dc = Number(districtCode);
+  const entry = hubRoutingBundle?.district_modes?.[String(dc)];
+  const v = Number(entry?.v);
+  return Number.isFinite(v) && v >= 1 ? v : 1;
+}
+
+function isRecordReadOnly(row) {
+  if (activeSearchScope === "explore" || activeSearchScope === "forwarding") {
+    return true;
+  }
+  if (!row || typeof row !== "object") return false;
+  if (row._readOnly) return true;
+  if (isCurrentUserSuperadmin) return false;
+  const dc = Number(row.district_code);
+  if (Number.isFinite(dc) && dc > 0) {
+    return !isDistrictInActiveCocoon(dc);
+  }
+  return false;
 }
 
 let cachedPostOffices = [];

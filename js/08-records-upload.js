@@ -281,7 +281,16 @@ async function saveInlineEditInfoOnly(recordId, nextDesc, nextUrl) {
     if (!(await ensureOnline("Connect to internet to save changes."))) {
       throw new Error("No internet connection.");
     }
-    const res = await savePostOfficeDetailsDirect(recordId, nextDesc, nextUrl);
+    let targetId = recordId;
+    if (
+      typeof isBasePackRecord === "function" &&
+      isBasePackRecord(targetId) &&
+      typeof promoteBasePackPostOffice === "function"
+    ) {
+      const liveRow = await promoteBasePackPostOffice(targetId);
+      targetId = liveRow.id;
+    }
+    const res = await savePostOfficeDetailsDirect(targetId, nextDesc, nextUrl);
     showToast(
       res.deleted ? "🗑️ Info details cleared!" : "✅ Info details saved!",
       "success"
@@ -471,6 +480,8 @@ async function executeInlineEditSave({
   // Close edit modal immediately so user can continue working
   closeEditRecordModal();
 
+  let resolvedId = editedId;
+  let resolvedOff = offDraft;
   let coreSaved = false;
   let infoSaved = !infoDraft;
 
@@ -490,15 +501,32 @@ async function executeInlineEditSave({
         throw new Error("Your session has expired. Please sign in again.");
       }
 
+      if (
+        typeof isBasePackRecord === "function" &&
+        isBasePackRecord(resolvedId) &&
+        typeof promoteBasePackPostOffice === "function"
+      ) {
+        const liveRow = await promoteBasePackPostOffice(resolvedId);
+        resolvedId = liveRow.id;
+      }
+
+      if (
+        typeof isBasePackDeliveryOffice === "function" &&
+        isBasePackDeliveryOffice(resolvedOff) &&
+        typeof ensureDeliveryOfficeProvisioned === "function"
+      ) {
+        resolvedOff = await ensureDeliveryOfficeProvisioned(resolvedOff);
+      }
+
       if (!coreSaved) {
         const reqData = {
-          post_office_id: editedId,
+          post_office_id: resolvedId,
           action_type: "EDIT",
           proposed_data: {
             Address: addrDraft,
-            office_id: offDraft.id,
-            Office: newOffice,
-            Pin: offDraft.pin,
+            office_id: resolvedOff.id,
+            Office: resolvedOff.office_name,
+            Pin: resolvedOff.pin,
           },
           original_data: {
             Address: snap.oldAddress,
@@ -514,9 +542,9 @@ async function executeInlineEditSave({
           });
           if (error) throw error;
 
-          applyLocalRecordEdit(editedId, addrDraft, offDraft);
+          applyLocalRecordEdit(resolvedId, addrDraft, resolvedOff);
           invalidateApprovalsCache();
-          highlightUpdatedRecord(editedId);
+          highlightUpdatedRecord(resolvedId);
         } else {
           const { error } = await supabaseClient
             .from("edit_requests")
@@ -530,7 +558,7 @@ async function executeInlineEditSave({
 
       if (infoDraft && !infoSaved) {
         await savePostOfficeDetailsDirect(
-          editedId,
+          resolvedId,
           infoDraft.desc,
           infoDraft.mapUrl
         );
@@ -583,6 +611,13 @@ function highlightUpdatedRecord(id) {
 
 // --- DELETE SINGLE RECORD ---
 function deleteRecord(id) {
+  if (typeof isBasePackRecord === "function" && isBasePackRecord(id)) {
+    closeAllDirectoryActionTrays();
+    return showToast(
+      "ℹ️ Base-pack addresses can't be deleted directly — edit or move them instead.",
+      "info"
+    );
+  }
   const liveRec = (cachedPostOffices || []).find(
     (r) => String(r.id) === String(id)
   );
@@ -665,6 +700,14 @@ async function viewHistory(postOfficeId) {
   const contentDiv = document.getElementById("history-modal-content");
   contentDiv.innerHTML = `<ul class="list-container"><li class="list-empty">Fetching records...</li></ul>`;
   document.getElementById("history-modal-overlay").classList.add("show");
+
+  if (
+    typeof isBasePackRecord === "function" &&
+    isBasePackRecord(postOfficeId)
+  ) {
+    contentDiv.innerHTML = `<ul class="list-container"><li class="list-empty">📦 Offline Base Pack record — no edit history yet. Full audit history starts once verified or edited.</li></ul>`;
+    return;
+  }
 
   const showCachedHistoryFallback = () => {
     showOfflineToast("Showing cached history.");
@@ -2284,6 +2327,24 @@ async function executeMultipleRecordsSubmit(finalItems, priority = 0) {
         throw new Error("Your session has expired. Please sign in again.");
       }
 
+      if (
+        typeof isBasePackDeliveryOffice === "function" &&
+        typeof ensureDeliveryOfficeProvisioned === "function"
+      ) {
+        const provisionedByKey = new Map();
+        for (let i = 0; i < itemsSnapshot.length; i++) {
+          const rec = itemsSnapshot[i].officeRec;
+          if (!isBasePackDeliveryOffice(rec)) continue;
+          const k = rec.office_key || normalizeOfficeKey(rec.office_name);
+          let liveOff = provisionedByKey.get(k);
+          if (!liveOff) {
+            liveOff = await ensureDeliveryOfficeProvisioned(rec);
+            provisionedByKey.set(k, liveOff);
+          }
+          itemsSnapshot[i].officeRec = liveOff;
+        }
+      }
+
       const payloads = itemsSnapshot.map((it) => ({
         action_type: "ADD",
         proposed_data: {
@@ -2762,11 +2823,20 @@ async function executeBulkSameOfficeSubmit({
         throw new Error("Your session has expired. Please sign in again.");
       }
 
+      let resolvedOff = officeRec;
+      if (
+        typeof isBasePackDeliveryOffice === "function" &&
+        isBasePackDeliveryOffice(resolvedOff) &&
+        typeof ensureDeliveryOfficeProvisioned === "function"
+      ) {
+        resolvedOff = await ensureDeliveryOfficeProvisioned(resolvedOff);
+      }
+
       if (!createdBatch) {
         createdBatch = await createUploadBatchRecord({
           uploadType: "bulk_same_office",
           description: batchDesc,
-          targetOffice: office,
+          targetOffice: resolvedOff.office_name,
           rowCount: addressesSnapshot.length,
           userId: session.user.id,
           referenceFile,
@@ -2778,9 +2848,9 @@ async function executeBulkSameOfficeSubmit({
         action_type: "ADD",
         proposed_data: {
           Address: addr,
-          office_id: officeRec.id,
-          Office: office,
-          Pin: officeRec.pin,
+          office_id: resolvedOff.id,
+          Office: resolvedOff.office_name,
+          Pin: resolvedOff.pin,
           priority,
           upload_method: "bulk_same_office",
           batch_id: batch.id,
@@ -2802,7 +2872,7 @@ async function executeBulkSameOfficeSubmit({
         requested_by: session.user.id,
       }));
 
-      if (canAdminOffice(officeRec.id)) {
+      if (canAdminOffice(resolvedOff.id)) {
         const { error } = await supabaseClient.rpc("admin_direct_submit", {
           request_payloads: payloads,
         });
@@ -3913,6 +3983,30 @@ async function executeExcelUpload({
       if (!session || !session.user) {
         checkUserSession();
         throw new Error("Your session has expired. Please sign in again.");
+      }
+
+      if (
+        typeof isBasePackDeliveryOffice === "function" &&
+        typeof ensureDeliveryOfficeProvisioned === "function"
+      ) {
+        const provisionedByKey = new Map();
+        const needsProvision = entriesSnapshot.some((it) =>
+          isBasePackDeliveryOffice(it.officeRec)
+        );
+        if (needsProvision) {
+          updateLabel("Provisioning Delivery Offices...");
+          for (let i = 0; i < entriesSnapshot.length; i++) {
+            const rec = entriesSnapshot[i].officeRec;
+            if (!isBasePackDeliveryOffice(rec)) continue;
+            const k = rec.office_key || normalizeOfficeKey(rec.office_name);
+            let liveOff = provisionedByKey.get(k);
+            if (!liveOff) {
+              liveOff = await ensureDeliveryOfficeProvisioned(rec);
+              provisionedByKey.set(k, liveOff);
+            }
+            entriesSnapshot[i].officeRec = liveOff;
+          }
+        }
       }
 
       if (!createdBatch) {

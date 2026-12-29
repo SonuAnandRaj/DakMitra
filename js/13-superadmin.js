@@ -36,6 +36,9 @@ const saState = {
   usageData: null,
   usageSettingsOpen: false,
   usageInactiveOpen: false,
+  hubStreamFilter: "ALL",
+  expandedHubId: null,
+  hubsLoaded: false,
 };
 
 function resetSuperadminState() {
@@ -72,6 +75,9 @@ function resetSuperadminState() {
   saState.usageData = null;
   saState.usageSettingsOpen = false;
   saState.usageInactiveOpen = false;
+  saState.hubStreamFilter = "ALL";
+  saState.expandedHubId = null;
+  saState.hubsLoaded = false;
   document.getElementById("sidebar-superadmin-badge")?.classList.add("hidden");
   document.getElementById("nav-superadmin")?.classList.add("hidden");
   document.getElementById("top-alerts-btn")?.classList.add("hidden");
@@ -115,14 +121,16 @@ function switchSuperadminTab(tab, options = {}) {
   const preserveScroll = Boolean(options?.preserveScroll) && !tabChanged;
   saState.activeTab = tab;
   if (tab !== "users" && saState.bulkMode) toggleSuperadminBulkMode(false);
-  ["controls", "users", "alerts", "usage", "database", "audit"].forEach((t) => {
-    document
-      .getElementById(`sa-tab-${t}`)
-      ?.classList.toggle("active", t === tab);
-    document
-      .getElementById(`sa-panel-${t}`)
-      ?.classList.toggle("hidden", t !== tab);
-  });
+  ["controls", "users", "hubs", "alerts", "usage", "database", "audit"].forEach(
+    (t) => {
+      document
+        .getElementById(`sa-tab-${t}`)
+        ?.classList.toggle("active", t === tab);
+      document
+        .getElementById(`sa-panel-${t}`)
+        ?.classList.toggle("hidden", t !== tab);
+    }
+  );
 
   if (!preserveScroll) {
     if (typeof superadminHeroController !== "undefined") {
@@ -136,6 +144,8 @@ function switchSuperadminTab(tab, options = {}) {
     fetchAndApplyAppConfig().then(syncSuperadminControlsUI);
   } else if (tab === "users") {
     loadSuperadminUsers();
+  } else if (tab === "hubs") {
+    loadSuperadminHubs(false);
   } else if (tab === "alerts") {
     loadSuperadminAlerts(false);
   } else if (tab === "usage") {
@@ -898,6 +908,13 @@ function renderSuperadminUsersList() {
           )}</span></span>`
         );
       }
+      if (u.hub_code) {
+        infoItems.push(
+          `<span class="sa-user-info-item"><span>🗺️ ${escapeHTML(
+            u.hub_code
+          )}</span></span>`
+        );
+      }
 
       const isNoLock = u.device_id === "NO_LOCK";
       const isDeviceLocked = Boolean(u.device_id && !isNoLock);
@@ -990,6 +1007,9 @@ function renderSuperadminUsersList() {
           `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="openSuperadminUsageDetailModal('${uid}', '${uname}')">${DM_ICONS.stats}<span>Usage</span></button>`
         );
         manageBtns.push(
+          `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saOpenUserCocoonModal('${uid}', '${uname}')">🗺️ Hub / Cocoon</button>`
+        );
+        manageBtns.push(
           `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="saOpenGrantPlanModal('${uid}', '${uname}')">⭐ Plan</button>`
         );
         manageBtns.push(
@@ -1057,6 +1077,16 @@ function renderSuperadminUsersList() {
                       ? `${officeDisp.primary} (${officeDisp.secondary})`
                       : officeDisp.primary
                     : "Not Assigned"
+                )}</span>
+              </div>
+              <div class="sa-drawer-detail-row">
+                <span class="sa-drawer-detail-label">Hub / Cocoon</span>
+                <span class="sa-drawer-detail-val">${escapeHTML(
+                  u.hub_name
+                    ? `${u.hub_name} [${u.hub_code}]${
+                        u.home_district_name ? ` • ${u.home_district_name}` : ""
+                      }`
+                    : u.home_district_name || "Unassigned"
                 )}</span>
               </div>
               <div class="sa-drawer-detail-row">
@@ -4257,4 +4287,927 @@ function renderSuperadminUsageDetailBody() {
           ${dailyLogHtml}
         `;
   bodyEl.scrollTop = 0;
+}
+
+// =========================================================
+// TAB 7: SORTING HUBS, AREAS, DISTRICTS & USER COCOON MANAGER
+// =========================================================
+function getSaDistrictMeta(dc) {
+  const num = Number(dc);
+  if (!num || !indiaMetaCache?.districts) return null;
+  return indiaMetaCache.districts.find((d) => Number(d.dc) === num) || null;
+}
+
+function getSaDistrictLabel(dc) {
+  const m = getSaDistrictMeta(dc);
+  return m ? m.dn : `District #${dc}`;
+}
+
+function applyFreshHubRoutingBundle(bundle) {
+  if (!bundle || typeof bundle !== "object") return;
+  if (typeof setHubRoutingBundle === "function") {
+    setHubRoutingBundle(bundle);
+  }
+  if (typeof renderSearchScopeBar === "function") {
+    renderSearchScopeBar();
+  }
+  updateSuperadminHubsHeaderUI();
+  renderSuperadminHubsList();
+}
+
+function updateSuperadminHubsHeaderUI() {
+  const hubs = Array.isArray(hubRoutingBundle?.hubs)
+    ? hubRoutingBundle.hubs
+    : [];
+  const countEl = document.getElementById("sa-hubs-count-pill");
+  if (countEl) countEl.textContent = String(hubs.length);
+  const verEl = document.getElementById("sa-hubs-version-pill");
+  if (verEl) {
+    const v = hubRoutingBundle?.version ?? "—";
+    verEl.textContent = `Routing v${v}`;
+  }
+}
+
+async function loadSuperadminHubs(force = false) {
+  const listEl = document.getElementById("sa-hubs-list");
+  if (!listEl) return;
+
+  if (!force && saState.hubsLoaded && hubRoutingBundle?.hubs?.length) {
+    updateSuperadminHubsHeaderUI();
+    renderSuperadminHubsList();
+    return;
+  }
+
+  if (!(await ensureOnline("Connect to internet to manage hubs."))) {
+    if (hubRoutingBundle?.hubs?.length) {
+      updateSuperadminHubsHeaderUI();
+      renderSuperadminHubsList();
+    }
+    return;
+  }
+
+  if (!hubRoutingBundle?.hubs?.length) {
+    listEl.innerHTML = `<div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-line short"></div></div>`;
+  }
+
+  try {
+    await ensureSupabaseReady();
+    const [bundleRes] = await Promise.all([
+      supabaseClient.rpc("get_hub_routing_bundle"),
+      typeof ensureIndiaMetaLoaded === "function"
+        ? ensureIndiaMetaLoaded(false)
+        : Promise.resolve(null),
+    ]);
+    if (bundleRes.error) throw bundleRes.error;
+    if (bundleRes.data && typeof setHubRoutingBundle === "function") {
+      setHubRoutingBundle(bundleRes.data);
+    }
+    saState.hubsLoaded = true;
+    updateSuperadminHubsHeaderUI();
+    renderSuperadminHubsList();
+  } catch (err) {
+    listEl.innerHTML = `<div class="list-empty" style="color:#ef4444;">${escapeHTML(
+      err.message
+    )}</div>`;
+  }
+}
+
+function setSuperadminHubStream(stream) {
+  saState.hubStreamFilter = stream || "ALL";
+  document.querySelectorAll("[data-sa-hstream]").forEach((btn) => {
+    btn.classList.toggle(
+      "active",
+      btn.getAttribute("data-sa-hstream") === saState.hubStreamFilter
+    );
+  });
+  renderSuperadminHubsList();
+}
+
+function toggleSuperadminHubCard(hubId) {
+  const target = Number(hubId);
+  saState.expandedHubId = saState.expandedHubId === target ? null : target;
+  document
+    .querySelectorAll("#sa-hubs-list .sa-user-item[data-sa-hid]")
+    .forEach((card) => {
+      const isOpen =
+        Number(card.getAttribute("data-sa-hid")) === saState.expandedHubId;
+      card.classList.toggle("is-expanded", isOpen);
+      const head = card.querySelector(".sa-user-head");
+      if (head) head.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    });
+  if (navigator.vibrate) navigator.vibrate(14);
+}
+
+function renderSuperadminHubsList() {
+  const listEl = document.getElementById("sa-hubs-list");
+  if (!listEl) return;
+
+  const bundle = hubRoutingBundle || {};
+  const hubs = Array.isArray(bundle.hubs) ? bundle.hubs : [];
+  const areas = Array.isArray(bundle.areas) ? bundle.areas : [];
+  const areaDistricts = Array.isArray(bundle.area_districts)
+    ? bundle.area_districts
+    : [];
+  const distModes = bundle.district_modes || {};
+  const hubById = new Map(hubs.map((h) => [Number(h.id), h]));
+
+  const q = (document.getElementById("sa-hubs-search")?.value || "")
+    .trim()
+    .toLowerCase();
+
+  const filtered = hubs.filter((h) => {
+    if (
+      saState.hubStreamFilter !== "ALL" &&
+      h.stream !== saState.hubStreamFilter
+    ) {
+      return false;
+    }
+    if (!q) return true;
+    const mappedNames = areaDistricts
+      .filter((d) => Number(d.hub_id) === Number(h.id))
+      .map((d) => getSaDistrictLabel(d.dc))
+      .join(" ");
+    const hay = `${h.code || ""} ${h.name || ""} ${h.circle_name || ""} ${
+      h.circle_code || ""
+    } ${h.type || ""} ${h.pin || ""} ${mappedNames}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="list-empty">No matching sorting hubs found.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered
+    .map((h) => {
+      const hid = Number(h.id);
+      const isExpanded = saState.expandedHubId === hid;
+      const isParcel = h.stream === "PARCEL";
+      const hubAreas = areas
+        .filter((a) => Number(a.hub_id) === hid)
+        .sort((a, b) => Number(a.no) - Number(b.no));
+      const hubDistricts = areaDistricts.filter(
+        (d) => Number(d.hub_id) === hid
+      );
+      const parentHub = h.parent_t1_id
+        ? hubById.get(Number(h.parent_t1_id))
+        : null;
+
+      const areasHtml =
+        hubAreas.length === 0
+          ? `<div style="font-size:12px; color:var(--text-light); padding:6px 2px;">No sorting areas yet. Tap <b>➕ Area</b> below.</div>`
+          : hubAreas
+              .map((a) => {
+                const aid = Number(a.id);
+                const dList = hubDistricts.filter(
+                  (d) => Number(d.area_id) === aid
+                );
+                const chipsHtml =
+                  dList.length === 0
+                    ? `<span style="font-size:11.5px; color:var(--text-light);">No districts mapped</span>`
+                    : dList
+                        .map((d) => {
+                          const dc = Number(d.dc);
+                          const dm = distModes[String(dc)];
+                          const isSupa = dm?.mode === "SUPABASE_ONLY";
+                          const modeTag = isSupa
+                            ? "SUPA"
+                            : dm?.v > 1
+                            ? `v${dm.v}`
+                            : "MERGE";
+                          return `<button
+                            type="button"
+                            class="sa-district-chip ${
+                              isSupa ? "is-supa-only" : ""
+                            }"
+                            onclick="saOpenDistrictActionModal(${dc}, '${escapeForOnclick(
+                            h.stream
+                          )}', ${aid})"
+                            title="Tap to remap area, switch MERGE/SUPABASE_ONLY, or remove"
+                          >
+                            <span>${escapeHTML(getSaDistrictLabel(dc))}</span>
+                            <span class="sa-district-mode-tag">${escapeHTML(
+                              modeTag
+                            )}</span>
+                          </button>`;
+                        })
+                        .join("");
+
+                return `
+                  <div class="sa-area-box">
+                    <div class="sa-area-head">
+                      <div class="sa-area-title">
+                        <strong>A${a.no} • ${escapeHTML(a.name)}</strong>
+                        <span>${escapeHTML(a.label)} • ${escapeHTML(
+                  a.type
+                )} • ${dList.length} ${
+                  dList.length === 1 ? "district" : "districts"
+                }</span>
+                      </div>
+                      <div class="sa-area-head-actions">
+                        <button
+                          type="button"
+                          class="sa-area-mini-btn is-primary"
+                          onclick="saOpenAssignDistrictModal(${aid})"
+                        >➕ Dist</button>
+                        <button
+                          type="button"
+                          class="sa-area-mini-btn"
+                          onclick="saOpenAreaFormModal(${hid}, ${aid})"
+                          title="Edit Area"
+                        >✏️</button>
+                      </div>
+                    </div>
+                    <div class="sa-area-districts-wrap">${chipsHtml}</div>
+                  </div>`;
+              })
+              .join("");
+
+      return `
+        <div class="sa-user-card sa-user-item ${
+          isExpanded ? "is-expanded" : ""
+        }" data-sa-hid="${hid}">
+          <div
+            class="sa-user-head is-clickable"
+            role="button"
+            tabindex="0"
+            aria-expanded="${isExpanded ? "true" : "false"}"
+            onclick="toggleSuperadminHubCard(${hid})"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSuperadminHubCard(${hid});}"
+          >
+            <div class="sa-hub-code-avatar ${
+              isParcel ? "is-parcel" : ""
+            }">${escapeHTML(h.code)}</div>
+            <div class="sa-user-main">
+              <div class="sa-user-top-row">
+                <div class="sa-user-identity">
+                  <span class="sa-user-name">${escapeHTML(h.name)}</span>
+                  <span class="sa-meta-tag">${escapeHTML(h.type)}</span>
+                  <span class="sa-meta-tag is-locked">${escapeHTML(
+                    h.tier
+                  )}</span>
+                </div>
+                <span class="sa-user-chevron" aria-hidden="true">▾</span>
+              </div>
+              <div class="sa-user-meta-row">
+                <div class="sa-user-info-items">
+                  <span class="sa-user-info-item">${
+                    isParcel ? "📦 Parcel" : "✉️ Mail"
+                  }</span>
+                  <span class="sa-user-info-item">🌐 ${escapeHTML(
+                    h.circle_name
+                  )} (${escapeHTML(h.circle_code)})</span>
+                  ${
+                    h.pin
+                      ? `<span class="sa-user-info-item">📍 ${escapeHTML(
+                          String(h.pin)
+                        )}</span>`
+                      : ""
+                  }
+                </div>
+                <div class="sa-user-state-pills">
+                  <span class="sa-meta-tag">${hubAreas.length} ${
+        hubAreas.length === 1 ? "Area" : "Areas"
+      }</span>
+                  <span class="sa-meta-tag is-verified">${
+                    hubDistricts.length
+                  } Dist</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sa-user-drawer">
+            ${
+              parentHub
+                ? `<div class="sa-drawer-details">
+                     <div class="sa-drawer-detail-row">
+                       <span class="sa-drawer-detail-label">Non-TD Parent (T1)</span>
+                       <span class="sa-drawer-detail-val">${escapeHTML(
+                         parentHub.name
+                       )} [${escapeHTML(parentHub.code)}]</span>
+                     </div>
+                   </div>`
+                : ""
+            }
+            <div class="sa-hub-areas-wrap">${areasHtml}</div>
+            <div class="sa-action-grid">
+              <button
+                type="button"
+                class="dm-btn dm-btn-primary-soft dm-btn-sm"
+                onclick="saOpenAreaFormModal(${hid}, null)"
+              >➕ Add Area</button>
+              <button
+                type="button"
+                class="dm-btn dm-btn-secondary dm-btn-sm"
+                onclick="saOpenHubFormModal(${hid})"
+              >✏️ Edit Hub</button>
+            </div>
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
+function saOpenHubFormModal(hubId = null) {
+  const hubs = Array.isArray(hubRoutingBundle?.hubs)
+    ? hubRoutingBundle.hubs
+    : [];
+  const existing = hubId
+    ? hubs.find((h) => Number(h.id) === Number(hubId))
+    : null;
+  const isEdit = Boolean(existing);
+
+  const t1Hubs = hubs.filter(
+    (h) =>
+      h.tier === "T1" && (!existing || Number(h.id) !== Number(existing.id))
+  );
+  const parentOpts =
+    `<option value="">None (Direct / T1)</option>` +
+    t1Hubs
+      .map(
+        (h) =>
+          `<option value="${h.id}" ${
+            Number(existing?.parent_t1_id) === Number(h.id) ? "selected" : ""
+          }>${escapeHTML(h.name)} [${escapeHTML(h.code)}] (${escapeHTML(
+            h.stream
+          )})</option>`
+      )
+      .join("");
+
+  const bodyHtml = `
+    <div class="sa-hub-form-grid">
+      <div class="input-group">
+        <label for="sa-hf-code">3-Letter Code *</label>
+        <input type="text" id="sa-hf-code" maxlength="6" value="${escapeHTML(
+          existing?.code || ""
+        )}" placeholder="e.g. VNS" style="text-transform:uppercase;" autocomplete="off" />
+      </div>
+      <div class="input-group">
+        <label for="sa-hf-pin">Hub PIN</label>
+        <input type="tel" inputmode="numeric" id="sa-hf-pin" maxlength="6" value="${escapeHTML(
+          existing?.pin ? String(existing.pin) : ""
+        )}" placeholder="e.g. 221001" autocomplete="off" />
+      </div>
+    </div>
+    <div class="input-group" style="margin-bottom:8px;">
+      <label for="sa-hf-name">Hub Name *</label>
+      <input type="text" id="sa-hf-name" value="${escapeHTML(
+        existing?.name || ""
+      )}" placeholder="e.g. Varanasi NSH" autocomplete="off" />
+    </div>
+    <div class="sa-hub-form-grid">
+      <div class="input-group">
+        <label for="sa-hf-stream">Stream</label>
+        <select id="sa-hf-stream">
+          <option value="MAIL" ${
+            (existing?.stream || "MAIL") === "MAIL" ? "selected" : ""
+          }>✉️ Mail</option>
+          <option value="PARCEL" ${
+            existing?.stream === "PARCEL" ? "selected" : ""
+          }>📦 Parcel</option>
+        </select>
+      </div>
+      <div class="input-group">
+        <label for="sa-hf-tier">Tier</label>
+        <select id="sa-hf-tier">
+          <option value="T1" ${
+            existing?.tier === "T1" ? "selected" : ""
+          }>T1 (National / Direct)</option>
+          <option value="T2" ${
+            (existing?.tier || "T2") === "T2" ? "selected" : ""
+          }>T2 (Intra-Circle)</option>
+        </select>
+      </div>
+    </div>
+    <div class="sa-hub-form-grid">
+      <div class="input-group">
+        <label for="sa-hf-type">Hub Type</label>
+        <select id="sa-hf-type">
+          ${["NSH", "ICH", "PH", "L1_PH", "L2_PH", "TMO"]
+            .map(
+              (t) =>
+                `<option value="${t}" ${
+                  (existing?.type || "ICH") === t ? "selected" : ""
+                }>${t}</option>`
+            )
+            .join("")}
+        </select>
+      </div>
+      <div class="input-group">
+        <label for="sa-hf-ccode">Circle Code *</label>
+        <input type="text" id="sa-hf-ccode" maxlength="6" value="${escapeHTML(
+          existing?.circle_code || "UP"
+        )}" placeholder="UP, BR, MH..." style="text-transform:uppercase;" />
+      </div>
+    </div>
+    <div class="input-group" style="margin-bottom:8px;">
+      <label for="sa-hf-cname">Circle Name *</label>
+      <input type="text" id="sa-hf-cname" value="${escapeHTML(
+        existing?.circle_name || "Uttar Pradesh"
+      )}" placeholder="e.g. Uttar Pradesh" />
+    </div>
+    <div class="input-group" style="margin-bottom:0;">
+      <label for="sa-hf-parent">Non-TD Parent Hub (For T2 hubs)</label>
+      <select id="sa-hf-parent">${parentOpts}</select>
+    </div>`;
+
+  let formEl = null;
+  showCustomConfirm(
+    isEdit ? `Edit ${existing.name}` : "Add Sorting Hub",
+    isEdit
+      ? "Update hub details, tier, or Non-TD parent."
+      : "Creates hub, Area 1, and Sign-Up Home Hub automatically.",
+    isEdit ? "Save Hub" : "Create Hub",
+    async () => {
+      if (!formEl) return;
+      if (!(await ensureOnline("Connect to internet to save hub."))) return;
+
+      const code = (formEl.querySelector("#sa-hf-code")?.value || "")
+        .trim()
+        .toUpperCase();
+      const name = (formEl.querySelector("#sa-hf-name")?.value || "").trim();
+      const stream = formEl.querySelector("#sa-hf-stream")?.value || "MAIL";
+      const tier = formEl.querySelector("#sa-hf-tier")?.value || "T2";
+      const type = formEl.querySelector("#sa-hf-type")?.value || "ICH";
+      const ccode = (formEl.querySelector("#sa-hf-ccode")?.value || "")
+        .trim()
+        .toUpperCase();
+      const cname = (formEl.querySelector("#sa-hf-cname")?.value || "").trim();
+      const parentRaw = formEl.querySelector("#sa-hf-parent")?.value || "";
+      const pinRaw = (formEl.querySelector("#sa-hf-pin")?.value || "").trim();
+
+      if (!code || !name || !ccode || !cname) {
+        return showToast("⚠️ Fill Code, Name, and Circle fields.", "warning");
+      }
+
+      try {
+        await ensureSupabaseReady();
+        const { data, error } = await supabaseClient.rpc(
+          "superadmin_upsert_sorting_hub",
+          {
+            p_id: existing ? Number(existing.id) : null,
+            p_hub_code: code,
+            p_hub_name: name,
+            p_hub_stream: stream,
+            p_hub_tier: tier,
+            p_hub_type: type,
+            p_circle_name: cname,
+            p_circle_code: ccode,
+            p_state_name: existing?.state_name || cname,
+            p_parent_t1_hub_id: parentRaw ? Number(parentRaw) : null,
+            p_pincode: /^\d{6}$/.test(pinRaw) ? Number(pinRaw) : null,
+            p_aliases: existing?.aliases || [],
+            p_is_active: true,
+          }
+        );
+        if (error) throw error;
+        if (data?.hub_id) saState.expandedHubId = Number(data.hub_id);
+        applyFreshHubRoutingBundle(data?.bundle);
+        showToast(
+          isEdit ? `✅ Updated ${name}!` : `✅ Created ${name} [${code}]!`,
+          "success"
+        );
+      } catch (err) {
+        showToast("❌ " + err.message, "error");
+      }
+    },
+    {
+      tone: "primary",
+      bodyHtml,
+      onReady: ({ bodyEl }) => {
+        formEl = bodyEl;
+      },
+    }
+  );
+}
+
+function saOpenAreaFormModal(hubId, areaId = null) {
+  const areas = Array.isArray(hubRoutingBundle?.areas)
+    ? hubRoutingBundle.areas
+    : [];
+  const existing = areaId
+    ? areas.find((a) => Number(a.id) === Number(areaId))
+    : null;
+  const isEdit = Boolean(existing);
+
+  const bodyHtml = `
+    <div class="input-group" style="margin-bottom:8px;">
+      <label for="sa-af-name">Area Name *</label>
+      <input type="text" id="sa-af-name" value="${escapeHTML(
+        existing?.name || ""
+      )}" placeholder="e.g. Area 1 (Ghazipur)" autocomplete="off" />
+    </div>
+    <div class="sa-hub-form-grid">
+      <div class="input-group">
+        <label for="sa-af-label">Short Pill Label</label>
+        <input type="text" id="sa-af-label" maxlength="24" value="${escapeHTML(
+          existing?.label || ""
+        )}" placeholder="e.g. A1 · Ghazipur" autocomplete="off" />
+      </div>
+      <div class="input-group">
+        <label for="sa-af-type">Area Type</label>
+        <select id="sa-af-type">
+          <option value="LOCAL" ${
+            (existing?.type || "LOCAL") === "LOCAL" ? "selected" : ""
+          }>LOCAL (Sorting)</option>
+          <option value="FORWARDING" ${
+            existing?.type === "FORWARDING" ? "selected" : ""
+          }>FORWARDING</option>
+        </select>
+      </div>
+    </div>`;
+
+  let formEl = null;
+  showCustomConfirm(
+    isEdit ? `Edit ${existing.label}` : "Add Sorting Area",
+    "Configure the area pill shown in Search for this hub.",
+    isEdit ? "Save Area" : "Create Area",
+    async () => {
+      if (!formEl) return;
+      if (!(await ensureOnline("Connect to internet to save area."))) return;
+      const name = (formEl.querySelector("#sa-af-name")?.value || "").trim();
+      const label = (formEl.querySelector("#sa-af-label")?.value || "").trim();
+      const type = formEl.querySelector("#sa-af-type")?.value || "LOCAL";
+      if (!name) return showToast("⚠️ Area name is required.", "warning");
+
+      try {
+        await ensureSupabaseReady();
+        const { data, error } = await supabaseClient.rpc(
+          "superadmin_upsert_sorting_area",
+          {
+            p_id: existing ? Number(existing.id) : null,
+            p_hub_id: Number(hubId),
+            p_area_no: existing ? Number(existing.no) : null,
+            p_area_name: name,
+            p_short_label: label || name,
+            p_area_type: type,
+            p_is_active: true,
+          }
+        );
+        if (error) throw error;
+        applyFreshHubRoutingBundle(data?.bundle);
+        showToast(
+          isEdit ? "✅ Sorting Area updated!" : "✅ Sorting Area added!",
+          "success"
+        );
+      } catch (err) {
+        showToast("❌ " + err.message, "error");
+      }
+    },
+    {
+      tone: "primary",
+      bodyHtml,
+      onReady: ({ bodyEl }) => {
+        formEl = bodyEl;
+      },
+    }
+  );
+}
+
+async function saOpenAssignDistrictModal(areaId) {
+  if (typeof ensureIndiaMetaLoaded === "function") {
+    await ensureIndiaMetaLoaded(false);
+  }
+  const districts = Array.isArray(indiaMetaCache?.districts)
+    ? indiaMetaCache.districts
+    : [];
+  if (districts.length === 0) {
+    return showToast("⚠️ India district metadata not loaded yet.", "warning");
+  }
+
+  const area = (hubRoutingBundle?.areas || []).find(
+    (a) => Number(a.id) === Number(areaId)
+  );
+  const states = Array.from(
+    new Set(districts.map((d) => d.sn).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  const bodyHtml = `
+    <div class="input-group" style="margin-bottom:8px;">
+      <label for="sa-ad-state">State / UT</label>
+      <select id="sa-ad-state">
+        <option value="">Select State / UT</option>
+        ${states
+          .map(
+            (s) => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`
+          )
+          .join("")}
+      </select>
+    </div>
+    <div class="input-group" style="margin-bottom:0;">
+      <label for="sa-ad-dist">District</label>
+      <select id="sa-ad-dist" disabled>
+        <option value="">Select State first</option>
+      </select>
+    </div>`;
+
+  let pickedDc = null;
+  showCustomConfirm(
+    `Assign District → ${area?.label || "Area"}`,
+    "Moves the district into this Sorting Area (updates all staff on next sync).",
+    "Assign District",
+    async () => {
+      if (!pickedDc) {
+        return showToast("⚠️ Please select a district.", "warning");
+      }
+      if (!(await ensureOnline("Connect to internet to assign district."))) {
+        return;
+      }
+      try {
+        await ensureSupabaseReady();
+        const { data, error } = await supabaseClient.rpc(
+          "superadmin_assign_district_to_area",
+          {
+            p_district_code: Number(pickedDc),
+            p_sorting_area_id: Number(areaId),
+          }
+        );
+        if (error) throw error;
+        applyFreshHubRoutingBundle(data);
+        showToast(`✅ Assigned ${getSaDistrictLabel(pickedDc)}!`, "success");
+      } catch (err) {
+        showToast("❌ " + err.message, "error");
+      }
+    },
+    {
+      tone: "primary",
+      bodyHtml,
+      onReady: ({ bodyEl }) => {
+        const stSel = bodyEl?.querySelector("#sa-ad-state");
+        const dSel = bodyEl?.querySelector("#sa-ad-dist");
+        stSel?.addEventListener("change", () => {
+          pickedDc = null;
+          const st = stSel.value;
+          if (!st || !dSel) {
+            if (dSel) {
+              dSel.innerHTML = `<option value="">Select State first</option>`;
+              dSel.disabled = true;
+            }
+            return;
+          }
+          const list = districts
+            .filter((d) => d.sn === st)
+            .sort((a, b) => a.dn.localeCompare(b.dn));
+          dSel.innerHTML =
+            `<option value="">Select District (${list.length})</option>` +
+            list
+              .map(
+                (d) =>
+                  `<option value="${d.dc}">${escapeHTML(d.dn)} (${
+                    d.do
+                  } SO/HO)</option>`
+              )
+              .join("");
+          dSel.disabled = false;
+        });
+        dSel?.addEventListener("change", () => {
+          pickedDc = Number(dSel.value) || null;
+        });
+      },
+    }
+  );
+}
+
+function saOpenDistrictActionModal(dc, hubStream, currentAreaId) {
+  const distName = getSaDistrictLabel(dc);
+  const dm = hubRoutingBundle?.district_modes?.[String(dc)] || {
+    mode: "MERGE",
+    v: 1,
+  };
+  const isSupaOnly = dm.mode === "SUPABASE_ONLY";
+  const nextMode = isSupaOnly ? "MERGE" : "SUPABASE_ONLY";
+
+  const streamHubIds = new Set(
+    (hubRoutingBundle?.hubs || [])
+      .filter((h) => h.stream === hubStream)
+      .map((h) => Number(h.id))
+  );
+  const hubById = new Map(
+    (hubRoutingBundle?.hubs || []).map((h) => [Number(h.id), h])
+  );
+  const areaOpts = (hubRoutingBundle?.areas || [])
+    .filter((a) => streamHubIds.has(Number(a.hub_id)))
+    .map((a) => {
+      const h = hubById.get(Number(a.hub_id));
+      return `<option value="${a.id}" ${
+        Number(a.id) === Number(currentAreaId) ? "selected" : ""
+      }>${escapeHTML(h?.code || "")} • ${escapeHTML(a.label)} (${escapeHTML(
+        a.name
+      )})</option>`;
+    })
+    .join("");
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">📍 ${escapeHTML(distName)} (#${dc})</div>
+      <div class="confirm-hero-meta">
+        <span>Mode: <b>${escapeHTML(dm.mode)}</b> • Pack v${Number(
+    dm.v || 1
+  )}</span>
+      </div>
+    </div>
+    <div class="input-group" style="margin-bottom:10px;">
+      <label for="sa-da-area">Remap to Sorting Area (${escapeHTML(
+        hubStream
+      )})</label>
+      <select id="sa-da-area">${areaOpts}</select>
+    </div>
+    <div class="sa-action-grid">
+      <button type="button" id="sa-da-mode-btn" class="dm-btn dm-btn-secondary dm-btn-sm">
+        🔄 Switch to ${nextMode}
+      </button>
+      <button type="button" id="sa-da-unassign-btn" class="dm-btn dm-btn-danger-soft dm-btn-sm">
+        🗑️ Remove from Hub
+      </button>
+    </div>`;
+
+  let nextAreaId = Number(currentAreaId);
+  showCustomConfirm(
+    `Manage ${distName}`,
+    "Remap to another Sorting Area, switch pack mode, or unassign.",
+    "Save Remap",
+    async () => {
+      if (Number(nextAreaId) === Number(currentAreaId)) {
+        return showToast("No area change made.", "info");
+      }
+      if (!(await ensureOnline("Connect to internet to remap district.")))
+        return;
+      try {
+        await ensureSupabaseReady();
+        const { data, error } = await supabaseClient.rpc(
+          "superadmin_assign_district_to_area",
+          {
+            p_district_code: Number(dc),
+            p_sorting_area_id: Number(nextAreaId),
+          }
+        );
+        if (error) throw error;
+        applyFreshHubRoutingBundle(data);
+        showToast(`✅ Remapped ${distName}!`, "success");
+      } catch (err) {
+        showToast("❌ " + err.message, "error");
+      }
+    },
+    {
+      tone: "primary",
+      bodyHtml,
+      onReady: ({ bodyEl }) => {
+        const sel = bodyEl?.querySelector("#sa-da-area");
+        sel?.addEventListener("change", () => {
+          nextAreaId = Number(sel.value) || Number(currentAreaId);
+        });
+        bodyEl
+          ?.querySelector("#sa-da-mode-btn")
+          ?.addEventListener("click", async () => {
+            if (!(await ensureOnline("Connect to internet to update mode.")))
+              return;
+            try {
+              await ensureSupabaseReady();
+              const { data, error } = await supabaseClient.rpc(
+                "superadmin_set_district_pack_mode",
+                {
+                  p_district_code: Number(dc),
+                  p_base_pack_mode: nextMode,
+                  p_bump_pack_version: false,
+                }
+              );
+              if (error) throw error;
+              document
+                .getElementById("custom-confirm-overlay")
+                ?.classList.remove("show");
+              applyFreshHubRoutingBundle(data?.bundle);
+              showToast(`✅ ${distName} set to ${nextMode}!`, "success");
+            } catch (err) {
+              showToast("❌ " + err.message, "error");
+            }
+          });
+        bodyEl
+          ?.querySelector("#sa-da-unassign-btn")
+          ?.addEventListener("click", async () => {
+            if (
+              !(await ensureOnline("Connect to internet to remove district."))
+            )
+              return;
+            try {
+              await ensureSupabaseReady();
+              const { data, error } = await supabaseClient.rpc(
+                "superadmin_unassign_district",
+                {
+                  p_district_code: Number(dc),
+                  p_hub_stream: hubStream,
+                }
+              );
+              if (error) throw error;
+              document
+                .getElementById("custom-confirm-overlay")
+                ?.classList.remove("show");
+              applyFreshHubRoutingBundle(data);
+              showToast(`🗑️ Removed ${distName} from ${hubStream}.`, "success");
+            } catch (err) {
+              showToast("❌ " + err.message, "error");
+            }
+          });
+      },
+    }
+  );
+}
+
+async function saOpenUserCocoonModal(userId, userName) {
+  if (
+    !hubRoutingBundle?.hubs?.length &&
+    typeof fetchHubRoutingBundleBackground === "function"
+  ) {
+    await fetchHubRoutingBundleBackground();
+  }
+  const userObj = saState.users.find((u) => String(u.id) === String(userId));
+  const hubs = (hubRoutingBundle?.hubs || []).filter(
+    (h) => h.stream === "MAIL"
+  );
+
+  const hubOpts =
+    `<option value="">— No Hub Assigned —</option>` +
+    hubs
+      .map(
+        (h) =>
+          `<option value="${h.id}" ${
+            Number(userObj?.sorting_hub_id) === Number(h.id) ? "selected" : ""
+          }>${escapeHTML(h.name)} [${escapeHTML(h.code)}] (${escapeHTML(
+            h.circle_code
+          )})</option>`
+      )
+      .join("");
+
+  const bodyHtml = `
+    <div class="confirm-hero-box">
+      <div class="confirm-hero-office">👤 ${escapeHTML(
+        userName || "User"
+      )}</div>
+      <div class="confirm-hero-meta">
+        <span>Current: <b>${escapeHTML(
+          userObj?.hub_name
+            ? `${userObj.hub_name} [${userObj.hub_code}]`
+            : "Unassigned"
+        )}</b></span>
+      </div>
+    </div>
+    <div class="input-group" style="margin-bottom:10px;">
+      <label for="sa-uc-hub">Assigned Sorting Hub (Cocoon)</label>
+      <select id="sa-uc-hub">${hubOpts}</select>
+    </div>
+    ${
+      userObj?.is_admin
+        ? `<div class="dm-toggle-row" style="margin-bottom:0;">
+             <div>
+               <strong class="sa-row-title">Sync Hub Admin Scope</strong>
+               <span class="sa-row-sub">Also move this Admin's write authority to the new hub</span>
+             </div>
+             <label class="dm-toggle-switch">
+               <input type="checkbox" id="sa-uc-sync-admin" checked />
+               <span class="dm-toggle-slider"></span>
+             </label>
+           </div>`
+        : ""
+    }`;
+
+  let formEl = null;
+  showCustomConfirm(
+    "Assign User Hub / Cocoon",
+    "Moves this user's local database cocoon to the selected Sorting Hub.",
+    "Save Hub",
+    async () => {
+      if (!formEl) return;
+      if (!(await ensureOnline("Connect to internet to update user hub."))) {
+        return;
+      }
+      const hubRaw = formEl.querySelector("#sa-uc-hub")?.value || "";
+      const syncAdmin =
+        formEl.querySelector("#sa-uc-sync-admin")?.checked !== false;
+
+      try {
+        await ensureSupabaseReady();
+        const { error } = await supabaseClient.rpc(
+          "superadmin_set_user_cocoon",
+          {
+            p_target_user_id: userId,
+            p_sorting_hub_id: hubRaw ? Number(hubRaw) : null,
+            p_home_district_code: null,
+            p_sync_admin_hub: syncAdmin,
+          }
+        );
+        if (error) throw error;
+        showToast(`✅ Updated Hub / Cocoon for ${userName}!`, "success");
+        await loadSuperadminUsers(true);
+      } catch (err) {
+        showToast("❌ " + err.message, "error");
+      }
+    },
+    {
+      tone: "primary",
+      bodyHtml,
+      onReady: ({ bodyEl }) => {
+        formEl = bodyEl;
+      },
+    }
+  );
 }

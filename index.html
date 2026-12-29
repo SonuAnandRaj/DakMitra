@@ -343,6 +343,33 @@
               </div>
             </div>
 
+            <div id="signup-location-group" class="input-group hidden">
+              <label for="signup-state-select">State &amp; District</label>
+              <div class="dm-explore-select-grid dm-signup-location-grid">
+                <select
+                  id="signup-state-select"
+                  class="dm-explore-select dm-signup-loc-select"
+                  aria-label="Select State or UT"
+                  onchange="handleSignupStateChange()"
+                >
+                  <option value="">Select State / UT</option>
+                </select>
+                <select
+                  id="signup-district-select"
+                  class="dm-explore-select dm-signup-loc-select"
+                  aria-label="Select District"
+                  onchange="handleSignupDistrictChange()"
+                  disabled
+                >
+                  <option value="">Select District</option>
+                </select>
+              </div>
+              <div
+                id="signup-district-status"
+                class="dm-signup-loc-status hidden"
+              ></div>
+            </div>
+
             <div
               id="signup-office-group"
               class="input-group dm-office-picker-field hidden"
@@ -3271,6 +3298,41 @@
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <!-- PINNED ALL-INDIA SCOPE BAR (Local / Areas / Forwarding / Explore) -->
+          <div
+            id="search-scope-bar"
+            class="dm-scope-bar"
+            role="tablist"
+            aria-label="Search scope"
+          ></div>
+
+          <!-- READ-ONLY ALL-INDIA EXPLORE PICKER (Shown only in Explore mode) -->
+          <div id="search-explore-bar" class="dm-explore-bar hidden">
+            <div class="dm-explore-select-grid">
+              <select
+                id="explore-state-select"
+                class="dm-explore-select"
+                aria-label="Select State or UT"
+                onchange="onExploreStateChange()"
+              >
+                <option value="">Select State / UT</option>
+              </select>
+              <select
+                id="explore-district-select"
+                class="dm-explore-select"
+                aria-label="Select District"
+                onchange="selectExploreDistrict(this.value)"
+                disabled
+              >
+                <option value="">Select District</option>
+              </select>
+            </div>
+            <div class="dm-explore-ro-strip">
+              <span>🔒 Read-Only Explore</span>
+              <span>Edits stay locked to your hub</span>
             </div>
           </div>
 
@@ -8359,6 +8421,15 @@
                 </button>
                 <button
                   type="button"
+                  id="sa-tab-hubs"
+                  class="dir-filter-chip is-priority"
+                  onclick="switchSuperadminTab('hubs')"
+                >
+                  <span>🗺️ Hubs</span>
+                  <span class="dir-chip-count" id="sa-hubs-count-pill">0</span>
+                </button>
+                <button
+                  type="button"
                   id="sa-tab-alerts"
                   class="dir-filter-chip is-danger"
                   onclick="switchSuperadminTab('alerts')"
@@ -8990,6 +9061,76 @@
                   </button>
                 </div>
                 <div id="sa-audit-list"></div>
+              </div>
+
+              <!-- TAB 7: SORTING HUBS, AREAS & DISTRICT MAPPING -->
+              <div id="sa-panel-hubs" class="sa-panel hidden">
+                <div class="approvals-search-row" style="margin-bottom: 8px">
+                  <div class="search-input-wrapper">
+                    <span style="margin-left: 8px">🔍</span>
+                    <input
+                      type="search"
+                      id="sa-hubs-search"
+                      placeholder="Search hub code, name, circle, district..."
+                      oninput="renderSuperadminHubsList()"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    class="dm-btn dm-btn-primary dm-btn-sm sa-select-mode-btn"
+                    onclick="saOpenHubFormModal(null)"
+                  >
+                    ➕ Hub
+                  </button>
+                  <button
+                    type="button"
+                    class="dm-btn dm-btn-secondary dm-btn-sm"
+                    onclick="loadSuperadminHubs(true)"
+                    title="Refresh Hubs &amp; Routing"
+                  >
+                    🔄
+                  </button>
+                </div>
+
+                <div class="sa-hubs-subbar">
+                  <div
+                    class="dir-filter-chips"
+                    style="padding: 0; gap: 6px"
+                    role="group"
+                    aria-label="Filter hubs by stream"
+                  >
+                    <button
+                      type="button"
+                      class="dir-filter-chip active"
+                      data-sa-hstream="ALL"
+                      onclick="setSuperadminHubStream('ALL')"
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      class="dir-filter-chip is-office"
+                      data-sa-hstream="MAIL"
+                      onclick="setSuperadminHubStream('MAIL')"
+                    >
+                      ✉️ Mail
+                    </button>
+                    <button
+                      type="button"
+                      class="dir-filter-chip is-priority"
+                      data-sa-hstream="PARCEL"
+                      onclick="setSuperadminHubStream('PARCEL')"
+                    >
+                      📦 Parcel
+                    </button>
+                  </div>
+                  <span id="sa-hubs-version-pill" class="sa-usage-date-pill"
+                    >v—</span
+                  >
+                </div>
+
+                <div id="sa-hubs-list"></div>
               </div>
               <!-- TAB 5: AUTH & LOCKOUT ALERTS -->
               <div id="sa-panel-alerts" class="sa-panel hidden">

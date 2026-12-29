@@ -1251,3 +1251,163 @@ body:has(#sa-bulk-action-bar:not(.hidden)) #dock-reset-page-btn {
   font-size: clamp(11.5px, 3.2vw, 13px);
   min-width: 0;
 }
+
+/* --- SUPERADMIN HUBS, AREAS & DISTRICT MAPPING --- */
+.sa-hubs-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.sa-hub-code-avatar {
+  width: 44px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--dm-gradient-surface);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 5px 12px -4px rgba(79, 70, 229, 0.35);
+}
+
+.sa-hub-code-avatar.is-parcel {
+  background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+  box-shadow: 0 5px 12px -4px rgba(217, 119, 6, 0.35);
+}
+
+.sa-hub-areas-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sa-area-box {
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sa-area-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sa-area-title {
+  min-width: 0;
+  flex: 1;
+}
+
+.sa-area-title strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.sa-area-title span {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-light);
+}
+
+.sa-area-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.sa-area-mini-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sa-area-mini-btn.is-primary {
+  background: rgba(79, 70, 229, 0.1);
+  color: var(--primary);
+  border-color: rgba(79, 70, 229, 0.28);
+}
+
+.sa-area-mini-btn:active {
+  transform: scale(0.94);
+}
+
+.sa-area-districts-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sa-district-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid var(--dm-border-tint);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.2s ease;
+}
+
+.sa-district-chip:active {
+  transform: scale(0.95);
+}
+
+.sa-district-chip.is-supa-only {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.sa-district-mode-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text-light);
+}
+
+.sa-district-chip.is-supa-only .sa-district-mode-tag {
+  background: rgba(16, 185, 129, 0.18);
+  color: var(--success-text);
+}
+
+.sa-hub-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sa-hub-form-grid .input-group {
+  margin-bottom: 6px;
+}

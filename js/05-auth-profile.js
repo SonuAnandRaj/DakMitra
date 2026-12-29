@@ -31,6 +31,7 @@ function switchTab(mode) {
     passkeyWrap?.classList.add("hidden");
     forgotWrap?.classList.add("hidden");
     ensureSignupOfficesLoaded();
+    ensureSignupLocationReady();
   }
 }
 
@@ -58,14 +59,25 @@ let signupOfficesCache = [];
 let signupOfficesPromise = null;
 const signupBosCacheByParent = new Map();
 
+const signupDistrictCatalogCache = new Map();
+
 const profileOfficePickerState = {
   signup: {
     officeType: "",
+    districtCode: null,
+    sortingHubId: null,
     officeId: null,
     officeName: "",
+    officePin: null,
+    parentOfficeName: "",
+    officeDivision: "",
+    officeLat: null,
+    officeLng: null,
     branchOfficeId: null,
     branchOfficeName: "",
     isNonDeliverySo: false,
+    lastOfficeOptions: [],
+    lastBoOptions: [],
   },
   "edit-profile": {
     officeType: "",
@@ -74,6 +86,8 @@ const profileOfficePickerState = {
     branchOfficeId: null,
     branchOfficeName: "",
     isNonDeliverySo: false,
+    lastOfficeOptions: [],
+    lastBoOptions: [],
     origDesignation: "",
     origOfficeType: "",
     origOfficeId: null,
@@ -82,6 +96,237 @@ const profileOfficePickerState = {
   },
 };
 
+async function ensureSignupLocationReady() {
+  const stateSel = document.getElementById("signup-state-select");
+  if (!stateSel || typeof ensureIndiaMetaLoaded !== "function") return null;
+
+  const meta = await ensureIndiaMetaLoaded(false);
+  if (!meta?.districts?.length) return null;
+
+  if (stateSel.options.length <= 1) {
+    const states = Array.from(
+      new Set(meta.districts.map((d) => d.sn).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+    stateSel.innerHTML =
+      `<option value="">Select State / UT</option>` +
+      states
+        .map(
+          (st) => `<option value="${escapeHTML(st)}">${escapeHTML(st)}</option>`
+        )
+        .join("");
+  }
+  return meta;
+}
+
+function handleSignupStateChange() {
+  const stateSel = document.getElementById("signup-state-select");
+  const distSel = document.getElementById("signup-district-select");
+  const statusEl = document.getElementById("signup-district-status");
+  const st = profileOfficePickerState.signup;
+  if (!stateSel || !distSel) return;
+
+  st.districtCode = null;
+  clearProfileOfficeField("signup", false);
+  document.getElementById("signup-office-group")?.classList.add("hidden");
+  document.getElementById("signup-bo-group")?.classList.add("hidden");
+  if (statusEl) {
+    statusEl.textContent = "";
+    statusEl.classList.add("hidden");
+  }
+
+  const chosenState = stateSel.value;
+  if (!chosenState || !indiaMetaCache?.districts) {
+    distSel.innerHTML = `<option value="">Select District</option>`;
+    distSel.disabled = true;
+    return;
+  }
+
+  const dists = indiaMetaCache.districts
+    .filter((d) => d.sn === chosenState)
+    .sort((a, b) => a.dn.localeCompare(b.dn));
+
+  distSel.innerHTML =
+    `<option value="">Select District (${dists.length})</option>` +
+    dists
+      .map(
+        (d) =>
+          `<option value="${d.dc}">${escapeHTML(d.dn)} (${d.do} SO/HO)</option>`
+      )
+      .join("");
+  distSel.disabled = false;
+}
+
+async function ensureSignupDistrictCatalogLoaded(districtCode) {
+  const dc = Number(districtCode);
+  if (!Number.isFinite(dc) || dc <= 0)
+    return { offices: [], bosByPin: new Map() };
+  if (signupDistrictCatalogCache.has(dc)) {
+    return signupDistrictCatalogCache.get(dc);
+  }
+
+  const [dbCatalog, pack] = await Promise.all([
+    ensureSignupOfficesLoaded(),
+    typeof loadDistrictPack === "function"
+      ? loadDistrictPack(dc, { isExplore: true })
+      : Promise.resolve(null),
+  ]);
+
+  const offices = [];
+  const doByPin = new Map();
+  const doByNameKey = new Map();
+  const ndSoKeys = new Set();
+
+  // 1. Add real Supabase offices in this district first (preserves real positive IDs)
+  (Array.isArray(dbCatalog) ? dbCatalog : []).forEach((o) => {
+    if (Number(o.district_code) !== dc) return;
+    if (o.is_home_hub || o.office_type === "NSH" || o.office_type === "ICH") {
+      return;
+    }
+    const item = { ...o, _fromPack: false };
+    offices.push(item);
+    if (!o.is_non_delivery) {
+      if (o.pin) doByPin.set(Number(o.pin), item);
+      const nk = normalizeOfficeKey(o.office_name);
+      if (nk) doByNameKey.set(nk, item);
+    } else if (o.pin) {
+      ndSoKeys.add(`${Number(o.pin)}|${normalizeOfficeKey(o.office_name)}`);
+    }
+  });
+
+  const bosByPin = new Map();
+
+  // 2. Merge missing Delivery HO/SOs, Non-Delivery SOs & BOs from static district pack
+  if (pack && Number(pack.dc) === dc) {
+    const divs = Array.isArray(pack.divs) ? pack.divs : [];
+    const dosArr = Array.isArray(pack.dos) ? pack.dos : [];
+    const posArr = Array.isArray(pack.pos) ? pack.pos : [];
+
+    for (let i = 0; i < dosArr.length; i++) {
+      const [pin, name, type, divIdx, lat, lng] = dosArr[i];
+      const pinNum = Number(pin);
+      const cleanName = String(name || "").trim();
+      if (!Number.isFinite(pinNum) || !cleanName) continue;
+      const divName = divs[divIdx] || "";
+      const existing =
+        doByPin.get(pinNum) || doByNameKey.get(normalizeOfficeKey(cleanName));
+      if (existing) {
+        if (!existing.division_name && divName)
+          existing.division_name = divName;
+        if (existing.lat == null && lat != null) existing.lat = lat;
+        if (existing.lng == null && lng != null) existing.lng = lng;
+        continue;
+      }
+      const packDo = {
+        id: null,
+        office_name: cleanName,
+        office_type: type === "HO" ? "HO" : "SO",
+        pin: pinNum,
+        is_home_hub: false,
+        branch_office_id: null,
+        parent_office_name: null,
+        is_non_delivery: false,
+        district_code: dc,
+        division_name: divName,
+        lat: lat ?? null,
+        lng: lng ?? null,
+        _fromPack: true,
+      };
+      offices.push(packDo);
+      doByPin.set(pinNum, packDo);
+      doByNameKey.set(normalizeOfficeKey(cleanName), packDo);
+    }
+
+    for (let i = 0; i < posArr.length; i++) {
+      const [pin, name, _type, isDel, divIdx] = posArr[i];
+      const pinNum = Number(pin);
+      const cleanName = String(name || "").trim();
+      const parent = doByPin.get(pinNum);
+      if (!parent || !cleanName) continue;
+      const ot = detectOfficeType(cleanName);
+
+      if (ot === "BO") {
+        let list = bosByPin.get(pinNum);
+        if (!list) {
+          list = [];
+          bosByPin.set(pinNum, list);
+        }
+        list.push({
+          id: null,
+          office_name: cleanName,
+          office_id: parent.id || null,
+          _fromPack: true,
+        });
+      } else if (
+        ot === "SO" &&
+        isDel === 0 &&
+        normalizeOfficeKey(cleanName) !== normalizeOfficeKey(parent.office_name)
+      ) {
+        const ndKey = `${pinNum}|${normalizeOfficeKey(cleanName)}`;
+        if (ndSoKeys.has(ndKey)) continue;
+        ndSoKeys.add(ndKey);
+        offices.push({
+          id: parent.id || null,
+          office_name: cleanName,
+          office_type: "SO",
+          pin: pinNum,
+          is_home_hub: false,
+          branch_office_id: null,
+          parent_office_name: parent.office_name,
+          is_non_delivery: true,
+          district_code: dc,
+          division_name: parent.division_name || divs[divIdx] || "",
+          lat: parent.lat ?? null,
+          lng: parent.lng ?? null,
+          _fromPack: true,
+        });
+      }
+    }
+  }
+
+  const built = { offices, bosByPin };
+  signupDistrictCatalogCache.set(dc, built);
+  return built;
+}
+
+async function handleSignupDistrictChange() {
+  const distSel = document.getElementById("signup-district-select");
+  const statusEl = document.getElementById("signup-district-status");
+  const offGroup = document.getElementById("signup-office-group");
+  const st = profileOfficePickerState.signup;
+  if (!distSel) return;
+
+  const dc = Number(distSel.value) || null;
+  st.districtCode = dc;
+  clearProfileOfficeField("signup", false);
+  document.getElementById("signup-bo-group")?.classList.add("hidden");
+
+  if (!dc) {
+    offGroup?.classList.add("hidden");
+    if (statusEl) {
+      statusEl.textContent = "";
+      statusEl.classList.add("hidden");
+    }
+    return;
+  }
+
+  if (statusEl) {
+    statusEl.textContent = "⏳ Loading district offices...";
+    statusEl.classList.remove("hidden");
+  }
+
+  const loaded = await ensureSignupDistrictCatalogLoaded(dc);
+  if (st.districtCode !== dc) return;
+
+  const deliveryCount = loaded.offices.filter((o) => !o.is_non_delivery).length;
+  if (statusEl) {
+    statusEl.textContent =
+      deliveryCount > 0
+        ? `✓ ${deliveryCount} Delivery Offices ready — search below`
+        : "No offices found for this district";
+  }
+  offGroup?.classList.remove("hidden");
+}
+
 function buildOfflineOfficeCatalogFallback() {
   const list = [];
   if (
@@ -89,8 +334,10 @@ function buildOfflineOfficeCatalogFallback() {
     cachedDeliveryOffices.length > 0
   ) {
     cachedDeliveryOffices.forEach((d) => {
+      const idNum = Number(d?.id);
+      if (!d || d._isBasePack || !Number.isFinite(idNum) || idNum <= 0) return;
       list.push({
-        id: Number(d.id),
+        id: idNum,
         office_name: d.office_name,
         office_type: d.office_type,
         pin: d.pin,
@@ -103,12 +350,22 @@ function buildOfflineOfficeCatalogFallback() {
 
     if (Array.isArray(cachedPostOffices) && cachedPostOffices.length > 0) {
       cachedPostOffices.forEach((po) => {
+        const poIdNum = Number(po?.id);
+        if (!po || po._isBasePack || !Number.isFinite(poIdNum) || poIdNum <= 0)
+          return;
         if (detectOfficeType(po.Address) !== "SO") return;
         const parent =
           typeof getDeliveryOfficeById === "function"
             ? getDeliveryOfficeById(po.office_id)
             : null;
-        if (!parent || parent.is_home_hub) return;
+        if (
+          !parent ||
+          parent._isBasePack ||
+          parent.is_home_hub ||
+          !(Number(parent.id) > 0)
+        ) {
+          return;
+        }
         if (parent.office_type !== "SO" && parent.office_type !== "HO") return;
         if (isSelfParentOfficeRow(po.Address, parent.office_name)) return;
         list.push({
@@ -117,7 +374,7 @@ function buildOfflineOfficeCatalogFallback() {
           office_type: "SO",
           pin: parent.pin,
           is_home_hub: false,
-          branch_office_id: Number(po.id),
+          branch_office_id: poIdNum,
           parent_office_name: parent.office_name,
           is_non_delivery: true,
         });
@@ -142,7 +399,37 @@ async function ensureSignupOfficesLoaded(force = false) {
         const { data, error } = await supabaseClient.rpc("get_signup_offices");
         if (error) throw error;
         if (Array.isArray(data) && data.length > 0) {
-          signupOfficesCache = data;
+          const list = [...data];
+          if (
+            !hubRoutingBundle &&
+            typeof fetchHubRoutingBundleBackground === "function"
+          ) {
+            await fetchHubRoutingBundleBackground();
+          }
+          // Merge any active sorting_hubs not yet provisioned into delivery_offices
+          const existingHubIds = new Set(
+            list
+              .filter((o) => o.is_home_hub && o.sorting_hub_id)
+              .map((o) => Number(o.sorting_hub_id))
+          );
+          (hubRoutingBundle?.hubs || []).forEach((h) => {
+            if (!h || !["NSH", "ICH"].includes(h.type)) return;
+            if (existingHubIds.has(Number(h.id))) return;
+            list.push({
+              id: null,
+              office_name: h.name,
+              office_type: h.type,
+              pin: h.pin || null,
+              is_home_hub: true,
+              branch_office_id: null,
+              parent_office_name: null,
+              is_non_delivery: false,
+              district_code: null,
+              sorting_hub_id: Number(h.id),
+              _fromHubBundle: true,
+            });
+          });
+          signupOfficesCache = list;
           return signupOfficesCache;
         }
       } catch (err) {
@@ -163,18 +450,27 @@ async function ensureSignupBosLoaded(parentOfficeId) {
 
   if (Array.isArray(cachedPostOffices) && cachedPostOffices.length > 0) {
     const localBos = cachedPostOffices
-      .filter(
-        (r) =>
-          Number(r.office_id) === pid && detectOfficeType(r.Address) === "BO"
-      )
+      .filter((r) => {
+        const idNum = Number(r?.id);
+        return (
+          r &&
+          !r._isBasePack &&
+          Number.isFinite(idNum) &&
+          idNum > 0 &&
+          Number(r.office_id) === pid &&
+          detectOfficeType(r.Address) === "BO"
+        );
+      })
       .map((r) => ({
         id: Number(r.id),
         office_name: r.Address,
         office_id: pid,
       }))
       .sort((a, b) => a.office_name.localeCompare(b.office_name));
-    signupBosCacheByParent.set(pid, localBos);
-    return localBos;
+    if (localBos.length > 0 || !navigator.onLine) {
+      signupBosCacheByParent.set(pid, localBos);
+      return localBos;
+    }
   }
 
   if (!navigator.onLine) return [];
@@ -287,6 +583,14 @@ function clearProfileOfficeField(scope, shouldFocus = true) {
   st.branchOfficeId = null;
   st.branchOfficeName = "";
   st.isNonDeliverySo = false;
+  if (scope === "signup") {
+    st.sortingHubId = null;
+    st.officePin = null;
+    st.parentOfficeName = "";
+    st.officeDivision = "";
+    st.officeLat = null;
+    st.officeLng = null;
+  }
 
   const offInput = document.getElementById(`${scope}-office-input`);
   const offClear = document.getElementById(`${scope}-office-clear`);
@@ -324,6 +628,9 @@ function handleProfileOfficeDesignationChange(
     typeSelect.value = "";
     clearProfileOfficeField(scope, false);
     typeGroup?.classList.add("hidden");
+    if (scope === "signup") {
+      document.getElementById("signup-location-group")?.classList.add("hidden");
+    }
     offGroup?.classList.add("hidden");
     boGroup?.classList.add("hidden");
     if (scope === "edit-profile") syncEditProfileAdminPauseNote();
@@ -373,6 +680,10 @@ function handleProfileOfficeTypeChange(scope, preserveSelection = false) {
   const offLabel = document.getElementById(`${scope}-office-label`);
   const offInput = document.getElementById(`${scope}-office-input`);
   const boGroup = document.getElementById(`${scope}-bo-group`);
+  const locGroup =
+    scope === "signup"
+      ? document.getElementById("signup-location-group")
+      : null;
   if (!st || !typeSelect) return;
 
   const nextType = typeSelect.value || "";
@@ -383,19 +694,38 @@ function handleProfileOfficeTypeChange(scope, preserveSelection = false) {
   }
 
   if (!nextType) {
+    locGroup?.classList.add("hidden");
     offGroup?.classList.add("hidden");
     boGroup?.classList.add("hidden");
     if (scope === "edit-profile") syncEditProfileAdminPauseNote();
     return;
   }
 
-  offGroup?.classList.remove("hidden");
+  const needsDistrictPicker =
+    scope === "signup" && ["HO", "SO", "BO"].includes(nextType);
+
+  if (locGroup) {
+    locGroup.classList.toggle("hidden", !needsDistrictPicker);
+    if (needsDistrictPicker) {
+      ensureSignupLocationReady();
+    }
+  }
+
+  const hideOfficeUntilDistrict = Boolean(
+    needsDistrictPicker && !st.districtCode
+  );
+  offGroup?.classList.toggle("hidden", hideOfficeUntilDistrict);
+
+  const hasOfficePicked = Boolean(st.officeId || st.officePin);
   if (nextType === "BO") {
     if (offLabel) offLabel.textContent = "Parent SO / HO";
     if (offInput) {
       offInput.placeholder = "Search & Select Parent SO or HO...";
     }
-    boGroup?.classList.toggle("hidden", !st.officeId);
+    boGroup?.classList.toggle(
+      "hidden",
+      hideOfficeUntilDistrict || !hasOfficePicked
+    );
   } else {
     if (offLabel) offLabel.textContent = `Office (${nextType})`;
     if (offInput) {
@@ -423,12 +753,20 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
   const rawVal = inputEl.value || "";
   clearBtn?.classList.toggle("hidden", rawVal.length === 0);
 
-  if (!isLocked && st.officeId) {
+  if (!isLocked && (st.officeId || st.officeName)) {
     st.officeId = null;
     st.officeName = "";
     st.branchOfficeId = null;
     st.branchOfficeName = "";
     st.isNonDeliverySo = false;
+    if (scope === "signup") {
+      st.sortingHubId = null;
+      st.officePin = null;
+      st.parentOfficeName = "";
+      st.officeDivision = "";
+      st.officeLat = null;
+      st.officeLng = null;
+    }
     document.getElementById(`${scope}-bo-group`)?.classList.add("hidden");
     setOfficeInputLocked(
       document.getElementById(`${scope}-bo-input`),
@@ -441,11 +779,35 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
 
   const reqSeq = (inputEl._officeSearchSeq =
     (inputEl._officeSearchSeq || 0) + 1);
-  const catalog = await ensureSignupOfficesLoaded();
-  if (inputEl._officeSearchSeq !== reqSeq || inputEl._officeBlurTimer) return;
-
   const desig = document.getElementById(`${scope}-designation`)?.value || "";
   const oType = st.officeType;
+
+  let catalog = [];
+  if (
+    scope === "signup" &&
+    ["HO", "SO", "BO"].includes(oType) &&
+    st.districtCode
+  ) {
+    const distCat = await ensureSignupDistrictCatalogLoaded(st.districtCode);
+    catalog = distCat.offices || [];
+  } else {
+    catalog = await ensureSignupOfficesLoaded();
+  }
+  if (inputEl._officeSearchSeq !== reqSeq || inputEl._officeBlurTimer) return;
+
+  // Edit Profile: keep choices strictly inside the signed-in user's own cocoon
+  if (scope === "edit-profile" && !isCurrentUserSuperadmin) {
+    const myHubId = Number(activeCocoon?.sorting_hub_id || 0);
+    catalog = catalog.filter((o) => {
+      if (o.is_home_hub) {
+        return !myHubId || Number(o.sorting_hub_id) === myHubId;
+      }
+      return (
+        typeof isDistrictInActiveCocoon !== "function" ||
+        isDistrictInActiveCocoon(o.district_code)
+      );
+    });
+  }
 
   let pool = catalog.filter((o) => {
     if (oType === "BO") {
@@ -490,6 +852,8 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
     );
   }
 
+  st.lastOfficeOptions = pool;
+
   if (pool.length === 0) {
     dropdown.innerHTML = `<div class="autocomplete-item" style="cursor:default; color:var(--text-light); font-size:13px;">No matching ${escapeHTML(
       oType || "office"
@@ -501,7 +865,6 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
   dropdown.scrollTop = 0;
   dropdown.innerHTML = pool
     .map((o, idx) => {
-      const boArg = o.branch_office_id ? String(o.branch_office_id) : "";
       const tagText = o.is_non_delivery
         ? `ND • ${o.parent_office_name || o.pin || ""}`
         : o.pin
@@ -509,23 +872,18 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
         : o.office_type;
       const isSelected = Boolean(
         (isLocked &&
-          st.officeId &&
-          Number(o.id) === Number(st.officeId) &&
-          Boolean(o.is_non_delivery) === Boolean(st.isNonDeliverySo) &&
-          (!o.is_non_delivery ||
-            Number(o.branch_office_id) === Number(st.branchOfficeId))) ||
+          st.officeName &&
+          normalizeOfficeKey(o.office_name) ===
+            normalizeOfficeKey(st.officeName) &&
+          Boolean(o.is_non_delivery) === Boolean(st.isNonDeliverySo)) ||
           (q && idx === 0)
       );
 
       return `<div class="autocomplete-item${
         isSelected ? " is-selected" : ""
-      }" onpointerdown="event.preventDefault(); cancelCloseDropdowns(); cancelOfficeBlurCleanup(this);" onclick="pickProfileOfficeOption('${escapeForOnclick(
+      }" onpointerdown="event.preventDefault(); cancelCloseDropdowns(); cancelOfficeBlurCleanup(this);" onclick="pickProfileOfficeByIndex('${escapeForOnclick(
         scope
-      )}', '${escapeForOnclick(o.id)}', '${escapeForOnclick(
-        boArg
-      )}', '${escapeForOnclick(o.office_name)}', ${
-        o.is_non_delivery ? "true" : "false"
-      })">
+      )}', ${idx})">
         <div class="ac-item-main">
           <span class="ac-item-icon">🏢</span>
           <span class="ac-item-name">${escapeHTML(o.office_name)}</span>
@@ -537,19 +895,28 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
   dropdown.classList.add("show");
 }
 
-function pickProfileOfficeOption(
-  scope,
-  officeId,
-  branchOfficeId,
-  officeName,
-  isNonDelivery
-) {
+function pickProfileOfficeByIndex(scope, idx) {
   const st = profileOfficePickerState[scope];
-  if (!st) return;
+  const opt = st?.lastOfficeOptions?.[Number(idx)];
+  if (!st || !opt) return;
 
-  st.officeId = Number(officeId);
-  st.officeName = String(officeName || "");
-  st.isNonDeliverySo = Boolean(isNonDelivery);
+  st.officeId = opt.id !== null && opt.id !== undefined ? Number(opt.id) : null;
+  st.officeName = String(opt.office_name || "");
+  st.isNonDeliverySo = Boolean(opt.is_non_delivery);
+
+  if (scope === "signup") {
+    st.sortingHubId = opt.sorting_hub_id ? Number(opt.sorting_hub_id) : null;
+    st.officePin = opt.pin ? Number(opt.pin) : null;
+    st.parentOfficeName = opt.is_non_delivery
+      ? String(opt.parent_office_name || "")
+      : st.officeName;
+    st.officeDivision = String(opt.division_name || "");
+    st.officeLat = opt.lat ?? null;
+    st.officeLng = opt.lng ?? null;
+    if (!st.districtCode && opt.district_code) {
+      st.districtCode = Number(opt.district_code);
+    }
+  }
 
   const offInput = document.getElementById(`${scope}-office-input`);
   const offClear = document.getElementById(`${scope}-office-clear`);
@@ -564,19 +931,58 @@ function pickProfileOfficeOption(
     const boClear = document.getElementById(`${scope}-bo-clear`);
     setOfficeInputLocked(boInput, false, "", boClear);
     document.getElementById(`${scope}-bo-group`)?.classList.remove("hidden");
-    ensureSignupBosLoaded(st.officeId).then(() => {
+    getProfileBoListForState(scope).then(() => {
       if (boInput && !isOfficeInputLocked(boInput)) {
         boInput.focus();
         handleProfileBoSearchInput(scope, boInput);
       }
     });
+  } else if (opt.is_non_delivery) {
+    st.branchOfficeId = opt.branch_office_id
+      ? Number(opt.branch_office_id)
+      : null;
+    st.branchOfficeName = st.officeName;
+    document.getElementById(`${scope}-bo-group`)?.classList.add("hidden");
   } else {
-    st.branchOfficeId = branchOfficeId ? Number(branchOfficeId) : null;
-    st.branchOfficeName = branchOfficeId ? st.officeName : "";
+    st.branchOfficeId = null;
+    st.branchOfficeName = "";
     document.getElementById(`${scope}-bo-group`)?.classList.add("hidden");
   }
 
   if (scope === "edit-profile") syncEditProfileAdminPauseNote();
+}
+
+async function getProfileBoListForState(scope) {
+  const st = profileOfficePickerState[scope];
+  if (!st) return [];
+
+  const merged = [];
+  const seenKeys = new Set();
+
+  if (st.officeId) {
+    const dbBos = await ensureSignupBosLoaded(st.officeId);
+    (Array.isArray(dbBos) ? dbBos : []).forEach((b) => {
+      const k = normalizeOfficeKey(b.office_name);
+      if (k) seenKeys.add(k);
+      merged.push(b);
+    });
+  }
+
+  if (scope === "signup" && st.districtCode && st.officePin) {
+    const distCat = await ensureSignupDistrictCatalogLoaded(st.districtCode);
+    const packBos = distCat.bosByPin?.get(Number(st.officePin)) || [];
+    packBos.forEach((b) => {
+      const k = normalizeOfficeKey(b.office_name);
+      if (k && seenKeys.has(k)) return;
+      if (k) seenKeys.add(k);
+      merged.push(b);
+    });
+  }
+
+  merged.sort((a, b) =>
+    String(a.office_name || "").localeCompare(String(b.office_name || ""))
+  );
+  return merged;
 }
 
 async function handleProfileBoSearchInput(scope, inputEl) {
@@ -585,7 +991,7 @@ async function handleProfileBoSearchInput(scope, inputEl) {
   const st = profileOfficePickerState[scope];
   const dropdown = document.getElementById(`${scope}-bo-dropdown`);
   const clearBtn = document.getElementById(`${scope}-bo-clear`);
-  if (!st || !dropdown || !inputEl || !st.officeId) return;
+  if (!st || !dropdown || !inputEl || (!st.officeId && !st.officePin)) return;
 
   document.querySelectorAll(".autocomplete-dropdown.show").forEach((el) => {
     if (el !== dropdown) el.classList.remove("show");
@@ -595,7 +1001,7 @@ async function handleProfileBoSearchInput(scope, inputEl) {
   const rawVal = inputEl.value || "";
   clearBtn?.classList.toggle("hidden", rawVal.length === 0);
 
-  if (!isLocked && st.branchOfficeId) {
+  if (!isLocked && (st.branchOfficeId || st.branchOfficeName)) {
     st.branchOfficeId = null;
     st.branchOfficeName = "";
     if (scope === "edit-profile") syncEditProfileAdminPauseNote();
@@ -603,7 +1009,7 @@ async function handleProfileBoSearchInput(scope, inputEl) {
 
   const reqSeq = (inputEl._officeSearchSeq =
     (inputEl._officeSearchSeq || 0) + 1);
-  let bos = await ensureSignupBosLoaded(st.officeId);
+  let bos = await getProfileBoListForState(scope);
   if (inputEl._officeSearchSeq !== reqSeq || inputEl._officeBlurTimer) return;
 
   const q = isLocked ? "" : rawVal.trim();
@@ -624,6 +1030,8 @@ async function handleProfileBoSearchInput(scope, inputEl) {
       .map((x) => x.item);
   }
 
+  st.lastBoOptions = bos;
+
   if (bos.length === 0) {
     dropdown.innerHTML = `<div class="autocomplete-item" style="cursor:default; color:var(--text-light); font-size:13px;">No Branch Offices found under ${escapeHTML(
       st.officeName || "this office"
@@ -637,15 +1045,16 @@ async function handleProfileBoSearchInput(scope, inputEl) {
     .map((b, idx) => {
       const isSelected = Boolean(
         (isLocked &&
-          st.branchOfficeId &&
-          Number(b.id) === Number(st.branchOfficeId)) ||
+          st.branchOfficeName &&
+          normalizeOfficeKey(b.office_name) ===
+            normalizeOfficeKey(st.branchOfficeName)) ||
           (q && idx === 0)
       );
       return `<div class="autocomplete-item${
         isSelected ? " is-selected" : ""
-      }" onpointerdown="event.preventDefault(); cancelCloseDropdowns(); cancelOfficeBlurCleanup(this);" onclick="pickProfileBoOption('${escapeForOnclick(
+      }" onpointerdown="event.preventDefault(); cancelCloseDropdowns(); cancelOfficeBlurCleanup(this);" onclick="pickProfileBoByIndex('${escapeForOnclick(
         scope
-      )}', '${escapeForOnclick(b.id)}', '${escapeForOnclick(b.office_name)}')">
+      )}', ${idx})">
         <div class="ac-item-main">
           <span class="ac-item-icon">📮</span>
           <span class="ac-item-name">${escapeHTML(b.office_name)}</span>
@@ -657,12 +1066,14 @@ async function handleProfileBoSearchInput(scope, inputEl) {
   dropdown.classList.add("show");
 }
 
-function pickProfileBoOption(scope, boId, boName) {
+function pickProfileBoByIndex(scope, idx) {
   const st = profileOfficePickerState[scope];
-  if (!st) return;
+  const opt = st?.lastBoOptions?.[Number(idx)];
+  if (!st || !opt) return;
 
-  st.branchOfficeId = Number(boId);
-  st.branchOfficeName = String(boName || "");
+  st.branchOfficeId =
+    opt.id !== null && opt.id !== undefined ? Number(opt.id) : null;
+  st.branchOfficeName = String(opt.office_name || "");
   const boInput = document.getElementById(`${scope}-bo-input`);
   const boClear = document.getElementById(`${scope}-bo-clear`);
   setOfficeInputLocked(boInput, true, st.branchOfficeName, boClear);
@@ -772,7 +1183,21 @@ function validateProfileOfficeSelection(scope, requireSelection = true) {
   if (!oType) {
     return { ok: false, error: "Please select your Office Type." };
   }
-  if (!st.officeId) {
+  if (
+    scope === "signup" &&
+    ["HO", "SO", "BO"].includes(oType) &&
+    !st.districtCode
+  ) {
+    return { ok: false, error: "Please select your State and District." };
+  }
+
+  const hasOffice =
+    Boolean(st.officeId) ||
+    (scope === "signup" &&
+      Boolean(st.officeName) &&
+      (Boolean(st.officePin) || Boolean(st.sortingHubId)));
+
+  if (!hasOffice) {
     return {
       ok: false,
       error:
@@ -781,7 +1206,12 @@ function validateProfileOfficeSelection(scope, requireSelection = true) {
           : `Please select your ${oType} from the list.`,
     };
   }
-  if (oType === "BO" && !st.branchOfficeId) {
+
+  const hasBo =
+    Boolean(st.branchOfficeId) ||
+    (scope === "signup" && Boolean(st.branchOfficeName));
+
+  if (oType === "BO" && !hasBo) {
     return {
       ok: false,
       error: "Please select your Branch Office (BO) from the list.",
@@ -797,15 +1227,28 @@ function validateProfileOfficeSelection(scope, requireSelection = true) {
   return {
     ok: true,
     office_type: oType,
-    office_id: st.officeId,
+    office_id: st.officeId || null,
     branch_office_id: st.branchOfficeId || null,
+    home_district_code: st.districtCode || null,
+    sorting_hub_id: st.sortingHubId || null,
+    office_pin: st.officePin || null,
+    parent_office_name:
+      scope === "signup" ? st.parentOfficeName || st.officeName || null : null,
+    office_division: st.officeDivision || null,
+    office_lat: st.officeLat ?? null,
+    office_lng: st.officeLng ?? null,
     office_name:
       oType === "BO" || !st.isNonDeliverySo
         ? st.officeName
         : (typeof getDeliveryOfficeById === "function"
             ? getDeliveryOfficeById(st.officeId)?.office_name
-            : null) || st.officeName,
-    branch_office_name: st.branchOfficeId ? st.branchOfficeName : null,
+            : null) ||
+          st.parentOfficeName ||
+          st.officeName,
+    branch_office_name:
+      st.branchOfficeId || (scope === "signup" && st.branchOfficeName)
+        ? st.branchOfficeName
+        : null,
   };
 }
 
@@ -1634,6 +2077,15 @@ async function handleAuth() {
             office_type: officeCheck.office_type,
             office_id: officeCheck.office_id,
             branch_office_id: officeCheck.branch_office_id,
+            home_district_code: officeCheck.home_district_code,
+            sorting_hub_id: officeCheck.sorting_hub_id,
+            office_pin: officeCheck.office_pin,
+            office_name:
+              officeCheck.parent_office_name || officeCheck.office_name,
+            office_division: officeCheck.office_division,
+            office_lat: officeCheck.office_lat,
+            office_lng: officeCheck.office_lng,
+            branch_office_name: officeCheck.branch_office_name,
           },
           emailRedirectTo: window.location.origin + window.location.pathname,
         },
@@ -1669,7 +2121,7 @@ async function handleAuth() {
       const { data: newProfile, error: newProfileErr } = await supabaseClient
         .from("profiles")
         .select(
-          "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
+          "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified, home_district_code, sorting_hub_id"
         )
         .eq("id", signUpUser.id)
         .maybeSingle();
@@ -1805,7 +2257,7 @@ async function handleAuth() {
     const { data: profileData, error: profileError } = await supabaseClient
       .from("profiles")
       .select(
-        "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
+        "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified, home_district_code, sorting_hub_id"
       )
       .eq("id", authData.user.id)
       .single();
@@ -2122,9 +2574,19 @@ function clearSessionCachesAndState() {
   currentUserId = null;
   currentUserOfficeId = null;
   currentUserOfficeAdminId = null;
+  currentUserAdminHubId = null;
   window._dmOfflineGateActive = false;
   signupOfficesCache = [];
   signupBosCacheByParent.clear();
+
+  // Clear cocoon, hub-scoped private caches & search/explore memory (keep public static packs in IDB)
+  if (typeof setActiveCocoon === "function") setActiveCocoon(null);
+  activeSearchScope = "local";
+  activeExploreDistrictCode = null;
+  activeExploreDistrictMeta = null;
+  activeExplorePostOffices = [];
+  activeExploreDeliveryOffices = [];
+  if (typeof renderSearchScopeBar === "function") renderSearchScopeBar();
 
   localStorage.removeItem("dakmitra_cached_profile");
   localStorage.removeItem("dakmitra_members_cache");
@@ -2136,6 +2598,68 @@ function clearSessionCachesAndState() {
   localStorage.removeItem("dakmitra_last_seen_ping_ts");
   localStorage.removeItem(OFFLINE_AUTH_VERIFIED_KEY);
   localStorage.removeItem(OFFLINE_CLOCK_HWM_KEY);
+  localStorage.removeItem("dakmitra_offline_db");
+  localStorage.removeItem(BOOT_SNAPSHOT_CACHE_KEY);
+  localStorage.removeItem(DELIVERY_OFFICES_CACHE_KEY);
+  localStorage.removeItem(BRANCH_OFFICE_STAFF_CACHE_KEY);
+  localStorage.removeItem(DUPLICATE_RESOLUTIONS_CACHE_KEY);
+  localStorage.removeItem(POST_OFFICE_REF_INDEX_CACHE_KEY);
+  localStorage.removeItem(OFFICE_MNEMONICS_CACHE_KEY);
+  if (typeof PO_DETAILS_CACHE_KEY !== "undefined") {
+    localStorage.removeItem(PO_DETAILS_CACHE_KEY);
+  }
+  localStorage.removeItem("dakmitra_offline_office_staff");
+  localStorage.removeItem("dakmitra_sync_meta");
+  if (typeof dmCacheDelete === "function") {
+    dmCacheDelete("supabase_post_offices_v1").catch(() => {});
+  }
+  if (typeof resetOfflineDbHydratedFlag === "function") {
+    resetOfflineDbHydratedFlag();
+  }
+  if (typeof supabasePostOfficesRaw !== "undefined") {
+    supabasePostOfficesRaw = [];
+  }
+  if (typeof supabaseDeliveryOfficesRaw !== "undefined") {
+    supabaseDeliveryOfficesRaw = [];
+  }
+  cachedPostOffices = [];
+  currentFilteredData = [];
+  cachedDeliveryOffices = [];
+  cachedBranchOfficeStaff = [];
+  cachedDuplicateResolutions = [];
+  cachedOfficeMnemonics = [];
+  if (typeof cachedPostOfficeDetails !== "undefined") {
+    cachedPostOfficeDetails = [];
+  }
+  deliveryOfficeByIdMap.clear();
+  deliveryOfficeByKeyMap.clear();
+  branchOfficeStaffByPoIdMap.clear();
+  duplicateResolutionByKeyMap.clear();
+  officeMnemonicByOfficeIdMap.clear();
+  if (typeof postOfficeDetailsByPoIdMap !== "undefined") {
+    postOfficeDetailsByPoIdMap = new Map();
+  }
+  if (typeof resetPostOfficeRefIndexMemory === "function") {
+    resetPostOfficeRefIndexMemory();
+  } else {
+    cachedRefIndex = { batches: [], links: [] };
+    postOfficeRefsByPoIdMap.clear();
+  }
+  if (typeof searchIndexMap !== "undefined") searchIndexMap.clear();
+  if (typeof clearFuseCache === "function") clearFuseCache();
+  if (typeof pinSuffixToOfficeMap !== "undefined") pinSuffixToOfficeMap.clear();
+  if (typeof pinSuffixToOfficesMap !== "undefined") {
+    pinSuffixToOfficesMap.clear();
+  }
+  if (typeof cachedDeliveryOfficesSummary !== "undefined") {
+    cachedDeliveryOfficesSummary = [];
+  }
+  if (typeof searchUnfilteredResults !== "undefined") {
+    searchUnfilteredResults = [];
+  }
+  if (typeof searchDomPatchState !== "undefined") {
+    searchDomPatchState.mode = null;
+  }
   clearAllCachedRecordHistories();
 
   if (typeof invalidateApprovalsCache === "function") {
@@ -2217,41 +2741,6 @@ async function forceLogoutBlockedUser(reasonMsg, alertMeta = null) {
   } catch (_) {}
 
   clearSessionCachesAndState();
-  localStorage.removeItem("dakmitra_offline_db");
-  localStorage.removeItem(BOOT_SNAPSHOT_CACHE_KEY);
-  if (typeof resetOfflineDbHydratedFlag === "function") {
-    resetOfflineDbHydratedFlag();
-  }
-  localStorage.removeItem(DELIVERY_OFFICES_CACHE_KEY);
-  localStorage.removeItem(BRANCH_OFFICE_STAFF_CACHE_KEY);
-  localStorage.removeItem(DUPLICATE_RESOLUTIONS_CACHE_KEY);
-  localStorage.removeItem(POST_OFFICE_REF_INDEX_CACHE_KEY);
-  localStorage.removeItem(OFFICE_MNEMONICS_CACHE_KEY);
-  localStorage.removeItem(PO_DETAILS_CACHE_KEY);
-  localStorage.removeItem("dakmitra_offline_office_staff");
-  localStorage.removeItem("dakmitra_sync_meta");
-  cachedPostOffices = [];
-  cachedDeliveryOffices = [];
-  cachedBranchOfficeStaff = [];
-  cachedDuplicateResolutions = [];
-  cachedOfficeMnemonics = [];
-  deliveryOfficeByIdMap.clear();
-  deliveryOfficeByKeyMap.clear();
-  branchOfficeStaffByPoIdMap.clear();
-  duplicateResolutionByKeyMap.clear();
-  officeMnemonicByOfficeIdMap.clear();
-  if (typeof cachedPostOfficeDetails !== "undefined") {
-    cachedPostOfficeDetails = [];
-  }
-  if (typeof postOfficeDetailsByPoIdMap !== "undefined") {
-    postOfficeDetailsByPoIdMap = new Map();
-  }
-  if (typeof resetPostOfficeRefIndexMemory === "function") {
-    resetPostOfficeRefIndexMemory();
-  } else {
-    cachedRefIndex = { batches: [], links: [] };
-    postOfficeRefsByPoIdMap.clear();
-  }
 
   document.getElementById("dashboard-view")?.classList.add("hidden");
   document.getElementById("auth-view")?.classList.remove("hidden");
@@ -2361,7 +2850,7 @@ async function signInWithDevice() {
     const { data: profileData, error: profileError } = await supabaseClient
       .from("profiles")
       .select(
-        "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified"
+        "device_id, name, designation, employee_id, mobile, avatar_url, show_mobile, approval_status, status_note, office_type, office_id, branch_office_id, office_admin_verified, home_district_code, sorting_hub_id"
       )
       .eq("id", user.id)
       .single();

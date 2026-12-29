@@ -2174,6 +2174,13 @@ function openDirectoryChipActions(chipEl) {
   const liveRecord = cachedPostOffices.find(
     (r) => String(r.id) === String(recordId)
   );
+  if (
+    liveRecord &&
+    typeof isRecordReadOnly === "function" &&
+    isRecordReadOnly(liveRecord)
+  ) {
+    return;
+  }
   const isPriority = Number(liveRecord?.priority) >= 1;
   const isUnverified = isUnverifiedRecord(liveRecord);
   const isAutoTopOffice = officeType === "HO" || officeType === "SO";
@@ -3127,11 +3134,20 @@ async function saveOfficeStaffDetails() {
           (typeof normalizeOfficeKey === "function"
             ? normalizeOfficeKey(officeName)
             : officeName.toLowerCase());
-        const targetId = recordSnap?.id ?? parentMetaSnap?.id;
+        let targetId = recordSnap?.id ?? parentMetaSnap?.id;
+
+        if (
+          typeof isBasePackDeliveryOffice === "function" &&
+          isBasePackDeliveryOffice(recordSnap) &&
+          typeof ensureDeliveryOfficeProvisioned === "function"
+        ) {
+          const liveOff = await ensureDeliveryOfficeProvisioned(recordSnap);
+          targetId = liveOff.id;
+        }
 
         let query = supabaseClient.from("delivery_offices").update(payloadSnap);
         query =
-          targetId !== undefined && targetId !== null
+          targetId !== undefined && targetId !== null && Number(targetId) > 0
             ? query.eq("id", targetId)
             : query.eq("office_key", officeKey);
 
@@ -3148,10 +3164,20 @@ async function saveOfficeStaffDetails() {
           upsertLocalDeliveryOffice(merged);
         }
       } else {
+        let targetPoId = recordSnap.id;
+        if (
+          typeof isBasePackRecord === "function" &&
+          isBasePackRecord(recordSnap) &&
+          typeof promoteBasePackPostOffice === "function"
+        ) {
+          const livePo = await promoteBasePackPostOffice(recordSnap, 0);
+          targetPoId = livePo.id;
+        }
+
         const { error } = await supabaseClient.rpc(
           "update_post_office_staff_details",
           {
-            p_post_office_id: recordSnap.id,
+            p_post_office_id: Number(targetPoId),
             p_office_type: typeSnap,
             p_payload: payloadSnap,
           }
@@ -3160,8 +3186,10 @@ async function saveOfficeStaffDetails() {
 
         if (
           activeOfficeMode === "child" &&
-          String(activeOfficeRecord?.id) === String(recordSnap.id)
+          (String(activeOfficeRecord?.id) === String(recordSnap.id) ||
+            String(activeOfficeRecord?.id) === String(targetPoId))
         ) {
+          activeOfficeRecord.id = targetPoId;
           Object.assign(activeOfficeRecord, payloadSnap);
         }
 
@@ -3183,11 +3211,11 @@ async function saveOfficeStaffDetails() {
 
         if (isNowEmpty) {
           if (typeof removeLocalBranchOfficeStaff === "function") {
-            removeLocalBranchOfficeStaff(recordSnap.id);
+            removeLocalBranchOfficeStaff(targetPoId);
           }
         } else if (typeof upsertLocalBranchOfficeStaff === "function") {
           upsertLocalBranchOfficeStaff({
-            post_office_id: recordSnap.id,
+            post_office_id: targetPoId,
             office_type: typeSnap,
             ...payloadSnap,
           });
@@ -3504,10 +3532,23 @@ async function savePoInfoDetails() {
 
   try {
     await ensureSupabaseReady();
+    let targetPoId = postOfficeId;
+    if (
+      typeof isBasePackRecord === "function" &&
+      isBasePackRecord(targetPoId) &&
+      typeof promoteBasePackPostOffice === "function"
+    ) {
+      const liveRow = await promoteBasePackPostOffice(targetPoId);
+      targetPoId = liveRow.id;
+      if (String(activePoInfoRecordId) === String(postOfficeId)) {
+        activePoInfoRecordId = targetPoId;
+      }
+    }
+
     const { data, error } = await supabaseClient.rpc(
       "upsert_post_office_details",
       {
-        p_post_office_id: Number(postOfficeId),
+        p_post_office_id: Number(targetPoId),
         p_description: nextDesc || null,
         p_maps_url: nextUrl || null,
       }
@@ -3515,10 +3556,7 @@ async function savePoInfoDetails() {
     if (error) throw error;
 
     const isDeleted = Boolean(data?.deleted);
-    updateSparseDetailsCache(
-      postOfficeId,
-      isDeleted ? null : data?.row || null
-    );
+    updateSparseDetailsCache(targetPoId, isDeleted ? null : data?.row || null);
     if (typeof scheduleSyncMetaCatchup === "function") {
       scheduleSyncMetaCatchup("post_office_details");
     }
@@ -3779,11 +3817,20 @@ async function executeQuickAddSubmit({
         throw new Error("Your session has expired. Please sign in again.");
       }
 
+      let resolvedOff = offDraft;
+      if (
+        typeof isBasePackDeliveryOffice === "function" &&
+        isBasePackDeliveryOffice(resolvedOff) &&
+        typeof ensureDeliveryOfficeProvisioned === "function"
+      ) {
+        resolvedOff = await ensureDeliveryOfficeProvisioned(resolvedOff);
+      }
+
       if (!createdBatch) {
         createdBatch = await createUploadBatchRecord({
           uploadType: "quick_add",
           description: batchDesc,
-          targetOffice: offDraft.office_name,
+          targetOffice: resolvedOff.office_name,
           rowCount: addrSnapshot.length,
           userId: session.user.id,
           referenceFile,
@@ -3795,9 +3842,9 @@ async function executeQuickAddSubmit({
         action_type: "ADD",
         proposed_data: {
           Address: addr,
-          office_id: offDraft.id,
-          Office: offDraft.office_name,
-          Pin: offDraft.pin,
+          office_id: resolvedOff.id,
+          Office: resolvedOff.office_name,
+          Pin: resolvedOff.pin,
           priority,
           upload_method: "quick_add",
           batch_id: batch.id,
@@ -3819,7 +3866,7 @@ async function executeQuickAddSubmit({
         requested_by: session.user.id,
       }));
 
-      if (canAdminOffice(offDraft.id)) {
+      if (canAdminOffice(resolvedOff.id)) {
         const { error } = await supabaseClient.rpc("admin_direct_submit", {
           request_payloads: payloads,
         });
@@ -4004,16 +4051,27 @@ function quickDeleteForOffice(officeName, pinNumber) {
   quickDeleteShowAll = false;
 
   const targetLower = activeQuickDeleteOffice.office.trim().toLowerCase();
-  activeQuickDeleteItems = (cachedPostOffices || [])
+  const allOfficeRows = (cachedPostOffices || []).filter(
+    (r) =>
+      String(r.Office || "")
+        .trim()
+        .toLowerCase() === targetLower
+  );
+  activeQuickDeleteItems = allOfficeRows
     .filter(
-      (r) =>
-        String(r.Office || "")
-          .trim()
-          .toLowerCase() === targetLower
+      (r) => !(typeof isBasePackRecord === "function" && isBasePackRecord(r))
     )
     .sort((a, b) =>
       String(a.Address || "").localeCompare(String(b.Address || ""))
     );
+
+  if (activeQuickDeleteItems.length === 0 && allOfficeRows.length > 0) {
+    showToast(
+      "ℹ️ Base-pack addresses cannot be bulk-deleted — only saved DB records can be deleted.",
+      "info"
+    );
+    return;
+  }
 
   document.getElementById("quick-delete-subtitle").textContent = `🏢 ${
     activeQuickDeleteOffice.office
@@ -4465,15 +4523,26 @@ async function verifySingleRecord(recordId) {
   );
   if (idx === -1) return;
 
-  const prevPriority = Number(cachedPostOffices[idx].priority);
+  const targetSnapshot = { ...cachedPostOffices[idx] };
+  if (
+    typeof isRecordReadOnly === "function" &&
+    isRecordReadOnly(targetSnapshot)
+  ) {
+    return;
+  }
+
+  const prevPriority = Number(targetSnapshot.priority);
   if (prevPriority !== -1) {
     closeAllDirectoryActionTrays();
     return;
   }
 
+  const wasBasePack =
+    typeof isBasePackRecord === "function" && isBasePackRecord(targetSnapshot);
+
   cachedPostOffices[idx].priority = 0;
   updateSearchIndexRow(cachedPostOffices[idx]);
-  persistPostOfficeCache();
+  if (!wasBasePack) persistPostOfficeCache();
 
   closeAllDirectoryActionTrays();
   refreshSearchInPlace();
@@ -4487,11 +4556,20 @@ async function verifySingleRecord(recordId) {
 
   try {
     await ensureSupabaseReady();
-    const { error } = await supabaseClient.rpc("verify_post_office_addresses", {
-      target_ids: [Number(recordId)],
-    });
-    if (error) throw error;
-    localStorage.removeItem("dakmitra_history_" + recordId);
+    let finalId = recordId;
+    if (wasBasePack && typeof promoteBasePackPostOffice === "function") {
+      const liveRow = await promoteBasePackPostOffice(targetSnapshot, 0);
+      finalId = liveRow.id;
+    } else {
+      const { error } = await supabaseClient.rpc(
+        "verify_post_office_addresses",
+        {
+          target_ids: [Number(recordId)],
+        }
+      );
+      if (error) throw error;
+    }
+    localStorage.removeItem("dakmitra_history_" + finalId);
     if (typeof invalidateContributionsCache === "function") {
       invalidateContributionsCache();
     }
@@ -4504,7 +4582,7 @@ async function verifySingleRecord(recordId) {
     if (rollbackRow) {
       rollbackRow.priority = prevPriority;
       updateSearchIndexRow(rollbackRow);
-      persistPostOfficeCache();
+      if (!wasBasePack) persistPostOfficeCache();
     }
     refreshSearchInPlace();
     refreshDirectoryInPlace();
@@ -4525,14 +4603,24 @@ async function toggleRecordPriority(recordId, btnEl) {
   );
   if (idx === -1) return;
 
-  const rawPrev = Number(cachedPostOffices[idx].priority);
+  const targetSnapshot = { ...cachedPostOffices[idx] };
+  if (
+    typeof isRecordReadOnly === "function" &&
+    isRecordReadOnly(targetSnapshot)
+  ) {
+    return;
+  }
+
+  const wasBasePack =
+    typeof isBasePackRecord === "function" && isBasePackRecord(targetSnapshot);
+  const rawPrev = Number(targetSnapshot.priority);
   const prevPriority = rawPrev >= 1 ? 1 : rawPrev === -1 ? -1 : 0;
   const nextPriority = prevPriority === 1 ? 0 : 1;
 
   // Optimistic local update
   cachedPostOffices[idx].priority = nextPriority;
   updateSearchIndexRow(cachedPostOffices[idx]);
-  persistPostOfficeCache();
+  if (!wasBasePack) persistPostOfficeCache();
 
   if (btnEl) {
     btnEl.classList.toggle("is-active", nextPriority === 1);
@@ -4563,12 +4651,16 @@ async function toggleRecordPriority(recordId, btnEl) {
 
   try {
     await ensureSupabaseReady();
-    const numericId = Number(recordId);
-    const { error } = await supabaseClient.rpc("update_address_priorities", {
-      promote_ids: nextPriority === 1 ? [numericId] : [],
-      demote_ids: nextPriority === 0 ? [numericId] : [],
-    });
-    if (error) throw error;
+    if (wasBasePack && typeof promoteBasePackPostOffice === "function") {
+      await promoteBasePackPostOffice(targetSnapshot, nextPriority);
+    } else {
+      const numericId = Number(recordId);
+      const { error } = await supabaseClient.rpc("update_address_priorities", {
+        promote_ids: nextPriority === 1 ? [numericId] : [],
+        demote_ids: nextPriority === 0 ? [numericId] : [],
+      });
+      if (error) throw error;
+    }
   } catch (err) {
     // Rollback on failure
     const rollbackRow = cachedPostOffices.find(
@@ -4577,7 +4669,7 @@ async function toggleRecordPriority(recordId, btnEl) {
     if (rollbackRow) {
       rollbackRow.priority = prevPriority;
       updateSearchIndexRow(rollbackRow);
-      persistPostOfficeCache();
+      if (!wasBasePack) persistPostOfficeCache();
     }
     refreshSearchInPlace();
     refreshDirectoryInPlace();
@@ -4597,16 +4689,20 @@ let quickPriorityShowAll = false;
 function getQuickPriorityDelta() {
   const promoteIds = [];
   const demoteIds = [];
+  const toDeltaId = (idStr) =>
+    typeof isBasePackRecord === "function" && isBasePackRecord(idStr)
+      ? String(idStr)
+      : Number(idStr);
 
   activeQuickPriorityDraft.forEach((idStr) => {
     if (!activeQuickPriorityInitial.has(idStr)) {
-      promoteIds.push(Number(idStr));
+      promoteIds.push(toDeltaId(idStr));
     }
   });
 
   activeQuickPriorityInitial.forEach((idStr) => {
     if (!activeQuickPriorityDraft.has(idStr)) {
-      demoteIds.push(Number(idStr));
+      demoteIds.push(toDeltaId(idStr));
     }
   });
 
@@ -4970,24 +5066,41 @@ function saveQuickPriorityModal() {
     </div>
   `;
 
+  const itemsSnapshot = activeQuickPriorityItems.map((it) => ({ ...it }));
   showCustomConfirm(
     "Confirm Priority Changes",
     "Review the priority updates before saving.",
     `Save ${totalChanges} ${totalChanges === 1 ? "Change" : "Changes"}`,
     () => {
-      executeQuickPrioritySave({ promoteIds, demoteIds });
+      executeQuickPrioritySave({
+        promoteIds,
+        demoteIds,
+        officeName,
+        itemsSnapshot,
+      });
     },
     { tone: "priority", bodyHtml }
   );
 }
 
-async function executeQuickPrioritySave({ promoteIds, demoteIds }) {
+async function executeQuickPrioritySave({
+  promoteIds,
+  demoteIds,
+  officeName = "",
+  itemsSnapshot = [],
+}) {
   const totalChanges = promoteIds.length + demoteIds.length;
   if (totalChanges === 0) return;
 
   const promoteSnap = [...promoteIds];
   const demoteSnap = [...demoteIds];
-  const officeLabel = activeQuickPriorityOffice.office || "office";
+  const officeLabel =
+    officeName || activeQuickPriorityOffice.office || "office";
+  const snapById = new Map(
+    (itemsSnapshot.length ? itemsSnapshot : activeQuickPriorityItems).map(
+      (it) => [String(it.id), { ...it }]
+    )
+  );
 
   // Close modal immediately so user can keep working
   closeQuickPriorityModal();
@@ -5003,39 +5116,76 @@ async function executeQuickPrioritySave({ promoteIds, demoteIds }) {
         throw new Error("No internet connection.");
       }
 
-      const { data: updatedCount, error } = await supabaseClient.rpc(
-        "update_address_priorities",
-        {
-          promote_ids: promoteSnap,
-          demote_ids: demoteSnap,
-        }
-      );
-      if (error) throw error;
-
-      const promoteSet = new Set(promoteSnap.map(String));
-      const demoteSet = new Set(demoteSnap.map(String));
-
-      cachedPostOffices.forEach((row) => {
-        const idStr = String(row.id);
-        if (promoteSet.has(idStr)) {
-          row.priority = 1;
-          updateSearchIndexRow(row);
-        } else if (demoteSet.has(idStr)) {
-          row.priority = 0;
-          updateSearchIndexRow(row);
+      const isBp = (id) =>
+        typeof isBasePackRecord === "function" && isBasePackRecord(id);
+      const bpPromoteItems = [];
+      const livePromoteIds = [];
+      promoteSnap.forEach((id) => {
+        if (isBp(id)) {
+          const row =
+            snapById.get(String(id)) ||
+            cachedPostOffices.find((r) => String(r.id) === String(id));
+          if (row) bpPromoteItems.push({ row, priority: 1 });
+        } else {
+          livePromoteIds.push(Number(id));
         }
       });
+      const liveDemoteIds = demoteSnap
+        .filter((id) => !isBp(id))
+        .map((id) => Number(id));
 
-      persistPostOfficeCache();
+      let bpPromotedCount = 0;
+      if (
+        bpPromoteItems.length > 0 &&
+        typeof promoteBasePackPostOfficesBatch === "function"
+      ) {
+        const res = await promoteBasePackPostOfficesBatch(
+          officeLabel,
+          bpPromoteItems
+        );
+        bpPromotedCount = res?.promotedRows?.length || 0;
+      }
+
+      let liveUpdatedCount = 0;
+      if (livePromoteIds.length > 0 || liveDemoteIds.length > 0) {
+        const { data: updatedCount, error } = await supabaseClient.rpc(
+          "update_address_priorities",
+          {
+            promote_ids: livePromoteIds,
+            demote_ids: liveDemoteIds,
+          }
+        );
+        if (error) throw error;
+        liveUpdatedCount =
+          typeof updatedCount === "number"
+            ? updatedCount
+            : livePromoteIds.length + liveDemoteIds.length;
+
+        const promoteSet = new Set(livePromoteIds.map(String));
+        const demoteSet = new Set(liveDemoteIds.map(String));
+        cachedPostOffices.forEach((row) => {
+          const idStr = String(row.id);
+          if (promoteSet.has(idStr)) {
+            row.priority = 1;
+            updateSearchIndexRow(row);
+          } else if (demoteSet.has(idStr)) {
+            row.priority = 0;
+            updateSearchIndexRow(row);
+          }
+        });
+        persistPostOfficeCache();
+      }
+
       refreshSearchInPlace();
       refreshDirectoryInPlace();
       if (typeof onLearnDatabaseUpdated === "function") {
         onLearnDatabaseUpdated();
       }
 
-      if (typeof updatedCount === "number" && updatedCount !== totalChanges) {
+      const totalUpdated = bpPromotedCount + liveUpdatedCount;
+      if (totalUpdated !== totalChanges) {
         showToast(
-          `⚠️ Server updated ${updatedCount} of ${totalChanges}. Syncing latest state...`,
+          `⚠️ Server updated ${totalUpdated} of ${totalChanges}. Syncing latest state...`,
           "warning"
         );
         await fetchAllPostOffices(true);
@@ -5061,16 +5211,20 @@ let quickVerifyShowAll = false;
 function getQuickVerifyDelta() {
   const verifyIds = [];
   const unverifyIds = [];
+  const toDeltaId = (idStr) =>
+    typeof isBasePackRecord === "function" && isBasePackRecord(idStr)
+      ? String(idStr)
+      : Number(idStr);
 
   activeQuickVerifyDraft.forEach((idStr) => {
     if (!activeQuickVerifyInitial.has(idStr)) {
-      verifyIds.push(Number(idStr));
+      verifyIds.push(toDeltaId(idStr));
     }
   });
 
   activeQuickVerifyInitial.forEach((idStr) => {
     if (!activeQuickVerifyDraft.has(idStr)) {
-      unverifyIds.push(Number(idStr));
+      unverifyIds.push(toDeltaId(idStr));
     }
   });
 
@@ -5576,24 +5730,40 @@ function saveQuickVerifyModal() {
     ? "Review the addresses you are reverting to Unverified."
     : "Review the verification updates before saving.";
 
+  const itemsSnapshot = activeQuickVerifyItems.map((it) => ({ ...it }));
   showCustomConfirm(
     title,
     message,
     `Save ${totalChanges} ${totalChanges === 1 ? "Change" : "Changes"}`,
     () => {
-      executeQuickVerifySave({ verifyIds, unverifyIds });
+      executeQuickVerifySave({
+        verifyIds,
+        unverifyIds,
+        officeName,
+        itemsSnapshot,
+      });
     },
     { tone: isUnverifyOnly ? "danger" : "verify", bodyHtml }
   );
 }
 
-async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
+async function executeQuickVerifySave({
+  verifyIds,
+  unverifyIds,
+  officeName = "",
+  itemsSnapshot = [],
+}) {
   const totalChanges = verifyIds.length + unverifyIds.length;
   if (totalChanges === 0) return;
 
   const verifySnap = [...verifyIds];
   const unverifySnap = [...unverifyIds];
-  const officeLabel = activeQuickVerifyOffice.office || "office";
+  const officeLabel = officeName || activeQuickVerifyOffice.office || "office";
+  const snapById = new Map(
+    (itemsSnapshot.length ? itemsSnapshot : activeQuickVerifyItems).map(
+      (it) => [String(it.id), { ...it }]
+    )
+  );
 
   // Close modal immediately so user can keep working
   closeQuickVerifyModal();
@@ -5611,36 +5781,74 @@ async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
         throw new Error("No internet connection.");
       }
 
-      const { data: updatedCount, error } = await supabaseClient.rpc(
-        "update_address_verifications",
-        {
-          verify_ids: verifySnap,
-          unverify_ids: unverifySnap,
-        }
-      );
-      if (error) throw error;
-
-      const verifySet = new Set(verifySnap.map(String));
-      const unverifySet = new Set(unverifySnap.map(String));
-
-      cachedPostOffices.forEach((row) => {
-        const idStr = String(row.id);
-        if (verifySet.has(idStr) && Number(row.priority) === -1) {
-          row.priority = 0;
-          updateSearchIndexRow(row);
-          localStorage.removeItem("dakmitra_history_" + idStr);
-        } else if (
-          unverifySet.has(idStr) &&
-          Number(row.priority) === 0 &&
-          !detectOfficeType(row.Address)
-        ) {
-          row.priority = -1;
-          updateSearchIndexRow(row);
-          localStorage.removeItem("dakmitra_history_" + idStr);
+      const isBp = (id) =>
+        typeof isBasePackRecord === "function" && isBasePackRecord(id);
+      const bpVerifyItems = [];
+      const liveVerifyIds = [];
+      verifySnap.forEach((id) => {
+        if (isBp(id)) {
+          const row =
+            snapById.get(String(id)) ||
+            cachedPostOffices.find((r) => String(r.id) === String(id));
+          if (row) bpVerifyItems.push({ row, priority: 0 });
+        } else {
+          liveVerifyIds.push(Number(id));
         }
       });
+      const liveUnverifyIds = unverifySnap
+        .filter((id) => !isBp(id))
+        .map((id) => Number(id));
 
-      persistPostOfficeCache();
+      let bpPromotedCount = 0;
+      if (
+        bpVerifyItems.length > 0 &&
+        typeof promoteBasePackPostOfficesBatch === "function"
+      ) {
+        const res = await promoteBasePackPostOfficesBatch(
+          officeLabel,
+          bpVerifyItems
+        );
+        bpPromotedCount = res?.promotedRows?.length || 0;
+      }
+
+      let liveUpdatedCount = 0;
+      if (liveVerifyIds.length > 0 || liveUnverifyIds.length > 0) {
+        const { data: updatedCount, error } = await supabaseClient.rpc(
+          "update_address_verifications",
+          {
+            verify_ids: liveVerifyIds,
+            unverify_ids: liveUnverifyIds,
+          }
+        );
+        if (error) throw error;
+        liveUpdatedCount =
+          typeof updatedCount === "number"
+            ? updatedCount
+            : liveVerifyIds.length + liveUnverifyIds.length;
+
+        const verifySet = new Set(liveVerifyIds.map(String));
+        const unverifySet = new Set(liveUnverifyIds.map(String));
+
+        cachedPostOffices.forEach((row) => {
+          const idStr = String(row.id);
+          if (verifySet.has(idStr) && Number(row.priority) === -1) {
+            row.priority = 0;
+            updateSearchIndexRow(row);
+            localStorage.removeItem("dakmitra_history_" + idStr);
+          } else if (
+            unverifySet.has(idStr) &&
+            Number(row.priority) === 0 &&
+            !detectOfficeType(row.Address)
+          ) {
+            row.priority = -1;
+            updateSearchIndexRow(row);
+            localStorage.removeItem("dakmitra_history_" + idStr);
+          }
+        });
+
+        persistPostOfficeCache();
+      }
+
       refreshSearchInPlace();
       refreshDirectoryInPlace();
       if (typeof onLearnDatabaseUpdated === "function") {
@@ -5654,9 +5862,10 @@ async function executeQuickVerifySave({ verifyIds, unverifyIds }) {
         refreshContributionBonusQuotaIfNeeded();
       }
 
-      if (typeof updatedCount === "number" && updatedCount !== totalChanges) {
+      const totalUpdated = bpPromotedCount + liveUpdatedCount;
+      if (totalUpdated !== totalChanges) {
         showToast(
-          `⚠️ Server updated ${updatedCount} of ${totalChanges}. Syncing latest state...`,
+          `⚠️ Server updated ${totalUpdated} of ${totalChanges}. Syncing latest state...`,
           "warning"
         );
         await fetchAllPostOffices(true);
@@ -6316,6 +6525,14 @@ function toggleDuplicateRowSelection(matchKey, idStr) {
   const key = String(matchKey || "");
   const id = String(idStr || "");
   if (!key || !id) return;
+
+  if (typeof isBasePackRecord === "function" && isBasePackRecord(id)) {
+    showToast(
+      "ℹ️ Base-pack rows can't be deleted directly — verify or edit them instead.",
+      "info"
+    );
+    return;
+  }
 
   let set = dupModalState.selectedByKey.get(key);
   if (!set) {
@@ -7030,13 +7247,57 @@ async function executeResolveDuplicateGroup(matchKey, status, note = "") {
   if (!group) return;
 
   try {
+    // Ensure any base-pack Delivery Offices in this group are provisioned before resolving
+    const resolvedOfficeIdSet = new Set(
+      (group.officeIds || []).map((id) => Number(id)).filter((id) => id > 0)
+    );
+    const seenOffNames = new Set();
+    for (let i = 0; i < group.rows.length; i++) {
+      const r = group.rows[i];
+      const offKey = String(r.Office || "")
+        .trim()
+        .toLowerCase();
+      if (!offKey || seenOffNames.has(offKey)) continue;
+      seenOffNames.add(offKey);
+      const offRec =
+        getDeliveryOfficeById(r.office_id) || getDeliveryOfficeByName(r.Office);
+      if (
+        offRec &&
+        typeof isBasePackDeliveryOffice === "function" &&
+        isBasePackDeliveryOffice(offRec) &&
+        typeof ensureDeliveryOfficeProvisioned === "function"
+      ) {
+        const liveOff = await ensureDeliveryOfficeProvisioned(offRec);
+        if (liveOff?.id > 0) resolvedOfficeIdSet.add(Number(liveOff.id));
+      } else if (offRec?.id > 0) {
+        resolvedOfficeIdSet.add(Number(offRec.id));
+      }
+    }
+
+    // If marking All Valid, promote any unverified base-pack rows in this group as Verified
+    if (
+      status === "VALID_HOMONYM" &&
+      typeof isBasePackRecord === "function" &&
+      typeof promoteBasePackPostOffice === "function"
+    ) {
+      for (let i = 0; i < group.rows.length; i++) {
+        const r = group.rows[i];
+        if (r._isUnverified && isBasePackRecord(r)) {
+          await promoteBasePackPostOffice(r, 0);
+        }
+      }
+    }
+
+    const finalOfficeIds = Array.from(resolvedOfficeIdSet).sort(
+      (a, b) => a - b
+    );
     const { data, error } = await supabaseClient.rpc(
       "resolve_cross_office_duplicate",
       {
         p_match_key: group.matchKey,
         p_match_type: group.matchType,
         p_status: status,
-        p_office_ids: group.officeIds,
+        p_office_ids: finalOfficeIds,
         p_note: note || null,
       }
     );

@@ -158,6 +158,31 @@ function clearAppCache() {
       }
       localStorage.removeItem("dakmitra_offline_office_staff");
       localStorage.removeItem("dakmitra_sync_meta");
+      if (typeof HUB_ROUTING_CACHE_KEY !== "undefined") {
+        localStorage.removeItem(HUB_ROUTING_CACHE_KEY);
+      }
+      if (typeof setHubRoutingBundle === "function") {
+        setHubRoutingBundle(null);
+      }
+      if (typeof loadedDistrictPacksMap !== "undefined") {
+        loadedDistrictPacksMap.clear();
+      }
+      if (typeof supabaseDeliveryOfficesRaw !== "undefined") {
+        supabaseDeliveryOfficesRaw = [];
+      }
+      if (typeof supabasePostOfficesRaw !== "undefined") {
+        supabasePostOfficesRaw = [];
+      }
+      indiaMetaCache = null;
+      forwardingIndexCache = null;
+      activeSearchScope = "local";
+      activeExploreDistrictCode = null;
+      activeExploreDistrictMeta = null;
+      activeExplorePostOffices = [];
+      activeExploreDeliveryOffices = [];
+      if (typeof renderSearchScopeBar === "function") {
+        renderSearchScopeBar();
+      }
       cachedDeliveryOffices = [];
       cachedBranchOfficeStaff = [];
       cachedDuplicateResolutions = [];
@@ -235,12 +260,23 @@ function clearAppCache() {
         setTimeout(() => setButtonState(clearBtn, "idle"), 1600);
       }
 
-      if (navigator.onLine) {
-        showToast("🧹 Cache cleared! Refreshing offline copy...");
-        fetchAllPostOffices(true);
-      } else {
-        showToast("🧹 Cache cleared!");
-      }
+      const clearIdbPromise =
+        typeof dmCacheClearAll === "function"
+          ? dmCacheClearAll().catch(() => {})
+          : Promise.resolve();
+
+      clearIdbPromise.then(() => {
+        if (navigator.onLine) {
+          showToast("🧹 Cache cleared! Refreshing offline copy...");
+          const bootRefresh =
+            typeof fetchBootState === "function"
+              ? fetchBootState().catch(() => null)
+              : Promise.resolve(null);
+          bootRefresh.then(() => fetchAllPostOffices(true, { full: true }));
+        } else {
+          showToast("🧹 Cache cleared!");
+        }
+      });
     }
   );
 }
@@ -1042,6 +1078,9 @@ function bootAppInstantly() {
       ? Number(profileData.office_admin_office_id)
       : null;
     applyAdminUI();
+    if (typeof renderSearchScopeBar === "function") {
+      renderSearchScopeBar();
+    }
 
     // Defer hidden Sidebar & Profile DOM rendering until right after Search cards paint
     requestAnimationFrame(() => {
@@ -1137,6 +1176,8 @@ function bootAppInstantly() {
               if (typeof buildPinSuffixIndex === "function") {
                 setTimeout(() => buildPinSuffixIndex(), 180);
               }
+            } else if (typeof fetchAllPostOffices === "function") {
+              fetchAllPostOffices(false);
             }
             setTimeout(scheduleSecondaryBootWarmup, 1800);
           }, 30);
@@ -1607,8 +1648,15 @@ async function checkUserSession() {
     currentUserId = null;
     currentUserOfficeId = null;
     currentUserOfficeAdminId = null;
+    currentUserAdminHubId = null;
     isCurrentUserAdmin = false;
     isCurrentUserSuperadmin = false;
+    activeSearchScope = "local";
+    activeExploreDistrictCode = null;
+    activeExploreDistrictMeta = null;
+    activeExplorePostOffices = [];
+    activeExploreDeliveryOffices = [];
+    if (typeof setActiveCocoon === "function") setActiveCocoon(null);
     authView.classList.remove("hidden");
     dashboardView.classList.add("hidden");
     splashScreen.classList.add("hidden-splash");

@@ -2347,3 +2347,411 @@ table.data-table td.pin-map-cell.has-custom-map {
 .dir-filter-reset-btn:active {
   transform: scale(0.93);
 }
+
+/* =========================================================
+   ALL-INDIA SCOPE BAR, FORWARDING CARDS & EXPLORE PICKER
+   ========================================================= */
+.dm-scope-bar {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 1px 14px 3px 1px;
+  margin-bottom: 6px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+}
+
+.dm-scope-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.dm-scope-bar:empty {
+  display: none;
+}
+
+.dm-scope-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--text-light);
+  border: 1.5px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.16s var(--dm-ease-spring), background 0.2s ease,
+    color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dm-scope-pill:active {
+  transform: scale(0.94);
+}
+
+.dm-scope-pill.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+  box-shadow: 0 4px 12px -4px rgba(79, 70, 229, 0.45);
+}
+
+.dm-scope-pill.is-fwd.active {
+  background: #d97706;
+  border-color: #d97706;
+  color: #ffffff;
+  box-shadow: 0 4px 12px -4px rgba(217, 119, 6, 0.45);
+}
+
+.dm-scope-pill.is-explore.active {
+  background: #0d9488;
+  border-color: #0d9488;
+  color: #ffffff;
+  box-shadow: 0 4px 12px -4px rgba(13, 148, 136, 0.45);
+}
+
+/* Read-Only Explore State/District Picker (Phone-First 2-col compact strip) */
+.dm-explore-bar {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--card-bg);
+  border: 1px solid rgba(13, 148, 136, 0.3);
+  box-shadow: var(--shadow-sm);
+}
+
+[data-theme="dark"] .dm-explore-bar {
+  border-color: rgba(45, 212, 191, 0.32);
+}
+
+.dm-explore-select-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+}
+
+.dm-explore-select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--text);
+  border: 1.5px solid var(--input-border);
+  font-size: 12.5px;
+  font-weight: 600;
+  outline: none;
+  text-overflow: ellipsis;
+}
+
+.dm-explore-select:focus {
+  border-color: #0d9488;
+  background: var(--card-bg);
+}
+
+.dm-explore-select:disabled {
+  opacity: 0.55;
+}
+
+.dm-explore-ro-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f766e;
+  padding: 0 2px;
+}
+
+[data-theme="dark"] .dm-explore-ro-strip {
+  color: #2dd4bf;
+}
+
+.dm-explore-ro-strip > span:last-child {
+  font-weight: 500;
+  color: var(--text-light);
+}
+
+/* Search Card Area / Tehsil / Read-Only Badges */
+.badge.badge-area-tag {
+  background: rgba(79, 70, 229, 0.14) !important;
+  color: var(--primary) !important;
+  border-color: rgba(79, 70, 229, 0.34) !important;
+  font-weight: 800;
+  padding: 2px 7px;
+}
+
+.badge.badge-subdist {
+  background: var(--input-bg) !important;
+  color: var(--text-light) !important;
+  border-color: var(--border) !important;
+  font-weight: 600;
+}
+
+.search-office-type-tag.is-ro {
+  background: rgba(13, 148, 136, 0.14);
+  color: #0f766e;
+  border-color: rgba(13, 148, 136, 0.32);
+}
+
+[data-theme="dark"] .search-office-type-tag.is-ro {
+  background: rgba(45, 212, 191, 0.16);
+  color: #2dd4bf;
+}
+
+#view-search li.list-item.is-readonly {
+  cursor: default;
+}
+
+#view-search li.list-item.is-readonly::before {
+  background: linear-gradient(180deg, #14b8a6 0%, #0d9488 100%);
+}
+
+/* Forwarding Engine Cards & Non-TD Banner */
+.fwd-nontd-banner {
+  margin: 6px 6px 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(245, 158, 11, 0.11);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+[data-theme="dark"] .fwd-nontd-banner {
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
+.fwd-section-hint {
+  margin: 4px 8px 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-light);
+}
+
+.fwd-section-hint code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--input-bg);
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 11.5px;
+}
+
+.fwd-result-card,
+.fwd-hub-card {
+  background: var(--card-bg);
+  border: 1px solid var(--dm-border-tint);
+  border-radius: 16px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.04);
+}
+
+.fwd-hub-card {
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.2s ease;
+}
+
+.fwd-hub-card:active {
+  transform: scale(0.985);
+}
+
+.fwd-card-bag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fwd-bag-dest {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14.5px;
+  color: var(--text);
+}
+
+.fwd-bag-arrow {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-light);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.fwd-code-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(79, 70, 229, 0.12);
+  color: var(--primary);
+  border: 1px solid rgba(79, 70, 229, 0.26);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+}
+
+.fwd-code-badge.is-lg {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.fwd-tier-chip {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.fwd-tier-chip.is-local {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+[data-theme="dark"] .fwd-tier-chip.is-local {
+  color: #34d399;
+}
+
+.fwd-tier-chip.is-intra {
+  background: rgba(79, 70, 229, 0.14);
+  color: var(--primary);
+}
+
+.fwd-tier-chip.is-nontd {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+[data-theme="dark"] .fwd-tier-chip.is-nontd {
+  color: #fbbf24;
+}
+
+.fwd-tier-chip.is-inter,
+.fwd-tier-chip.is-direct {
+  background: rgba(14, 165, 233, 0.14);
+  color: #0284c7;
+}
+
+[data-theme="dark"] .fwd-tier-chip.is-inter,
+[data-theme="dark"] .fwd-tier-chip.is-direct {
+  color: #38bdf8;
+}
+
+.fwd-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.fwd-card-sub {
+  font-size: 12px;
+  color: var(--text-light);
+  line-height: 1.4;
+}
+
+.fwd-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.dm-btn-inline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dm-btn-inline-chip.is-explore {
+  background: rgba(13, 148, 136, 0.11);
+  color: #0f766e;
+  border-color: rgba(13, 148, 136, 0.28);
+}
+
+[data-theme="dark"] .dm-btn-inline-chip.is-explore {
+  color: #2dd4bf;
+  border-color: rgba(45, 212, 191, 0.3);
+}
+
+.dm-btn-inline-chip:active {
+  transform: scale(0.95);
+}
+
+/* Sign-Up State / District Compact Picker */
+.dm-signup-location-grid {
+  gap: 8px;
+}
+
+.dm-signup-loc-select {
+  height: 46px;
+  padding: 0 12px;
+  border-radius: 14px;
+  font-size: 13.5px;
+  background: var(--input-bg);
+  border: 1.5px solid var(--input-border);
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dm-signup-loc-select:focus {
+  border-color: var(--primary);
+  background: var(--card-bg);
+  box-shadow: 0 6px 16px -4px rgba(79, 70, 229, 0.15);
+}
+
+.dm-signup-loc-status {
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-light);
+  padding-left: 2px;
+}
+
+@media (max-width: 340px) {
+  .dm-signup-location-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1464,6 +1464,8 @@ function runPostalSearchEngine({
   filterOffice = "",
   filterPin = "",
   sortDefaultByRecent = false,
+  datasetOverride = null,
+  districtCodesFilter = null,
 }) {
   const trimmedInput = String(rawInput || "").trim();
   const officeFilterLower = String(filterOffice || "")
@@ -1473,20 +1475,40 @@ function runPostalSearchEngine({
     .trim()
     .toLowerCase();
 
-  const { cleanQuery, detectedSuffix, targetOffice } = parseSmartSearchQuery(
-    trimmedInput,
-    filterVal,
-    officeFilterLower,
-    pinFilterLower
-  );
+  const isCustomDataset = Array.isArray(datasetOverride);
+  const areaDistrictSet =
+    Array.isArray(districtCodesFilter) && districtCodesFilter.length > 0
+      ? new Set(districtCodesFilter.map((d) => Number(d)))
+      : null;
+
+  const { cleanQuery, detectedSuffix, targetOffice } = isCustomDataset
+    ? { cleanQuery: trimmedInput, detectedSuffix: null, targetOffice: null }
+    : parseSmartSearchQuery(
+        trimmedInput,
+        filterVal,
+        officeFilterLower,
+        pinFilterLower
+      );
 
   const hasAnyCriteria = Boolean(
     trimmedInput || officeFilterLower || pinFilterLower
   );
 
   if (!hasAnyCriteria) {
+    let defaultResults;
+    if (isCustomDataset) {
+      defaultResults = datasetOverride
+        .map((item) => ({ item, matches: [] }))
+        .sort((a, b) => compareByPriorityOnly(a.item, b.item));
+    } else if (areaDistrictSet) {
+      defaultResults = getDefaultSortedResults(sortDefaultByRecent).filter(
+        (entry) => areaDistrictSet.has(Number(entry.item?.district_code))
+      );
+    } else {
+      defaultResults = getDefaultSortedResults(sortDefaultByRecent);
+    }
     return {
-      results: getDefaultSortedResults(sortDefaultByRecent),
+      results: defaultResults,
       cleanQuery: "",
       detectedSuffix: null,
       targetOffice: null,
@@ -1496,20 +1518,30 @@ function runPostalSearchEngine({
     };
   }
 
-  // Narrow dataset upfront by smart office, office filter, or PIN filter before scanning
+  // Narrow dataset upfront by Explore/Area scope, smart office, office filter, or PIN filter
   const hasDatasetFilter = Boolean(
-    targetOffice || officeFilterLower || pinFilterLower
+    isCustomDataset ||
+      areaDistrictSet ||
+      targetOffice ||
+      officeFilterLower ||
+      pinFilterLower
   );
-  let searchDataset = cachedPostOffices || [];
+  let searchDataset = isCustomDataset
+    ? datasetOverride
+    : cachedPostOffices || [];
 
   if (hasDatasetFilter) {
     const targetOfficeLower = targetOffice ? targetOffice.toLowerCase() : "";
     const isUniquePinSuffix =
+      !isCustomDataset &&
       pinFilterLower &&
       /^\d{3}$/.test(pinFilterLower) &&
       pinSuffixToOfficeMap.has(pinFilterLower);
 
     searchDataset = searchDataset.filter((row) => {
+      if (areaDistrictSet && !areaDistrictSet.has(Number(row.district_code))) {
+        return false;
+      }
       const rowOfficeLower = String(row.Office || "")
         .trim()
         .toLowerCase();
@@ -1599,28 +1631,25 @@ function triggerSearch(hidePanels = false, options = {}) {
     closeAllDropdowns();
   }
 
-  if (!cachedPostOffices || cachedPostOffices.length === 0) {
-    if (typeof ensureOfflineDbHydrated === "function") {
-      ensureOfflineDbHydrated();
-    }
-  }
-
-  if (!cachedPostOffices || cachedPostOffices.length === 0) {
-    searchUnfilteredResults = [];
-    currentFilteredData = [];
-    updateSearchUniversalFilterUI([]);
-    renderResults(false, silent, Boolean(options?.isTyping));
-    return;
-  }
-
   const searchInput = document.getElementById("search-input").value.trim();
   const filterVal = document.querySelector(
     'input[name="searchFilter"]:checked'
   ).value;
   const searchBox = document.getElementById("search-input");
-  if (searchBox) searchBox.inputMode = filterVal === "pin" ? "numeric" : "text";
-  const filterOffice = getLockedOfficeInputValue("filter-office");
-  const filterPin = document.getElementById("filter-pin").value.trim();
+  if (searchBox) {
+    searchBox.inputMode =
+      activeSearchScope !== "forwarding" && filterVal === "pin"
+        ? "numeric"
+        : "text";
+  }
+  const filterOffice =
+    activeSearchScope === "explore" || activeSearchScope === "forwarding"
+      ? ""
+      : getLockedOfficeInputValue("filter-office");
+  const filterPin =
+    activeSearchScope === "forwarding"
+      ? ""
+      : document.getElementById("filter-pin").value.trim();
 
   const hasLookupInput = Boolean(searchInput || filterOffice || filterPin);
   const lockSnap = hasLookupInput ? getSearchQuotaLockState() : null;
@@ -1647,12 +1676,76 @@ function triggerSearch(hidePanels = false, options = {}) {
     return;
   }
 
+  // Scope 1: Dedicated All-India Forwarding Engine (3-letter hub codes + PIN/District/Tehsil/SO + Non-TD)
+  if (activeSearchScope === "forwarding") {
+    window.isVoiceSearch = false;
+    window.activeCleanSearchQuery = "";
+    window.activeSmartOfficeFilter = null;
+    updateActiveFilterIndicators();
+    renderForwardingSearchView();
+    return;
+  }
+
+  // Scope 2: Read-Only All-India District Explore
+  if (activeSearchScope === "explore") {
+    window.activeSmartOfficeFilter = null;
+    if (!activeExploreDistrictCode || !activeExplorePostOffices.length) {
+      searchUnfilteredResults = [];
+      currentFilteredData = [];
+      renderExploreEmptyPrompt();
+      return;
+    }
+    const expOutcome = runPostalSearchEngine({
+      rawInput: searchInput,
+      filterVal,
+      filterOffice: "",
+      filterPin,
+      sortDefaultByRecent: false,
+      datasetOverride: activeExplorePostOffices,
+    });
+    window.activeCleanSearchQuery = expOutcome.cleanQuery;
+    searchUnfilteredResults = expOutcome.results;
+    currentFilteredData = expOutcome.results;
+    if (preserveLimit !== null) {
+      window.searchDisplayLimit = Math.max(
+        SEARCH_INITIAL_LIMIT,
+        Math.min(
+          preserveLimit,
+          currentFilteredData.length || SEARCH_INITIAL_LIMIT
+        )
+      );
+    }
+    renderResults(preserveLimit !== null, silent, Boolean(options?.isTyping));
+    return;
+  }
+
+  // Scope 3: Local Cocoon or Selected Sorting Area
+  if (!cachedPostOffices || cachedPostOffices.length === 0) {
+    if (typeof ensureOfflineDbHydrated === "function") {
+      ensureOfflineDbHydrated();
+    }
+  }
+
+  if (!cachedPostOffices || cachedPostOffices.length === 0) {
+    searchUnfilteredResults = [];
+    currentFilteredData = [];
+    updateSearchUniversalFilterUI([]);
+    renderResults(false, silent, Boolean(options?.isTyping));
+    return;
+  }
+
+  const areaDistricts =
+    typeof getActiveScopeAreaDistricts === "function"
+      ? getActiveScopeAreaDistricts()
+      : null;
+
   const outcome = runPostalSearchEngine({
     rawInput: searchInput,
     filterVal,
     filterOffice,
     filterPin,
     sortDefaultByRecent: true,
+    districtCodesFilter: areaDistricts,
   });
 
   window.activeCleanSearchQuery = outcome.cleanQuery;
@@ -1973,27 +2066,83 @@ function setupSearchObserver() {
 }
 
 // --- PINNED DELIVERY OFFICE CARD FOR SEARCH RESULTS ---
+let _exploreDoSummaryCache = { dc: null, list: [] };
+
+function getExploreDeliveryOfficesSummary() {
+  if (
+    _exploreDoSummaryCache.dc === activeExploreDistrictCode &&
+    _exploreDoSummaryCache.list.length > 0
+  ) {
+    return _exploreDoSummaryCache.list;
+  }
+  const countsByPin = new Map();
+  for (let i = 0; i < activeExplorePostOffices.length; i++) {
+    const p = Number(activeExplorePostOffices[i].Pin);
+    if (p) countsByPin.set(p, (countsByPin.get(p) || 0) + 1);
+  }
+  const list = (activeExploreDeliveryOffices || []).map((d) => {
+    const pinStr = d.pin ? String(d.pin).trim() : "";
+    const off = String(d.office_name || "").trim();
+    return {
+      office: off,
+      officeLower: off.toLowerCase(),
+      officeCore: stripPostalSuffixes(off),
+      officePhonetic: postalPhoneticKey(off),
+      officeSkeleton: postalPhoneticSkeleton(off),
+      pin: pinStr,
+      pinLower: pinStr.toLowerCase(),
+      officeType: d.office_type || "SO",
+      district_code: Number(d.district_code || activeExploreDistrictCode || 0),
+      count: countsByPin.get(Number(d.pin)) || 0,
+      _readOnly: true,
+    };
+  });
+  _exploreDoSummaryCache = { dc: activeExploreDistrictCode, list };
+  return list;
+}
+
 function findMatchingDeliveryOfficesForSearch() {
+  if (activeSearchScope === "forwarding") return [];
+  const isExplore = activeSearchScope === "explore";
   const rawInput = document.getElementById("search-input")?.value.trim() || "";
   const filterVal =
     document.querySelector('input[name="searchFilter"]:checked')?.value ||
     "address";
-  const filterOffice = getLockedOfficeInputValue("filter-office").toLowerCase();
+  const filterOffice = isExplore
+    ? ""
+    : getLockedOfficeInputValue("filter-office").toLowerCase();
   const filterPin =
     document.getElementById("filter-pin")?.value.trim().toLowerCase() || "";
   const cleanQuery = (window.activeCleanSearchQuery ?? rawInput).trim();
-  const smartOffice = window.activeSmartOfficeFilter?.office || "";
+  const smartOffice = isExplore
+    ? ""
+    : window.activeSmartOfficeFilter?.office || "";
 
   if (!rawInput && !filterOffice && !filterPin) return [];
 
-  if (
-    cachedDeliveryOfficesSummary.length === 0 &&
-    cachedPostOffices?.length > 0
-  ) {
-    buildPinSuffixIndex();
+  let allOffices;
+  if (isExplore) {
+    allOffices = getExploreDeliveryOfficesSummary();
+  } else {
+    if (
+      cachedDeliveryOfficesSummary.length === 0 &&
+      cachedPostOffices?.length > 0
+    ) {
+      buildPinSuffixIndex();
+    }
+    const areaDcs =
+      typeof getActiveScopeAreaDistricts === "function"
+        ? getActiveScopeAreaDistricts()
+        : null;
+    if (areaDcs && areaDcs.length > 0) {
+      const areaSet = new Set(areaDcs);
+      allOffices = cachedDeliveryOfficesSummary.filter((item) =>
+        areaSet.has(Number(item.district_code))
+      );
+    } else {
+      allOffices = cachedDeliveryOfficesSummary;
+    }
   }
-
-  const allOffices = cachedDeliveryOfficesSummary;
   const matches = [];
 
   const qLower = cleanQuery.toLowerCase();
@@ -2112,57 +2261,81 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
             )
           : escapeHTML(item.office);
 
+      const isReadOnlyCard =
+        Boolean(item._readOnly) || activeSearchScope === "explore";
       const metaSubHtml = isHomeHub
         ? `<span>Sorting Hub</span>`
         : `<span>${item.count} ${
             item.count === 1 ? "Address" : "Addresses"
           }</span>`;
 
-      const dirBtnHtml = isHomeHub
-        ? ""
+      const cardActionsHtml = isReadOnlyCard
+        ? `<button
+                type="button"
+                class="search-office-btn"
+                onclick="openPinGoogleMaps('${escapeForOnclick(
+                  item.pin || ""
+                )}')"
+                title="Open PIN in Google Maps"
+              >
+                📍 Map
+              </button>`
         : `<button
-              type="button"
-              class="search-office-btn"
-              onclick="goToDirectoryOffice('${escapeForOnclick(item.office)}')"
-              title="Open ${escapeHTML(item.office)} in Directory"
-            >
-              📂 Directory
-            </button>`;
+                type="button"
+                class="search-office-btn is-staff ${
+                  staffCount > 0 ? "has-staff" : ""
+                }"
+                onclick="showParentOfficeDetailsModal('${escapeForOnclick(
+                  item.office
+                )}', '${escapeForOnclick(item.pin)}')"
+                title="View or edit ${escapeHTML(item.office)} staff details"
+              >
+                ${staffLabel}
+              </button>
+              ${
+                isHomeHub
+                  ? ""
+                  : `<button
+                type="button"
+                class="search-office-btn"
+                onclick="goToDirectoryOffice('${escapeForOnclick(
+                  item.office
+                )}')"
+                title="Open ${escapeHTML(item.office)} in Directory"
+              >
+                📂 Directory
+              </button>`
+              }`;
 
       return `
-        <div class="search-office-card${silent ? " no-anim" : ""}">
-          <div class="search-office-card-main">
-            <div class="search-office-card-title">
-              <span>🏢</span>
-              <span>${titleHtml}</span>
-              <span class="search-office-type-tag">${officeType}</span>
-            </div>
-            <div class="search-office-card-meta">
-              <span class="search-office-pin is-map-pin" ondblclick="event.stopPropagation(); openPinGoogleMaps('${escapeForOnclick(
-                item.pin || ""
-              )}')" title="Double-tap to open PIN in Google Maps">📍 ${escapeHTML(
+          <div class="search-office-card${silent ? " no-anim" : ""}">
+            <div class="search-office-card-main">
+              <div class="search-office-card-title">
+                <span>🏢</span>
+                <span>${titleHtml}</span>
+                <span class="search-office-type-tag">${escapeHTML(
+                  item.officeType || officeType
+                )}</span>
+                ${
+                  isReadOnlyCard
+                    ? `<span class="search-office-type-tag is-ro">Read-Only</span>`
+                    : ""
+                }
+              </div>
+              <div class="search-office-card-meta">
+                <span class="search-office-pin is-map-pin" ondblclick="event.stopPropagation(); openPinGoogleMaps('${escapeForOnclick(
+                  item.pin || ""
+                )}')" title="Double-tap to open PIN in Google Maps">📍 ${escapeHTML(
         item.pin || "N/A"
       )}</span>
-              <span class="meta-dot">•</span>
-              ${metaSubHtml}
+                <span class="meta-dot">•</span>
+                ${metaSubHtml}
+              </div>
             </div>
-          </div>
-          <div class="search-office-card-actions">
-            <button
-              type="button"
-              class="search-office-btn is-staff ${
-                staffCount > 0 ? "has-staff" : ""
-              }"
-              onclick="showParentOfficeDetailsModal('${escapeForOnclick(
-                item.office
-              )}', '${escapeForOnclick(item.pin)}')"
-              title="View or edit ${escapeHTML(item.office)} staff details"
-            >
-              ${staffLabel}
-            </button>
-            ${dirBtnHtml}
-          </div>
-        </div>`;
+            <div class="search-office-card-actions">
+              ${cardActionsHtml}
+            </div>
+          </div>`;
     })
     .join("");
 
@@ -2208,20 +2381,41 @@ const searchDomPatchState = {
   rowSigs: new Map(),
 };
 
+function handleBasePackRecordTap(address, office, pin) {
+  if (typeof showToast === "function") {
+    showToast(
+      `📦 "${address}" (${office}${
+        pin ? " · " + pin : ""
+      }) is from the offline base pack — use Upload to propose edits.`,
+      "info"
+    );
+  }
+}
+
 function getSearchResultSignature(result, highlightQuery) {
   const row = result.item;
+  const isBasePack = Boolean(row._isBasePack);
+  const isReadOnly =
+    typeof isRecordReadOnly === "function" && isRecordReadOnly(row);
   const refs =
-    typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(row.id) : [];
+    !isBasePack && !isReadOnly && typeof getPostOfficeRefs === "function"
+      ? getPostOfficeRefs(row.id)
+      : [];
   const hasCustomMap =
-    typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id)
+    !isBasePack &&
+    !isReadOnly &&
+    typeof hasCustomPoMapLink === "function" &&
+    hasCustomPoMapLink(row.id)
       ? 1
       : 0;
   const matchKeys = Array.isArray(result.matches)
     ? result.matches.map((m) => m.key).join(",")
     : "";
-  return `${row.id}|${row.Address ?? ""}|${row.Office ?? ""}|${
-    row.Pin ?? ""
-  }|${Number(row.priority ?? 0)}|${refs.length}|${
+  return `${activeSearchScope}|${isReadOnly ? 1 : 0}|${isBasePack ? 1 : 0}|${
+    row.id
+  }|${row.Address ?? ""}|${row.Office ?? ""}|${row.Pin ?? ""}|${Number(
+    row.priority ?? 0
+  )}|${refs.length}|${
     refs[0]?.path || ""
   }|${hasCustomMap}|${matchKeys}|${highlightQuery}`;
 }
@@ -2297,16 +2491,28 @@ function buildSearchListItemHTML(result) {
   const addressHtml = highlightText(row.Address, result.matches, "Address");
   const officeHtml = highlightText(row.Office, result.matches, "Office");
   const PinHtml = highlightText(row.Pin, result.matches, "Pin");
+  const isReadOnly =
+    typeof isRecordReadOnly === "function" && isRecordReadOnly(row);
+  const isBasePack = Boolean(row._isBasePack);
+  const canWriteRow = !isReadOnly;
+  const hasLiveDbId = !isReadOnly && !isBasePack;
   const isPriority = Number(row.priority) >= 1;
   const isUnverified = isUnverifiedRecord(row);
   const officeType = detectOfficeType(row.Address);
   const isAutoTopOffice = officeType === "HO" || officeType === "SO";
-  const unverifiedBadgeHtml = isUnverified
-    ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
+  const unverifiedBadgeHtml = isReadOnly
+    ? ""
+    : isUnverified
+    ? `<span class="unverified-pill" title="${
+        isBasePack
+          ? "Offline base pack village — tap ✓ to verify"
+          : "Bulk uploaded — not yet verified"
+      }">${isBasePack ? "Base" : "Unverified"}</span>`
     : getVerifiedBadgeHTML(false, row);
 
-  const priorityToggleHtml = !isAutoTopOffice
-    ? `<button
+  const priorityToggleHtml =
+    canWriteRow && !isAutoTopOffice
+      ? `<button
         type="button"
         class="card-priority-btn ${isPriority ? "is-active" : ""}"
         onclick="event.stopPropagation(); toggleRecordPriority('${escapeForOnclick(
@@ -2326,11 +2532,13 @@ function buildSearchListItemHTML(result) {
           <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
         </svg>
       </button>`
-    : "";
+      : "";
 
   const recordRefs =
-    typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(row.id) : [];
-  const refCount = recordRefs.length || Number(row._rc || 0);
+    hasLiveDbId && typeof getPostOfficeRefs === "function"
+      ? getPostOfficeRefs(row.id)
+      : [];
+  const refCount = hasLiveDbId ? recordRefs.length || Number(row._rc || 0) : 0;
   const primaryRefName = recordRefs[0]?.name || row._rn || "Reference File";
   const hasRef = refCount > 0;
   const refTitle = hasRef
@@ -2357,8 +2565,9 @@ function buildSearchListItemHTML(result) {
       </button>`
     : "";
 
-  const verifyToggleHtml = isUnverified
-    ? `<button
+  const verifyToggleHtml =
+    canWriteRow && isUnverified
+      ? `<button
         type="button"
         class="card-verify-btn"
         onclick="event.stopPropagation(); verifySingleRecord('${escapeForOnclick(
@@ -2371,22 +2580,58 @@ function buildSearchListItemHTML(result) {
           <polyline points="20 6 9 17 4 12"></polyline>
         </svg>
       </button>`
-    : "";
+      : "";
 
   const hasCustomMap =
-    Boolean(row._cm) ||
-    (typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id));
+    hasLiveDbId &&
+    (Boolean(row._cm) ||
+      (typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id)));
 
   const sideActionsHtml =
     priorityToggleHtml || refToggleHtml || verifyToggleHtml
       ? `<div class="search-card-side-actions">${priorityToggleHtml}${refToggleHtml}${verifyToggleHtml}</div>`
       : "";
 
+  const showAreaBadge =
+    activeSearchScope === "local" &&
+    typeof getActiveCocoonLocalAreas === "function" &&
+    getActiveCocoonLocalAreas().length > 1;
+  const areaObj =
+    showAreaBadge && typeof getSortingAreaForDistrict === "function"
+      ? getSortingAreaForDistrict(row.district_code)
+      : null;
+  const areaBadgeHtml = areaObj
+    ? `<span class="badge badge-area-tag">A${escapeHTML(
+        String(areaObj.no)
+      )}</span>`
+    : "";
+
+  const subdistHtml = row.subdistrict
+    ? `<span class="badge badge-subdist">${escapeHTML(row.subdistrict)}</span>`
+    : "";
+
+  const rowClickAttr = isReadOnly
+    ? ""
+    : `onclick="openDirectoryChipActions(this)"`;
+
+  const officeDblClickAttr = isReadOnly
+    ? ""
+    : `style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+        row.Office
+      )}')" title="Double-tap to open in Directory"`;
+
+  const pinDblClickCall =
+    isReadOnly || isBasePack
+      ? `openPinGoogleMaps('${escapeForOnclick(row.Pin || "")}')`
+      : `openRecordGoogleMaps('${escapeForOnclick(
+          row.id
+        )}', '${escapeForOnclick(row.Pin || "")}')`;
+
   return `
-    <li class="list-item${isUnverified ? " is-unverified" : ""}${
+    <li class="list-item${isUnverified && !isReadOnly ? " is-unverified" : ""}${
     hasRef ? " has-ref" : ""
-  }"
-        onclick="openDirectoryChipActions(this)"
+  }${isReadOnly ? " is-readonly" : ""}"
+        ${rowClickAttr}
         data-record-id="${escapeHTML(row.id)}"
         data-address="${escapeHTML(row.Address)}"
         data-office="${escapeHTML(row.Office)}"
@@ -2396,20 +2641,18 @@ function buildSearchListItemHTML(result) {
           <div class="search-card-main">
             <div class="office-title">${addressHtml}${unverifiedBadgeHtml}</div>
             <div class="sub-office">
-              <span class="badge badge-primary" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
-                row.Office
-              )}')" title="Double-tap to open in Directory">${
+              ${areaBadgeHtml}
+              <span class="badge badge-primary" ${officeDblClickAttr}>${
     DM_ICONS.office
   }${officeHtml}</span>
   <span class="badge pin-map-badge${
     hasCustomMap ? " has-custom-map" : ""
-  }" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
-    row.id
-  )}', '${escapeForOnclick(row.Pin || "")}')" title="${
+  }" style="cursor: pointer; transition: 0.2s;" ondblclick="event.stopPropagation(); ${pinDblClickCall}" title="${
     hasCustomMap
       ? "Custom map pin saved — double-tap to open in Google Maps"
       : "Double-tap to open PIN in Google Maps"
   }">${DM_ICONS.pin}${PinHtml || "N/A"}</span>
+              ${subdistHtml}
             </div>
           </div>
           ${sideActionsHtml}
@@ -2422,16 +2665,28 @@ function buildSearchTableRowHTML(result) {
   const addressHtml = highlightText(row.Address, result.matches, "Address");
   const officeHtml = highlightText(row.Office, result.matches, "Office");
   const PinHtml = highlightText(row.Pin, result.matches, "Pin");
+  const isReadOnly =
+    typeof isRecordReadOnly === "function" && isRecordReadOnly(row);
+  const isBasePack = Boolean(row._isBasePack);
+  const canWriteRow = !isReadOnly;
+  const hasLiveDbId = !isReadOnly && !isBasePack;
   const isPriority = Number(row.priority) >= 1;
   const isUnverified = isUnverifiedRecord(row);
   const officeType = detectOfficeType(row.Address);
   const isAutoTopOffice = officeType === "HO" || officeType === "SO";
-  const tableUnverifiedHtml = isUnverified
-    ? `<span class="unverified-pill" title="Bulk uploaded — not yet verified">Unverified</span>`
+  const tableUnverifiedHtml = isReadOnly
+    ? ""
+    : isUnverified
+    ? `<span class="unverified-pill" title="${
+        isBasePack
+          ? "Offline base pack village — tap ✓ to verify"
+          : "Bulk uploaded — not yet verified"
+      }">${isBasePack ? "Base" : "Unverified"}</span>`
     : getVerifiedBadgeHTML(true, row);
 
-  const tablePriorityBtn = !isAutoTopOffice
-    ? `<button
+  const tablePriorityBtn =
+    canWriteRow && !isAutoTopOffice
+      ? `<button
         type="button"
         class="table-priority-btn ${isPriority ? "is-active" : ""}"
         onclick="event.stopPropagation(); toggleRecordPriority('${escapeForOnclick(
@@ -2450,11 +2705,13 @@ function buildSearchTableRowHTML(result) {
           <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
         </svg>
       </button>`
-    : "";
+      : "";
 
   const recordRefs =
-    typeof getPostOfficeRefs === "function" ? getPostOfficeRefs(row.id) : [];
-  const refCount = recordRefs.length || Number(row._rc || 0);
+    hasLiveDbId && typeof getPostOfficeRefs === "function"
+      ? getPostOfficeRefs(row.id)
+      : [];
+  const refCount = hasLiveDbId ? recordRefs.length || Number(row._rc || 0) : 0;
   const primaryRefName = recordRefs[0]?.name || row._rn || "Reference File";
   const hasRef = refCount > 0;
   const refTitle = hasRef
@@ -2479,8 +2736,9 @@ function buildSearchTableRowHTML(result) {
       </button>`
     : "";
 
-  const tableVerifyBtn = isUnverified
-    ? `<button
+  const tableVerifyBtn =
+    canWriteRow && isUnverified
+      ? `<button
         type="button"
         class="table-verify-btn"
         onclick="event.stopPropagation(); verifySingleRecord('${escapeForOnclick(
@@ -2493,19 +2751,39 @@ function buildSearchTableRowHTML(result) {
           <polyline points="20 6 9 17 4 12"></polyline>
         </svg>
       </button>`
-    : "";
+      : "";
 
   const hasCustomMap =
-    Boolean(row._cm) ||
-    (typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id));
+    hasLiveDbId &&
+    (Boolean(row._cm) ||
+      (typeof hasCustomPoMapLink === "function" && hasCustomPoMapLink(row.id)));
 
   const tableActionsHtml =
     tablePriorityBtn || tableRefBtn || tableVerifyBtn
       ? `<div class="table-row-actions">${tablePriorityBtn}${tableRefBtn}${tableVerifyBtn}</div>`
       : "";
 
-  return `<tr class="list-item${hasRef ? " has-ref" : ""}"
-                onclick="openDirectoryChipActions(this)"
+  const rowClickAttr = isReadOnly
+    ? ""
+    : `onclick="openDirectoryChipActions(this)"`;
+
+  const officeCellAttr = isReadOnly
+    ? `style="color: var(--primary);"`
+    : `style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
+        row.Office
+      )}')" title="Double-tap to open in Directory"`;
+
+  const pinDblClickCall =
+    isReadOnly || isBasePack
+      ? `openPinGoogleMaps('${escapeForOnclick(row.Pin || "")}')`
+      : `openRecordGoogleMaps('${escapeForOnclick(
+          row.id
+        )}', '${escapeForOnclick(row.Pin || "")}')`;
+
+  return `<tr class="list-item${hasRef ? " has-ref" : ""}${
+    isReadOnly ? " is-readonly" : ""
+  }"
+                ${rowClickAttr}
                 data-record-id="${escapeHTML(row.id)}"
                 data-address="${escapeHTML(row.Address)}"
                 data-office="${escapeHTML(row.Office)}"
@@ -2516,16 +2794,12 @@ function buildSearchTableRowHTML(result) {
                     ${tableActionsHtml}
                   </div>
                 </td>
-                <td style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); goToDirectoryOffice('${escapeForOnclick(
-                  row.Office
-                )}')" title="Double-tap to open in Directory">
+                <td ${officeCellAttr}>
                    ${officeHtml}
                 </td>
                 <td class="pin-map-cell${
                   hasCustomMap ? " has-custom-map" : ""
-                }" style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); openRecordGoogleMaps('${escapeForOnclick(
-    row.id
-  )}', '${escapeForOnclick(row.Pin || "")}')" title="${
+                }" style="cursor: pointer; color: var(--primary);" ondblclick="event.stopPropagation(); ${pinDblClickCall}" title="${
     hasCustomMap
       ? "Custom map pin saved — double-tap to open in Google Maps"
       : "Double-tap to open PIN in Google Maps"
@@ -2617,7 +2891,7 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
 
     if (matchedDeliveryOffices.length > 0) {
       let html = officeCardsHtml;
-      if (rawQuery.length >= 3) {
+      if (activeSearchScope !== "explore" && rawQuery.length >= 3) {
         html += `
           <div class="ask-ai-bottom-box" id="ask-ai-footer-box">
             <div class="ask-ai-bottom-text">
@@ -2643,16 +2917,23 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
       ? `No saved favorites yet. Tap any address → <b>${DM_ICONS.fav} Save</b> to bookmark it on this device.`
       : chipFilteredEmpty
       ? `No results match your active filter chips (${searchUnfilteredResults.length} hidden by chips).`
+      : activeSearchScope === "explore" && rawQuery
+      ? `No match found in ${escapeHTML(
+          activeExploreDistrictMeta?.dn || "selected district"
+        )} for "<b>${escapeHTML(rawQuery)}</b>".`
       : rawQuery
       ? `No match found in local database for "<b>${escapeHTML(rawQuery)}</b>".`
       : `No matching records found for the active filters.`;
 
-    const resetChipBtnHtml = hasActiveSearchUniversalFilter()
-      ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="resetSearchUniversalFilters()">Reset Filter Chips</button>`
-      : "";
+    const resetChipBtnHtml =
+      activeSearchScope !== "explore" && hasActiveSearchUniversalFilter()
+        ? `<button type="button" class="dm-btn dm-btn-secondary dm-btn-sm" onclick="resetSearchUniversalFilters()">Reset Filter Chips</button>`
+        : "";
 
     const askAiBottomHtml =
-      rawQuery.length >= 3 && !chipFilteredEmpty
+      activeSearchScope !== "explore" &&
+      rawQuery.length >= 3 &&
+      !chipFilteredEmpty
         ? `
           <div class="ask-ai-bottom-box" id="ask-ai-footer-box">
             <div class="ask-ai-bottom-text">
@@ -2706,7 +2987,10 @@ function renderResults(isLoadMore = false, silent = false, skipAnim = false) {
   }
 
   const needSentinel = window.searchDisplayLimit < currentFilteredData.length;
-  const nextFooterQuery = activeQuery.length >= 3 ? activeQuery : "";
+  const nextFooterQuery =
+    activeSearchScope !== "explore" && activeQuery.length >= 3
+      ? activeQuery
+      : "";
   const sentinelHtml = `<div id="search-sentinel" style="height: 40px; text-align: center; padding: 10px; color: var(--text-light); font-size: 13px;">Loading more results...</div>`;
 
   const listRootEl = isTable
@@ -3369,6 +3653,57 @@ function buildDeliveryOfficesListContext() {
   return Array.from(officeMap.values()).sort().join("\n");
 }
 
+function buildActiveAiHubContext() {
+  const areaDcs =
+    typeof getActiveScopeAreaDistricts === "function"
+      ? getActiveScopeAreaDistricts()
+      : null;
+  const targetDcs =
+    Array.isArray(areaDcs) && areaDcs.length > 0
+      ? areaDcs
+      : Array.isArray(activeCocoon?.cocoon_districts) &&
+        activeCocoon.cocoon_districts.length > 0
+      ? activeCocoon.cocoon_districts
+      : [170, 184];
+
+  const metaList = Array.isArray(indiaMetaCache?.districts)
+    ? indiaMetaCache.districts
+    : [];
+  const metaByDc = new Map(metaList.map((d) => [Number(d.dc), d]));
+
+  const districts = [];
+  let stateName = "";
+  targetDcs.forEach((dc) => {
+    const m = metaByDc.get(Number(dc));
+    if (m?.dn) districts.push(m.dn);
+    if (!stateName && m?.sn) stateName = m.sn;
+  });
+
+  const dcSet = new Set(targetDcs.map(Number));
+  const pinPrefixes = Array.from(
+    new Set(
+      (cachedDeliveryOffices || [])
+        .filter(
+          (d) =>
+            !d.is_home_hub &&
+            d.pin &&
+            (dcSet.size === 0 ||
+              !d.district_code ||
+              dcSet.has(Number(d.district_code)))
+        )
+        .map((d) => String(d.pin).trim().slice(0, 3))
+        .filter((p) => /^\d{3}$/.test(p))
+    )
+  ).slice(0, 15);
+
+  return {
+    hubName: activeCocoon?.hub_name || "Mirzapur ICH",
+    stateName: stateName || "Uttar Pradesh",
+    districts: districts.length > 0 ? districts : ["Mirzapur", "Sonbhadra"],
+    pinPrefixes: pinPrefixes.length > 0 ? pinPrefixes : ["231"],
+  };
+}
+
 async function executeAiOfficeEstimation(query) {
   const container = document.getElementById("ai-search-results-container");
   if (!container) return;
@@ -3442,6 +3777,7 @@ async function executeAiOfficeEstimation(query) {
         body: {
           query: exactUserQuery,
           deliveryOffices: deliveryOfficesList,
+          hubContext: buildActiveAiHubContext(),
         },
       }
     );
@@ -3575,13 +3911,15 @@ function renderAiEstimationCards(query, estimations) {
   const container = document.getElementById("ai-search-results-container");
   if (!container) return;
 
+  const activeHubLabel = activeCocoon?.hub_name || "your sorting hub";
+
   if (!Array.isArray(estimations) || estimations.length === 0) {
     container.innerHTML = `
         <ul class="list-container">
           <li class="list-empty" style="margin-top:0;">
-            <span>🤖 AI could not confidently identify a serving Post Office in Mirzapur or Sonbhadra for "${escapeHTML(
-              query
-            )}".</span>
+            <span>🤖 AI could not confidently identify a serving Post Office under ${escapeHTML(
+              activeHubLabel
+            )} for "${escapeHTML(query)}".</span>
           </li>
         </ul>`;
     return;
@@ -3596,7 +3934,7 @@ function renderAiEstimationCards(query, estimations) {
     const pin = est.pin || "N/A";
     const confidence = est.confidence || "Medium";
     const reason =
-      est.reason || "Estimated based on Mirzapur/Sonbhadra postal geography.";
+      est.reason || `Estimated based on ${activeHubLabel} postal geography.`;
 
     const existsInLocalDb = cachedPostOffices.some(
       (r) =>
@@ -3756,4 +4094,966 @@ function exportCSV() {
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   showToast("📥 CSV Exported successfully!");
+}
+
+// =========================================================
+// ALL-INDIA SCOPE BAR, FORWARDING ENGINE (NON-TD) & EXPLORE
+// =========================================================
+const CIRCLE_NAME_TO_CODE_MAP = {
+  andhrapradesh: "AP",
+  assam: "AS",
+  bihar: "BR",
+  chhattisgarh: "CG",
+  delhi: "DL",
+  gujarat: "GJ",
+  haryana: "HR",
+  himachalpradesh: "HP",
+  jammukashmir: "JK",
+  jammuandkashmir: "JK",
+  jharkhand: "JH",
+  karnataka: "KA",
+  kerala: "KL",
+  madhyapradesh: "MP",
+  maharashtra: "MH",
+  northeastern: "NE",
+  odisha: "OR",
+  orissa: "OR",
+  punjab: "PB",
+  rajasthan: "RJ",
+  tamilnadu: "TN",
+  telangana: "TG",
+  uttarpradesh: "UP",
+  uttarakhand: "UK",
+  westbengal: "WB",
+};
+
+function circleNameToCode(circleName) {
+  const k = String(circleName || "")
+    .toLowerCase()
+    .replace(/circle/g, "")
+    .replace(/[^a-z]/g, "");
+  return CIRCLE_NAME_TO_CODE_MAP[k] || (k ? k.slice(0, 3).toUpperCase() : "IN");
+}
+
+function getActiveScopeAreaDistricts() {
+  if (typeof activeSearchScope !== "string") return null;
+  if (!activeSearchScope.startsWith("area:")) return null;
+  const areaId = Number(activeSearchScope.slice(5));
+  const area = getActiveCocoonLocalAreas().find((a) => Number(a.id) === areaId);
+  if (!area || !Array.isArray(area.districts) || area.districts.length === 0) {
+    return null;
+  }
+  return area.districts.map((d) => Number(d)).filter(Number.isFinite);
+}
+
+function renderSearchScopeBar() {
+  const bar = document.getElementById("search-scope-bar");
+  if (!bar) return;
+
+  const localAreas =
+    typeof getActiveCocoonLocalAreas === "function"
+      ? getActiveCocoonLocalAreas()
+      : [];
+  const hasMultiArea = localAreas.length > 1;
+  const hubBadge = activeCocoon?.hub_code ? ` (${activeCocoon.hub_code})` : "";
+
+  const pills = [];
+  pills.push({
+    scope: "local",
+    label: hasMultiArea ? "All Local" : `Local${hubBadge}`,
+    cls: "",
+  });
+
+  if (hasMultiArea) {
+    localAreas.forEach((area) => {
+      pills.push({
+        scope: `area:${area.id}`,
+        label: area.label || area.name || `Area ${area.no}`,
+        cls: "is-area",
+      });
+    });
+  }
+
+  pills.push({
+    scope: "forwarding",
+    label: "⇄ Forwarding",
+    cls: "is-fwd",
+  });
+
+  const exploreLabel =
+    activeSearchScope === "explore" && activeExploreDistrictMeta?.dn
+      ? `🇮🇳 ${activeExploreDistrictMeta.dn}`
+      : "🇮🇳 Explore";
+  pills.push({
+    scope: "explore",
+    label: exploreLabel,
+    cls: "is-explore",
+  });
+
+  bar.innerHTML = pills
+    .map((p) => {
+      const isActive = activeSearchScope === p.scope;
+      return `<button
+        type="button"
+        class="dm-scope-pill ${p.cls}${isActive ? " active" : ""}"
+        onclick="setSearchScope('${escapeForOnclick(p.scope)}')"
+        aria-pressed="${isActive ? "true" : "false"}"
+      >${escapeHTML(p.label)}</button>`;
+    })
+    .join("");
+
+  syncSearchScopeControlsVisibility();
+}
+
+function syncSearchScopeControlsVisibility() {
+  const isFwd = activeSearchScope === "forwarding";
+  const isExplore = activeSearchScope === "explore";
+  const isLocal = !isFwd && !isExplore;
+
+  const filterBar = document.getElementById("search-universal-filters");
+  const advPanel = document.getElementById("advanced-filters-panel");
+  const advToggle = document.getElementById("advanced-filter-toggle-btn");
+  const viewSwitch = document.getElementById("view-mode-switch");
+  const aiBtn = document.getElementById("force-ai-search-btn");
+  const exploreBar = document.getElementById("search-explore-bar");
+  const searchInput = document.getElementById("search-input");
+
+  filterBar?.classList.toggle("hidden", !isLocal);
+  if (!isLocal) advPanel?.classList.add("hidden");
+  advToggle?.classList.toggle("hidden", isFwd);
+  viewSwitch?.classList.toggle("hidden", isFwd);
+  aiBtn?.classList.toggle("hidden", !isLocal);
+  exploreBar?.classList.toggle("hidden", !isExplore);
+
+  if (searchInput) {
+    if (isFwd) {
+      searchInput.placeholder =
+        "3-letter code (vns, pry), PIN, district, tehsil or SO...";
+    } else if (isExplore) {
+      searchInput.placeholder = activeExploreDistrictMeta?.dn
+        ? `Read-only search in ${activeExploreDistrictMeta.dn}...`
+        : "Pick a state & district below to explore...";
+    } else {
+      searchInput.placeholder = "Type address, office, or Pin...";
+    }
+  }
+}
+
+async function setSearchScope(scope, options = {}) {
+  const nextScope = String(scope || "local");
+  const prevScope = activeSearchScope;
+  activeSearchScope = nextScope;
+
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  closeAllDropdowns();
+  document.getElementById("advanced-filters-panel")?.classList.add("hidden");
+  document.getElementById("search-history-panel")?.classList.add("hidden");
+
+  if (typeof dmFeedback === "function" && !options?.silent) {
+    dmFeedback("tap");
+  }
+
+  renderSearchScopeBar();
+
+  if (nextScope === "forwarding") {
+    await renderForwardingSearchView();
+    return;
+  }
+
+  if (nextScope === "explore") {
+    await ensureExplorePickerReady();
+    if (options?.districtCode) {
+      await selectExploreDistrict(options.districtCode, options?.initialQuery);
+      return;
+    }
+    if (activeExploreDistrictCode && activeExplorePostOffices.length > 0) {
+      triggerSearch(false, { isTyping: true });
+    } else {
+      renderExploreEmptyPrompt();
+    }
+    return;
+  }
+
+  // Returning to Local or Area scope
+  if (prevScope === "forwarding" || prevScope === "explore") {
+    searchDomPatchState.mode = null;
+  }
+  triggerSearch(false, { isTyping: true });
+}
+
+// --- FORWARDING ENGINE (3-Letter Hub Codes + PIN/District/Tehsil/SO + Non-TD) ---
+let _fwdLookupsBuiltForVer = null;
+let _fwdHubsById = new Map();
+let _fwdHubsByCode = new Map();
+let _fwdDistrictToHub = new Map();
+let _fwdPinOverrideMap = new Map();
+let _fwdCustomOverrides = [];
+
+function ensureForwardingLookupMaps() {
+  const stream = activeCocoon?.hub_stream || "MAIL";
+  const verKey = `${hubRoutingBundle?.version || 0}|${stream}|${
+    activeCocoon?.sorting_hub_id || 0
+  }`;
+  if (_fwdLookupsBuiltForVer === verKey && _fwdHubsById.size > 0) return;
+
+  _fwdHubsById.clear();
+  _fwdHubsByCode.clear();
+  _fwdDistrictToHub.clear();
+  _fwdPinOverrideMap.clear();
+  _fwdCustomOverrides = [];
+
+  const hubs = Array.isArray(hubRoutingBundle?.hubs)
+    ? hubRoutingBundle.hubs
+    : [];
+  for (let i = 0; i < hubs.length; i++) {
+    const h = hubs[i];
+    if (!h || h.stream !== stream) continue;
+    _fwdHubsById.set(Number(h.id), h);
+    if (h.code) _fwdHubsByCode.set(String(h.code).toUpperCase(), h);
+  }
+
+  const ads = Array.isArray(hubRoutingBundle?.area_districts)
+    ? hubRoutingBundle.area_districts
+    : [];
+  for (let i = 0; i < ads.length; i++) {
+    const row = ads[i];
+    if (!row || row.stream !== stream) continue;
+    _fwdDistrictToHub.set(Number(row.dc), {
+      hubId: Number(row.hub_id),
+      areaId: Number(row.area_id),
+    });
+  }
+
+  const pos = Array.isArray(hubRoutingBundle?.pin_overrides)
+    ? hubRoutingBundle.pin_overrides
+    : [];
+  for (let i = 0; i < pos.length; i++) {
+    const row = pos[i];
+    if (!row || row.stream !== stream) continue;
+    _fwdPinOverrideMap.set(Number(row.pin), {
+      hubId: Number(row.hub_id),
+      areaId: Number(row.area_id),
+    });
+  }
+
+  const myHubId = Number(activeCocoon?.sorting_hub_id || 0);
+  const fovs = Array.isArray(hubRoutingBundle?.fwd_overrides)
+    ? hubRoutingBundle.fwd_overrides
+    : [];
+  for (let i = 0; i < fovs.length; i++) {
+    const o = fovs[i];
+    if (o && Number(o.from_hub_id) === myHubId) {
+      _fwdCustomOverrides.push(o);
+    }
+  }
+
+  _fwdLookupsBuiltForVer = verKey;
+}
+
+function getActiveMyHubRecord() {
+  ensureForwardingLookupMaps();
+  const id = Number(activeCocoon?.sorting_hub_id || 0);
+  if (id && _fwdHubsById.has(id)) return _fwdHubsById.get(id);
+  if (!activeCocoon?.hub_code) return null;
+  return {
+    id,
+    code: activeCocoon.hub_code,
+    name: activeCocoon.hub_name || "Sorting Hub",
+    stream: activeCocoon.hub_stream || "MAIL",
+    tier: activeCocoon.hub_tier || "T2",
+    type: activeCocoon.hub_type || "ICH",
+    circle_code: activeCocoon.circle_code || "UP",
+    parent_t1_id: activeCocoon.parent_t1_hub_id || null,
+  };
+}
+
+function resolveForwardingBag(targetDc, targetPin = null) {
+  ensureForwardingLookupMaps();
+  const myHub = getActiveMyHubRecord();
+  const dc = Number(targetDc || 0);
+  const pinNum = targetPin ? Number(targetPin) : null;
+  const idx = forwardingIndexCache;
+  const distEntry = idx?.districts?.[String(dc)] || null;
+  const distName = distEntry ? distEntry[0] : `District ${dc}`;
+  const stateName = distEntry ? idx.states[distEntry[1]] || "" : "";
+  const circleName = distEntry ? idx.circles[distEntry[2]] || "" : "";
+  const targetCircleCode = circleNameToCode(circleName);
+
+  // 1. Check if target is actually inside user's own local sorting area
+  const pinOv = pinNum ? _fwdPinOverrideMap.get(pinNum) : null;
+  const mapped = pinOv || _fwdDistrictToHub.get(dc) || null;
+  const targetHub = mapped ? _fwdHubsById.get(mapped.hubId) || null : null;
+
+  if (myHub && mapped && Number(mapped.hubId) === Number(myHub.id)) {
+    const localArea = getSortingAreaForDistrict(dc);
+    return {
+      kind: "LOCAL",
+      bagName: localArea?.label || localArea?.name || "Local Sorting Area",
+      bagCode: myHub.code,
+      chipText: "LOCAL AREA",
+      chipCls: "is-local",
+      note: `Handled locally by ${myHub.name} — sort in local case, do not forward.`,
+      distName,
+      stateName,
+      circleName,
+      targetHub,
+    };
+  }
+
+  // 2. Check explicit hub_forwarding_overrides (e.g., direct cross-circle L1 bags)
+  if (myHub && _fwdCustomOverrides.length > 0) {
+    const pinStr = pinNum ? String(pinNum) : "";
+    const hit = _fwdCustomOverrides.find(
+      (o) =>
+        (o.target_pin_prefix && pinStr.startsWith(o.target_pin_prefix)) ||
+        (o.target_dc && Number(o.target_dc) === dc) ||
+        (o.target_hub_id &&
+          targetHub &&
+          Number(o.target_hub_id) === Number(targetHub.id))
+    );
+    if (hit) {
+      const dispHub = _fwdHubsById.get(Number(hit.dispatch_hub_id));
+      return {
+        kind: hit.is_non_td ? "NON_TD" : "DIRECT",
+        bagName: hit.bag_label || dispHub?.name || "Direct Bag",
+        bagCode: dispHub?.code || "",
+        chipText: hit.is_non_td ? "NON-TD" : "DIRECT BAG",
+        chipCls: hit.is_non_td ? "is-nontd" : "is-direct",
+        note: targetHub
+          ? `Direct bag override • Target Hub: ${targetHub.name}`
+          : "Direct bag override",
+        distName,
+        stateName,
+        circleName,
+        targetHub,
+      };
+    }
+  }
+
+  const myCircle = myHub?.circle_code || activeCocoon?.circle_code || "UP";
+  const sameCircle = Boolean(targetCircleCode && targetCircleCode === myCircle);
+
+  // 3. Same Postal Circle -> Direct bag to Target ICH/NSH (or L1/L2 PH)
+  if (sameCircle) {
+    if (targetHub) {
+      return {
+        kind: "INTRA",
+        bagName: targetHub.name,
+        bagCode: targetHub.code,
+        chipText: `${myCircle} CIRCLE`,
+        chipCls: "is-intra",
+        note: `${targetHub.type} • ${distName}, ${stateName}`,
+        distName,
+        stateName,
+        circleName,
+        targetHub,
+      };
+    }
+    return {
+      kind: "INTRA_UNMAPPED",
+      bagName: `${distName} (${myCircle} Hub)`,
+      bagCode: "",
+      chipText: `${myCircle} CIRCLE`,
+      chipCls: "is-intra",
+      note: `Inside ${circleName} — map district to its ICH/NSH in Superadmin.`,
+      distName,
+      stateName,
+      circleName,
+      targetHub: null,
+    };
+  }
+
+  // 4. Outside Postal Circle
+  const isT2Hub = !myHub || myHub.tier === "T2";
+  if (isT2Hub) {
+    const parentHub = myHub?.parent_t1_id
+      ? _fwdHubsById.get(Number(myHub.parent_t1_id))
+      : null;
+    const parentName =
+      parentHub?.name || activeCocoon?.parent_t1_name || "Parent NSH / L1 PH";
+    const parentCode = parentHub?.code || activeCocoon?.parent_t1_code || "";
+    const finalT1 = targetHub
+      ? targetHub.tier === "T1"
+        ? targetHub
+        : _fwdHubsById.get(Number(targetHub.parent_t1_id)) || targetHub
+      : null;
+
+    return {
+      kind: "NON_TD",
+      bagName: parentName,
+      bagCode: parentCode,
+      chipText: "NON-TD",
+      chipCls: "is-nontd",
+      note: `Out-of-circle (${circleName || stateName})${
+        finalT1 ? ` → Final: ${finalT1.name} [${finalT1.code}]` : ""
+      }`,
+      distName,
+      stateName,
+      circleName,
+      targetHub: finalT1,
+    };
+  }
+
+  // T1 Hub (NSH / L1 PH) -> Direct bag to Target Circle's T1 Hub (NSH / L1 PH)
+  const destT1 = targetHub
+    ? targetHub.tier === "T1"
+      ? targetHub
+      : _fwdHubsById.get(Number(targetHub.parent_t1_id)) || targetHub
+    : null;
+
+  if (destT1) {
+    return {
+      kind: "INTER_T1",
+      bagName: destT1.name,
+      bagCode: destT1.code,
+      chipText: "OUT-OF-CIRCLE",
+      chipCls: "is-inter",
+      note: `${destT1.type} • ${distName}, ${circleName || stateName}`,
+      distName,
+      stateName,
+      circleName,
+      targetHub: destT1,
+    };
+  }
+
+  return {
+    kind: "INTER_UNMAPPED",
+    bagName: `${circleName || stateName} NSH`,
+    bagCode: targetCircleCode,
+    chipText: "OUT-OF-CIRCLE",
+    chipCls: "is-inter",
+    note: `${distName}, ${stateName} — map destination ${
+      myHub?.stream === "PARCEL" ? "L1 PH" : "NSH"
+    } in Superadmin.`,
+    distName,
+    stateName,
+    circleName,
+    targetHub: null,
+  };
+}
+
+function getHubMappedDistrictCodes(hubId) {
+  const out = [];
+  _fwdDistrictToHub.forEach((v, dc) => {
+    if (Number(v.hubId) === Number(hubId)) out.push(dc);
+  });
+  return out;
+}
+
+function applyForwardingHubShortcut(code) {
+  const input = document.getElementById("search-input");
+  if (!input) return;
+  input.value = `${String(code || "").toUpperCase()} `;
+  toggleClearBtn("search-input", "clear-search-btn");
+  renderForwardingSearchView();
+  input.focus();
+}
+
+function buildForwardingResultCardHTML({
+  bag,
+  title,
+  subtitle,
+  pin = null,
+  dc = null,
+}) {
+  const codeBadge = bag.bagCode
+    ? `<span class="fwd-code-badge">${escapeHTML(bag.bagCode)}</span>`
+    : "";
+  const mapBtn = pin
+    ? `<button type="button" class="dm-btn-inline-chip" onclick="event.stopPropagation(); openPinGoogleMaps('${escapeForOnclick(
+        String(pin)
+      )}')" title="Open PIN in Google Maps">📍 ${escapeHTML(
+        String(pin)
+      )}</button>`
+    : "";
+  const exploreBtn = dc
+    ? `<button type="button" class="dm-btn-inline-chip is-explore" onclick="event.stopPropagation(); setSearchScope('explore', { districtCode: ${Number(
+        dc
+      )} })" title="Browse villages & BOs in ${escapeHTML(
+        bag.distName
+      )} (Read-Only)">🔍 Villages</button>`
+    : "";
+
+  return `
+    <li class="fwd-result-card">
+      <div class="fwd-card-bag-row">
+        <div class="fwd-bag-dest">
+          <span class="fwd-bag-arrow">Bag →</span>
+          <strong>${escapeHTML(bag.bagName)}</strong>
+          ${codeBadge}
+        </div>
+        <span class="fwd-tier-chip ${bag.chipCls}">${escapeHTML(
+    bag.chipText
+  )}</span>
+      </div>
+      <div class="fwd-card-title">${escapeHTML(title)}</div>
+      <div class="fwd-card-sub">${escapeHTML(subtitle || bag.note)}</div>
+      <div class="fwd-card-actions">
+        ${mapBtn}
+        ${exploreBtn}
+      </div>
+    </li>`;
+}
+
+function buildForwardingHubCardHTML(hub, myHub, extraCount = 0) {
+  const dcs = getHubMappedDistrictCodes(hub.id);
+  const idx = forwardingIndexCache;
+  const distNames = dcs
+    .map((dc) => idx?.districts?.[String(dc)]?.[0])
+    .filter(Boolean)
+    .sort();
+  const isMine = myHub && Number(hub.id) === Number(myHub.id);
+  const isParentNonTd =
+    myHub?.tier === "T2" && Number(hub.id) === Number(myHub.parent_t1_id);
+  const tagText = isMine
+    ? "YOUR HUB"
+    : isParentNonTd
+    ? "NON-TD PARENT"
+    : hub.type;
+  const tagCls = isMine
+    ? "is-local"
+    : isParentNonTd
+    ? "is-nontd"
+    : hub.circle_code === (myHub?.circle_code || "UP")
+    ? "is-intra"
+    : "is-inter";
+
+  return `
+    <li class="fwd-hub-card" onclick="applyForwardingHubShortcut('${escapeForOnclick(
+      hub.code
+    )}')">
+      <div class="fwd-card-bag-row">
+        <div class="fwd-bag-dest">
+          <span class="fwd-code-badge is-lg">${escapeHTML(hub.code)}</span>
+          <strong>${escapeHTML(hub.name)}</strong>
+        </div>
+        <span class="fwd-tier-chip ${tagCls}">${escapeHTML(tagText)}</span>
+      </div>
+      <div class="fwd-card-sub">${
+        distNames.length > 0
+          ? `Districts: ${escapeHTML(distNames.join(", "))}`
+          : `${escapeHTML(hub.circle_name || hub.circle_code)}${
+              hub.pin ? ` • PIN ${hub.pin}` : ""
+            }`
+      }${extraCount > 0 ? ` • ${extraCount} matching offices below` : ""}</div>
+    </li>`;
+}
+
+async function renderForwardingSearchView() {
+  const displayArea = document.getElementById("results-display-area");
+  if (!displayArea) return;
+
+  searchDomPatchState.mode = "forwarding";
+
+  if (!hubRoutingBundle && navigator.onLine) {
+    await fetchHubRoutingBundleBackground();
+  }
+
+  if (!forwardingIndexCache) {
+    displayArea.innerHTML = `
+      <div style="text-align:center; padding:28px 12px;">
+        <div class="approvals-loader-pill">
+          <div class="approvals-spinner"></div>
+          <span>Loading All-India Forwarding Index (~227 KB, cached offline)...</span>
+        </div>
+      </div>`;
+    await ensureForwardingIndexLoaded(false);
+    if (activeSearchScope !== "forwarding") return;
+  }
+
+  if (!forwardingIndexCache) {
+    displayArea.innerHTML = `
+      <ul class="list-container"><li class="list-empty">
+        <span>📴 Connect once to download the offline All-India Forwarding Index.</span>
+      </li></ul>`;
+    return;
+  }
+
+  ensureForwardingLookupMaps();
+  const idx = forwardingIndexCache;
+  const myHub = getActiveMyHubRecord();
+  const rawInput = (
+    document.getElementById("search-input")?.value || ""
+  ).trim();
+  const qLower = rawInput.toLowerCase();
+
+  // 1. Empty query -> Show Non-TD banner (for ICH/L2) + quick-tap Hub directory
+  if (!rawInput) {
+    const hubs = Array.from(_fwdHubsById.values());
+    const myCircle = myHub?.circle_code || activeCocoon?.circle_code || "UP";
+    const sameCircleHubs = hubs.filter((h) => h.circle_code === myCircle);
+    const otherT1Hubs = hubs.filter(
+      (h) => h.circle_code !== myCircle && h.tier === "T1"
+    );
+
+    const nonTdBanner =
+      myHub?.tier === "T2" &&
+      (myHub.parent_t1_id || activeCocoon?.parent_t1_name)
+        ? `<div class="fwd-nontd-banner">
+            <strong>📦 Non-TD Rule (${escapeHTML(myHub.name)}):</strong>
+            <span>All out-of-circle (${escapeHTML(
+              myCircle
+            )} outside) articles go in <b>Non-TD bag → ${escapeHTML(
+            _fwdHubsById.get(Number(myHub.parent_t1_id))?.name ||
+              activeCocoon?.parent_t1_name ||
+              "Parent NSH"
+          )} [${escapeHTML(
+            _fwdHubsById.get(Number(myHub.parent_t1_id))?.code ||
+              activeCocoon?.parent_t1_code ||
+              ""
+          )}]</b>.</span>
+          </div>`
+        : "";
+
+    const hubCardsHtml = [
+      ...sameCircleHubs,
+      ...(myHub?.tier === "T1" ? otherT1Hubs : []),
+    ]
+      .map((h) => buildForwardingHubCardHTML(h, myHub))
+      .join("");
+
+    displayArea.innerHTML = `
+      ${nonTdBanner}
+      <div class="fwd-section-hint">Type any <b>6-digit PIN</b>, <b>3-letter hub code</b> (e.g. <code>vns</code>, <code>pry</code>), <b>district</b>, <b>tehsil</b>, or <b>SO/HO</b> across India:</div>
+      <ul class="list-container no-card-anim" style="margin:0; list-style:none;">
+        ${
+          hubCardsHtml ||
+          `<li class="list-empty">Type any PIN or city in India to resolve forwarding.</li>`
+        }
+      </ul>`;
+    return;
+  }
+
+  // 2. Check for 3-letter Hub Code prefix (e.g. "vns" or "vns chakia")
+  const tokens = rawInput.split(/\s+/);
+  const firstTokUpper = (tokens[0] || "").toUpperCase();
+  const codeHub = _fwdHubsByCode.get(firstTokUpper) || null;
+  if (codeHub) {
+    const subQuery = tokens.slice(1).join(" ").trim().toLowerCase();
+    const hubDcs = new Set(getHubMappedDistrictCodes(codeHub.id));
+    const matchedDos = [];
+    for (let i = 0; i < idx.dos.length; i++) {
+      const [pin, name, type, dc] = idx.dos[i];
+      if (!hubDcs.has(dc)) continue;
+      if (
+        !subQuery ||
+        String(pin).includes(subQuery) ||
+        name.toLowerCase().includes(subQuery) ||
+        (idx.districts[String(dc)]?.[0] || "").toLowerCase().includes(subQuery)
+      ) {
+        matchedDos.push(idx.dos[i]);
+        if (matchedDos.length >= 30) break;
+      }
+    }
+
+    const doCards = matchedDos
+      .map(([pin, name, type, dc]) => {
+        const bag = resolveForwardingBag(dc, pin);
+        return buildForwardingResultCardHTML({
+          bag,
+          title: `${name} (${type})`,
+          subtitle: `${bag.distName}, ${bag.stateName} • ${bag.note}`,
+          pin,
+          dc,
+        });
+      })
+      .join("");
+
+    displayArea.innerHTML = `
+      <ul class="list-container no-card-anim" style="margin:0; list-style:none;">
+        ${buildForwardingHubCardHTML(codeHub, myHub, matchedDos.length)}
+        ${
+          doCards ||
+          `<li class="list-empty">No matching Delivery SO/HO inside ${escapeHTML(
+            codeHub.name
+          )}${subQuery ? ` for "${escapeHTML(subQuery)}"` : ""}.</li>`
+        }
+      </ul>`;
+    return;
+  }
+
+  // 3. Numeric PIN or 3-5 digit PIN prefix search
+  if (/^\d{3,6}$/.test(rawInput)) {
+    const cards = [];
+    if (rawInput.length === 6) {
+      const targetPin = Number(rawInput);
+      // Binary search sorted idx.dos
+      let lo = 0,
+        hi = idx.dos.length - 1,
+        hit = null;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        const p = idx.dos[mid][0];
+        if (p === targetPin) {
+          hit = idx.dos[mid];
+          break;
+        }
+        if (p < targetPin) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      if (hit) {
+        const [pin, name, type, dc] = hit;
+        const bag = resolveForwardingBag(dc, pin);
+        cards.push(
+          buildForwardingResultCardHTML({
+            bag,
+            title: `${name} (${type})`,
+            subtitle: `${bag.distName}, ${bag.stateName} • ${bag.note}`,
+            pin,
+            dc,
+          })
+        );
+      }
+    }
+
+    if (cards.length === 0) {
+      const p3 = rawInput.slice(0, 3);
+      if (rawInput.length === 3 && Array.isArray(idx.pin3?.[p3])) {
+        idx.pin3[p3].slice(0, 20).forEach((dc) => {
+          const bag = resolveForwardingBag(dc, null);
+          cards.push(
+            buildForwardingResultCardHTML({
+              bag,
+              title: `${bag.distName} District (PIN ${p3}xxx)`,
+              subtitle: `${bag.stateName} • ${bag.note}`,
+              dc,
+            })
+          );
+        });
+      } else {
+        for (let i = 0; i < idx.dos.length; i++) {
+          const [pin, name, type, dc] = idx.dos[i];
+          if (String(pin).startsWith(rawInput)) {
+            const bag = resolveForwardingBag(dc, pin);
+            cards.push(
+              buildForwardingResultCardHTML({
+                bag,
+                title: `${name} (${type})`,
+                subtitle: `${bag.distName}, ${bag.stateName} • ${bag.note}`,
+                pin,
+                dc,
+              })
+            );
+            if (cards.length >= 25) break;
+          }
+        }
+      }
+    }
+
+    displayArea.innerHTML = `<ul class="list-container no-card-anim" style="margin:0; list-style:none;">${
+      cards.join("") ||
+      `<li class="list-empty">🔍 No Indian PIN matching "${escapeHTML(
+        rawInput
+      )}".</li>`
+    }</ul>`;
+    return;
+  }
+
+  // 4. Text search: Hubs -> Districts/Aliases -> Tehsils/Subdistricts -> Delivery SO/HOs
+  const qPhon = qLower.length >= 3 ? postalPhoneticKey(rawInput) : "";
+  const hubHits = [];
+  const cards = [];
+  const seenDcs = new Set();
+
+  _fwdHubsById.forEach((h) => {
+    const nameHit = h.name.toLowerCase().includes(qLower);
+    const codeHit = h.code.toLowerCase().startsWith(qLower);
+    const aliasHit =
+      Array.isArray(h.aliases) &&
+      h.aliases.some((a) => String(a).toLowerCase().includes(qLower));
+    if (nameHit || codeHit || aliasHit) {
+      hubHits.push(buildForwardingHubCardHTML(h, myHub));
+    }
+  });
+
+  // 4a. Districts & Aliases (~783 entries)
+  const distEntries = Object.entries(idx.districts);
+  for (let i = 0; i < distEntries.length && cards.length < 25; i++) {
+    const [dcStr, arr] = distEntries[i];
+    const dn = arr[0] || "";
+    const aliases = Array.isArray(arr[3]) ? arr[3] : [];
+    const dnLow = dn.toLowerCase();
+    const aliasHit = aliases.find((a) =>
+      String(a).toLowerCase().includes(qLower)
+    );
+    const phonHit = qPhon.length >= 3 && postalPhoneticKey(dn) === qPhon;
+
+    if (dnLow.includes(qLower) || aliasHit || phonHit) {
+      const dc = Number(dcStr);
+      seenDcs.add(dc);
+      const bag = resolveForwardingBag(dc, null);
+      cards.push(
+        buildForwardingResultCardHTML({
+          bag,
+          title: `${dn} District${aliasHit ? ` (${aliasHit})` : ""}`,
+          subtitle: `${bag.stateName} • ${bag.note}`,
+          dc,
+        })
+      );
+    }
+  }
+
+  // 4b. Subdistricts / Tehsils (~6,000 entries)
+  if (cards.length < 25 && Array.isArray(idx.subs)) {
+    for (let i = 0; i < idx.subs.length && cards.length < 25; i++) {
+      const [subName, dc] = idx.subs[i];
+      if (!subName) continue;
+      if (subName.toLowerCase().includes(qLower)) {
+        const bag = resolveForwardingBag(dc, null);
+        cards.push(
+          buildForwardingResultCardHTML({
+            bag,
+            title: `${subName} (Tehsil / Subdistrict)`,
+            subtitle: `${bag.distName}, ${bag.stateName} • ${bag.note}`,
+            dc,
+          })
+        );
+      }
+    }
+  }
+
+  // 4c. All-India Delivery SO / HO (~19,586 entries)
+  if (cards.length < 25 && rawInput.length >= 3) {
+    for (let i = 0; i < idx.dos.length && cards.length < 25; i++) {
+      const [pin, name, type, dc] = idx.dos[i];
+      if (name.toLowerCase().includes(qLower)) {
+        const bag = resolveForwardingBag(dc, pin);
+        cards.push(
+          buildForwardingResultCardHTML({
+            bag,
+            title: `${name} (${type})`,
+            subtitle: `${bag.distName}, ${bag.stateName} • ${bag.note}`,
+            pin,
+            dc,
+          })
+        );
+      }
+    }
+  }
+
+  displayArea.innerHTML = `<ul class="list-container no-card-anim" style="margin:0; list-style:none;">${
+    hubHits.join("") + cards.join("") ||
+    `<li class="list-empty">🔍 No District, Tehsil, Hub, or Delivery SO/HO found for "${escapeHTML(
+      rawInput
+    )}". Try a 6-digit PIN or tap <b>🇮🇳 Explore</b> to search villages inside a district.</li>`
+  }</ul>`;
+}
+
+// --- READ-ONLY ALL-INDIA EXPLORE PICKER ---
+async function ensureExplorePickerReady() {
+  const stateSel = document.getElementById("explore-state-select");
+  if (!stateSel) return;
+  const meta = await ensureIndiaMetaLoaded(false);
+  if (!meta?.districts?.length) return;
+
+  if (stateSel.options.length <= 1) {
+    const states = Array.from(
+      new Set(meta.districts.map((d) => d.sn).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+    stateSel.innerHTML =
+      `<option value="">Select State / UT</option>` +
+      states
+        .map(
+          (st) => `<option value="${escapeHTML(st)}">${escapeHTML(st)}</option>`
+        )
+        .join("");
+
+    if (activeExploreDistrictMeta?.sn) {
+      stateSel.value = activeExploreDistrictMeta.sn;
+      onExploreStateChange(activeExploreDistrictCode);
+    }
+  }
+}
+
+function onExploreStateChange(preselectDc = null) {
+  const stateSel = document.getElementById("explore-state-select");
+  const distSel = document.getElementById("explore-district-select");
+  if (!stateSel || !distSel) return;
+
+  const st = stateSel.value;
+  if (!st || !indiaMetaCache?.districts) {
+    distSel.innerHTML = `<option value="">Select District</option>`;
+    distSel.disabled = true;
+    return;
+  }
+
+  const dists = indiaMetaCache.districts
+    .filter((d) => d.sn === st)
+    .sort((a, b) => a.dn.localeCompare(b.dn));
+
+  distSel.innerHTML =
+    `<option value="">Select District (${dists.length})</option>` +
+    dists
+      .map(
+        (d) =>
+          `<option value="${d.dc}">${escapeHTML(d.dn)} (${d.do} SO/HO • ${
+            d.vi
+          } vil)</option>`
+      )
+      .join("");
+  distSel.disabled = false;
+
+  if (preselectDc) {
+    distSel.value = String(preselectDc);
+  }
+}
+
+async function selectExploreDistrict(districtCode, initialQuery = null) {
+  const dc = Number(districtCode);
+  if (!Number.isFinite(dc) || dc <= 0) return;
+
+  const displayArea = document.getElementById("results-display-area");
+  if (displayArea) {
+    displayArea.innerHTML = `
+      <div style="text-align:center; padding:28px 12px;">
+        <div class="approvals-loader-pill">
+          <div class="approvals-spinner"></div>
+          <span>Loading district pack (Read-Only)...</span>
+        </div>
+      </div>`;
+  }
+
+  const loaded = await loadExploreDistrict(dc);
+  if (activeSearchScope !== "explore") return;
+
+  if (!loaded) {
+    showToast("⚠️ Could not load district pack. Check internet.", "warning");
+    renderExploreEmptyPrompt();
+    return;
+  }
+
+  const stateSel = document.getElementById("explore-state-select");
+  const distSel = document.getElementById("explore-district-select");
+  if (stateSel && loaded.meta?.sn) {
+    stateSel.value = loaded.meta.sn;
+    onExploreStateChange(dc);
+  }
+  if (distSel) distSel.value = String(dc);
+
+  if (typeof initialQuery === "string") {
+    const inp = document.getElementById("search-input");
+    if (inp) {
+      inp.value = initialQuery;
+      toggleClearBtn("search-input", "clear-search-btn");
+    }
+  }
+
+  renderSearchScopeBar();
+  searchDomPatchState.mode = null;
+  triggerSearch(false, { isTyping: true });
+}
+
+function renderExploreEmptyPrompt() {
+  const displayArea = document.getElementById("results-display-area");
+  if (!displayArea) return;
+  searchDomPatchState.mode = "empty";
+  displayArea.innerHTML = `
+    <ul class="list-container" style="margin:0; list-style:none;">
+      <li class="list-empty" style="margin:4px 0; gap:8px;">
+        <span>🇮🇳 <b>All-India Read-Only Explore</b></span>
+        <span style="font-size:12.5px; color:var(--text-light);">Pick any State and District above to search its BOs, SO/HOs &amp; villages offline (~15–30 KB per district). Edits &amp; approvals stay locked to your home hub.</span>
+      </li>
+    </ul>`;
 }

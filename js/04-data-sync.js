@@ -315,10 +315,12 @@ function getOfficeStaffCount(officeName) {
 
 function persistDeliveryOfficesCache() {
   try {
-    localStorage.setItem(
-      DELIVERY_OFFICES_CACHE_KEY,
-      JSON.stringify(cachedDeliveryOffices)
-    );
+    const rawList =
+      Array.isArray(supabaseDeliveryOfficesRaw) &&
+      supabaseDeliveryOfficesRaw.length > 0
+        ? supabaseDeliveryOfficesRaw
+        : (cachedDeliveryOffices || []).filter((d) => d && !d._isBasePack);
+    localStorage.setItem(DELIVERY_OFFICES_CACHE_KEY, JSON.stringify(rawList));
   } catch (e) {
     console.warn("Failed to persist delivery offices cache:", e);
   }
@@ -330,7 +332,8 @@ function loadDeliveryOfficesFromCache() {
     if (!raw) return false;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      cachedDeliveryOffices = parsed;
+      supabaseDeliveryOfficesRaw = parsed.filter((d) => d && !d._isBasePack);
+      cachedDeliveryOffices = supabaseDeliveryOfficesRaw.map((d) => ({ ...d }));
       rebuildDeliveryOfficesMaps();
       return true;
     }
@@ -903,10 +906,17 @@ function ensureOfflineDbHydrated() {
       try {
         const parsed = JSON.parse(cachedDataString);
         if (Array.isArray(parsed)) {
-          cachedPostOffices = parsed;
-          hydrateAllCachedPostOffices();
+          supabasePostOfficesRaw = parsed.filter((r) => r && !r._isBasePack);
+          if (loadedDistrictPacksMap.size > 0) {
+            rebuildMergedCocoonData();
+          } else {
+            cachedPostOffices = supabasePostOfficesRaw.map((r) =>
+              hydratePostOfficeRow({ ...r })
+            );
+          }
         }
       } catch (e) {
+        supabasePostOfficesRaw = [];
         cachedPostOffices = [];
       }
     }
@@ -981,7 +991,7 @@ function scheduleBootSnapshotSave(delayMs = 350) {
   }, delayMs);
 }
 
-// Slim serialization (localStorage) & O(1) in-memory hydration (Office + Pin)
+// Slim serialization (IndexedDB/localStorage) & O(1) in-memory hydration (Office + Pin + District)
 function serializePostOfficeRow(row) {
   return {
     id: row.id,
@@ -990,6 +1000,12 @@ function serializePostOfficeRow(row) {
     priority: row.priority,
     inserted_at: row.inserted_at ?? null,
     address_updated_at: row.address_updated_at ?? null,
+    ...(row.district_code !== undefined && row.district_code !== null
+      ? { district_code: Number(row.district_code) }
+      : {}),
+    ...(row.base_village_code !== undefined && row.base_village_code !== null
+      ? { base_village_code: Number(row.base_village_code) }
+      : {}),
   };
 }
 
@@ -1004,6 +1020,15 @@ function hydratePostOfficeRow(row) {
     row.office_id = officeRec.id;
     row.Office = officeRec.office_name;
     row.Pin = officeRec.pin;
+    if (
+      (row.district_code === undefined || row.district_code === null) &&
+      officeRec.district_code
+    ) {
+      row.district_code = Number(officeRec.district_code);
+    }
+    if (!row.division_name && officeRec.division_name) {
+      row.division_name = officeRec.division_name;
+    }
   } else {
     if (row.Office === undefined) row.Office = "";
     if (row.Pin === undefined) row.Pin = null;
@@ -1020,12 +1045,12 @@ function hydrateAllCachedPostOffices() {
 
 const SYNC_META_CACHE_KEY = "dakmitra_sync_meta";
 const POST_OFFICE_SELECT_COLUMNS =
-  "id, Address, office_id, priority, inserted_at, address_updated_at, row_updated_at";
+  "id, Address, office_id, priority, district_code, base_village_code, inserted_at, address_updated_at, row_updated_at";
 const POST_OFFICE_DELTA_SELECT_COLUMNS =
-  "id, Address, office_id, priority, is_deleted, inserted_at, address_updated_at, row_updated_at";
+  "id, Address, office_id, priority, district_code, base_village_code, is_deleted, inserted_at, address_updated_at, row_updated_at";
 const POST_OFFICE_DELTA_OVERLAP_MS = 30 * 1000;
 const DELIVERY_OFFICES_SELECT_COLUMNS =
-  "id, office_name, office_key, office_type, pin, is_home_hub, pm_name, pm_contact, spm_name, spm_contact, pa_list, mts_list";
+  "id, office_name, office_key, office_type, pin, is_home_hub, district_code, sorting_hub_id, division_name, lat, lng, pm_name, pm_contact, spm_name, spm_contact, pa_list, mts_list";
 const BRANCH_OFFICE_STAFF_SELECT_COLUMNS =
   "post_office_id, office_type, bpm_name, bpm_contact, abpm_name, abpm_contact, spm_name, spm_contact, pm_name, pm_contact, pa_list, mts_list";
 const DUPLICATE_RESOLUTIONS_SELECT_COLUMNS =
@@ -1423,6 +1448,12 @@ function fetchBootState() {
         if (error) console.warn("get_boot_state RPC failed:", error.message);
         return null;
       }
+      if (data.cocoon && typeof setActiveCocoon === "function") {
+        setActiveCocoon(data.cocoon);
+        if (typeof renderSearchScopeBar === "function") {
+          renderSearchScopeBar();
+        }
+      }
       if (data.sync_meta) {
         seedPrefetchedServerSyncMeta(data.sync_meta);
       }
@@ -1486,10 +1517,19 @@ async function hasActiveSupabaseSession() {
 async function fetchDeliveryOfficesBackground(triggerRefresh = true) {
   if (!navigator.onLine || !supabaseClient) return false;
   try {
-    const { data, error } = await supabaseClient
+    const dcs =
+      typeof getActiveCocoonDistricts === "function"
+        ? getActiveCocoonDistricts()
+        : [];
+    let query = supabaseClient
       .from("delivery_offices")
-      .select(DELIVERY_OFFICES_SELECT_COLUMNS)
-      .order("office_name", { ascending: true });
+      .select(DELIVERY_OFFICES_SELECT_COLUMNS);
+    if (dcs.length > 0) {
+      query = query.in("district_code", dcs);
+    }
+    const { data, error } = await query.order("office_name", {
+      ascending: true,
+    });
 
     if (error) throw error;
     const rows = Array.isArray(data) ? data : [];
@@ -1507,11 +1547,19 @@ async function fetchDeliveryOfficesBackground(triggerRefresh = true) {
     const newJson = JSON.stringify(rows);
     const oldJson = localStorage.getItem(DELIVERY_OFFICES_CACHE_KEY);
 
-    if (newJson !== oldJson || cachedDeliveryOffices.length !== rows.length) {
-      cachedDeliveryOffices = rows;
-      rebuildDeliveryOfficesMaps();
+    if (
+      newJson !== oldJson ||
+      supabaseDeliveryOfficesRaw.length !== rows.length
+    ) {
+      supabaseDeliveryOfficesRaw = rows;
       persistDeliveryOfficesCache();
-      hydrateAllCachedPostOffices();
+      if (loadedDistrictPacksMap.size > 0) {
+        rebuildMergedCocoonData();
+      } else {
+        cachedDeliveryOffices = rows.map((d) => ({ ...d }));
+        rebuildDeliveryOfficesMaps();
+        hydrateAllCachedPostOffices();
+      }
       if (triggerRefresh && cachedPostOffices.length > 0) {
         initializeSearchAndRender(true);
       }
@@ -1845,6 +1893,24 @@ function upsertLocalDeliveryOffice(row) {
       (r.office_key || normalizeOfficeKey(r.office_name)) === key
   );
 
+  if (!row._isBasePack) {
+    const rawIdx = supabaseDeliveryOfficesRaw.findIndex(
+      (r) =>
+        (row.id !== undefined &&
+          row.id !== null &&
+          Number(r.id) === Number(row.id)) ||
+        (r.office_key || normalizeOfficeKey(r.office_name)) === key
+    );
+    if (rawIdx > -1) {
+      supabaseDeliveryOfficesRaw[rawIdx] = {
+        ...supabaseDeliveryOfficesRaw[rawIdx],
+        ...row,
+      };
+    } else {
+      supabaseDeliveryOfficesRaw.push({ ...row });
+    }
+  }
+
   let identityChanged = false;
   if (idx > -1) {
     if (isRowDataUnchanged(cachedDeliveryOffices[idx], row)) return;
@@ -1852,9 +1918,9 @@ function upsertLocalDeliveryOffice(row) {
     identityChanged =
       prev.office_name !== row.office_name ||
       Number(prev.pin) !== Number(row.pin);
-    cachedDeliveryOffices[idx] = { ...prev, ...row };
+    cachedDeliveryOffices[idx] = { ...prev, ...row, _isBasePack: false };
   } else {
-    cachedDeliveryOffices.push(row);
+    cachedDeliveryOffices.push({ ...row, _isBasePack: false });
     identityChanged = true;
   }
 
@@ -1905,6 +1971,15 @@ function removeLocalDeliveryOffice(rowOrId) {
     typeof rowOrId === "object"
       ? rowOrId?.office_key || normalizeOfficeKey(rowOrId?.office_name)
       : null;
+
+  supabaseDeliveryOfficesRaw = supabaseDeliveryOfficesRaw.filter((r) => {
+    if (id !== undefined && id !== null && Number(r.id) === Number(id))
+      return false;
+    if (key && (r.office_key || normalizeOfficeKey(r.office_name)) === key) {
+      return false;
+    }
+    return true;
+  });
 
   const beforeLen = cachedDeliveryOffices.length;
   cachedDeliveryOffices = cachedDeliveryOffices.filter((r) => {
@@ -2017,7 +2092,834 @@ function removeLocalBranchOfficeStaff(rowOrPoId) {
   }
 }
 
+// =========================================================
+// ALL-INDIA STATIC PACK LOADER, HUB ROUTING & HYBRID MERGE
+// =========================================================
+let supabaseDeliveryOfficesRaw = [];
+let supabasePostOfficesRaw = [];
+const loadedDistrictPacksMap = new Map();
+const _districtPackFetchInFlight = new Map();
+let _indiaMetaPromise = null;
+let _forwardingIndexPromise = null;
+
+async function fetchHubRoutingBundleBackground() {
+  if (!navigator.onLine || !supabaseClient) return false;
+  try {
+    const { data, error } = await supabaseClient.rpc("get_hub_routing_bundle");
+    if (error || !data || typeof data !== "object") {
+      if (error) console.warn("Hub routing sync failed:", error.message);
+      return false;
+    }
+    setHubRoutingBundle(data);
+    return true;
+  } catch (err) {
+    console.warn("Hub routing sync error:", err?.message || err);
+    return false;
+  }
+}
+
+async function ensureIndiaMetaLoaded(forceRefresh = false) {
+  if (!forceRefresh && indiaMetaCache?.districts?.length) {
+    return indiaMetaCache;
+  }
+  if (!forceRefresh && _indiaMetaPromise) return _indiaMetaPromise;
+
+  _indiaMetaPromise = (async () => {
+    try {
+      if (!forceRefresh && typeof dmCacheGet === "function") {
+        const cached = await dmCacheGet("india_meta_v1");
+        if (
+          cached &&
+          Array.isArray(cached.districts) &&
+          cached.districts.length
+        ) {
+          indiaMetaCache = cached;
+          return cached;
+        }
+      }
+      if (!navigator.onLine) return indiaMetaCache;
+      const res = await fetch(`${INDIA_DATA_CDN_BASE}/india_meta.json`, {
+        cache: forceRefresh ? "reload" : "default",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (json && Array.isArray(json.districts)) {
+        indiaMetaCache = json;
+        if (typeof dmCacheSet === "function") {
+          dmCacheSet("india_meta_v1", json);
+        }
+        return json;
+      }
+    } catch (err) {
+      console.warn("india_meta load failed:", err?.message || err);
+    } finally {
+      _indiaMetaPromise = null;
+    }
+    return indiaMetaCache;
+  })();
+
+  return _indiaMetaPromise;
+}
+
+async function ensureForwardingIndexLoaded(forceRefresh = false) {
+  if (!forceRefresh && forwardingIndexCache?.districts) {
+    return forwardingIndexCache;
+  }
+  if (!forceRefresh && _forwardingIndexPromise) return _forwardingIndexPromise;
+
+  _forwardingIndexPromise = (async () => {
+    try {
+      if (!forceRefresh && typeof dmCacheGet === "function") {
+        const cached = await dmCacheGet("forwarding_index_v1");
+        if (cached && cached.districts && Array.isArray(cached.dos)) {
+          forwardingIndexCache = cached;
+          return cached;
+        }
+      }
+      if (!navigator.onLine) return forwardingIndexCache;
+      const res = await fetch(`${INDIA_DATA_CDN_BASE}/forwarding_index.json`, {
+        cache: forceRefresh ? "reload" : "default",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (json && json.districts && Array.isArray(json.dos)) {
+        forwardingIndexCache = json;
+        if (typeof dmCacheSet === "function") {
+          dmCacheSet("forwarding_index_v1", json);
+        }
+        return json;
+      }
+    } catch (err) {
+      console.warn("forwarding_index load failed:", err?.message || err);
+    } finally {
+      _forwardingIndexPromise = null;
+    }
+    return forwardingIndexCache;
+  })();
+
+  return _forwardingIndexPromise;
+}
+
+async function loadDistrictPack(districtCode, options = {}) {
+  const dc = Number(districtCode);
+  if (!Number.isFinite(dc) || dc <= 0) return null;
+
+  const isExplore = Boolean(options?.isExplore);
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const expectedVer =
+    typeof getDistrictPackVersion === "function"
+      ? getDistrictPackVersion(dc)
+      : 1;
+
+  if (!forceRefresh && loadedDistrictPacksMap.has(dc)) {
+    const mem = loadedDistrictPacksMap.get(dc);
+    if (Number(mem._packVer || 1) >= expectedVer) return mem;
+  }
+
+  if (!forceRefresh && _districtPackFetchInFlight.has(dc)) {
+    return _districtPackFetchInFlight.get(dc);
+  }
+
+  const key = `pack_${dc}`;
+  const promise = (async () => {
+    try {
+      if (!forceRefresh && typeof dmCacheGet === "function") {
+        const cached = await dmCacheGet(key);
+        if (
+          cached &&
+          cached.pack &&
+          Number(cached.pack.dc) === dc &&
+          Number(cached.packVer || 1) >= expectedVer
+        ) {
+          const pack = cached.pack;
+          pack._packVer = Number(cached.packVer || 1);
+          loadedDistrictPacksMap.set(dc, pack);
+          if (isExplore && typeof dmCacheSet === "function") {
+            dmCacheSet(key, {
+              ...cached,
+              lastUsedAt: Date.now(),
+            });
+          }
+          return pack;
+        }
+      }
+
+      if (!navigator.onLine) return loadedDistrictPacksMap.get(dc) || null;
+
+      const url = `${INDIA_DATA_CDN_BASE}/packs/d_${dc}.json?v=${expectedVer}`;
+      const res = await fetch(url, {
+        cache: forceRefresh ? "reload" : "default",
+      });
+      if (!res.ok) throw new Error(`Pack d_${dc}.json HTTP ${res.status}`);
+      const pack = await res.json();
+      if (!pack || Number(pack.dc) !== dc) return null;
+
+      pack._packVer = expectedVer;
+      loadedDistrictPacksMap.set(dc, pack);
+
+      if (typeof dmCacheSet === "function") {
+        const now = Date.now();
+        await dmCacheSet(key, {
+          packVer: expectedVer,
+          cachedAt: now,
+          lastUsedAt: now,
+          pack,
+        });
+        if (isExplore && typeof dmCachePruneExplorePacks === "function") {
+          dmCachePruneExplorePacks(10, getActiveCocoonDistricts());
+        }
+      }
+      return pack;
+    } catch (err) {
+      console.warn(`District pack d_${dc} load failed:`, err?.message || err);
+      return loadedDistrictPacksMap.get(dc) || null;
+    } finally {
+      _districtPackFetchInFlight.delete(dc);
+    }
+  })();
+
+  _districtPackFetchInFlight.set(dc, promise);
+  return promise;
+}
+
+function expandDistrictPack(pack, options = {}) {
+  if (!pack || !Number(pack.dc)) {
+    return { deliveryOffices: [], postOffices: [], doByPin: new Map() };
+  }
+  const dc = Number(pack.dc);
+  const isExplore = Boolean(options?.isExplore);
+  const divs = Array.isArray(pack.divs) ? pack.divs : [];
+  const subs = Array.isArray(pack.subs) ? pack.subs : [];
+  const dosArr = Array.isArray(pack.dos) ? pack.dos : [];
+  const posArr = Array.isArray(pack.pos) ? pack.pos : [];
+  const vilsArr = Array.isArray(pack.vils) ? pack.vils : [];
+
+  const doByPin = new Map();
+  const deliveryOffices = [];
+  const postOffices = [];
+
+  for (let i = 0; i < dosArr.length; i++) {
+    const [pin, name, type, divIdx, lat, lng] = dosArr[i];
+    const pinNum = Number(pin);
+    if (!Number.isFinite(pinNum)) continue;
+    const divName = divs[divIdx] || "";
+    const doObj = {
+      id: -pinNum,
+      office_name: String(name || "").trim(),
+      office_key: normalizeOfficeKey(name),
+      office_type: type || "SO",
+      pin: pinNum,
+      is_home_hub: false,
+      district_code: dc,
+      division_name: divName,
+      lat: lat ?? null,
+      lng: lng ?? null,
+      pa_list: [],
+      mts_list: [],
+      _isBasePack: true,
+      _readOnly: isExplore,
+    };
+    doByPin.set(pinNum, doObj);
+    deliveryOffices.push(doObj);
+  }
+
+  for (let i = 0; i < posArr.length; i++) {
+    const [pin, name, _type, isDel, divIdx, lat, lng] = posArr[i];
+    const pinNum = Number(pin);
+    const parent = doByPin.get(pinNum);
+    if (!parent || !name) continue;
+    const divName = divs[divIdx] || parent.division_name || "";
+    postOffices.push({
+      id: `bp_po_${dc}_${pinNum}_${i}`,
+      Address: String(name).trim(),
+      office_id: parent.id,
+      Office: parent.office_name,
+      Pin: pinNum,
+      priority: 0,
+      inserted_at: null,
+      address_updated_at: null,
+      district_code: dc,
+      division_name: divName,
+      subdistrict: "",
+      lat: lat ?? null,
+      lng: lng ?? null,
+      _isBasePack: true,
+      _isNonDelivery: isDel === 0,
+      _readOnly: isExplore,
+    });
+  }
+
+  for (let i = 0; i < vilsArr.length; i++) {
+    const [vc, vn, pin, subIdx] = vilsArr[i];
+    const pinNum = Number(pin);
+    const parent = doByPin.get(pinNum);
+    if (!parent || !vn) continue;
+    const rawSub = subs[subIdx] || "";
+    postOffices.push({
+      id: `bp_v_${dc}_${vc || i}`,
+      base_village_code: vc ? Number(vc) : null,
+      Address: String(vn).trim(),
+      office_id: parent.id,
+      Office: parent.office_name,
+      Pin: pinNum,
+      priority: -1,
+      inserted_at: null,
+      address_updated_at: null,
+      district_code: dc,
+      division_name: parent.division_name || "",
+      subdistrict: rawSub === "Other" ? "" : rawSub,
+      lat: null,
+      lng: null,
+      _isBasePack: true,
+      _readOnly: isExplore,
+    });
+  }
+
+  return { deliveryOffices, postOffices, doByPin };
+}
+
+async function ensureActiveCocoonPacksLoaded(forceRefresh = false) {
+  const dcs =
+    typeof getActiveCocoonDistricts === "function"
+      ? getActiveCocoonDistricts()
+      : [];
+  if (!dcs.length) return false;
+
+  await Promise.all(
+    dcs.map((dc) => loadDistrictPack(dc, { isExplore: false, forceRefresh }))
+  );
+  return true;
+}
+
+// Hybrid Merge:
+// - SUPABASE_ONLY districts (Mirzapur 170, Sonbhadra 184): keeps exact Supabase rows, enriches lat/lng/division/tehsil from pack.
+// - MERGE districts (Varanasi NSH, Prayagraj NSH & rest of India): instant CSV baseline + live Supabase overrides with zero duplicates.
+function rebuildMergedCocoonData() {
+  const dcs =
+    typeof getActiveCocoonDistricts === "function"
+      ? getActiveCocoonDistricts()
+      : [];
+
+  const supDos = Array.isArray(supabaseDeliveryOfficesRaw)
+    ? supabaseDeliveryOfficesRaw
+    : [];
+  const supPos = Array.isArray(supabasePostOfficesRaw)
+    ? supabasePostOfficesRaw
+    : [];
+
+  if (dcs.length === 0) {
+    if (supDos.length > 0) {
+      cachedDeliveryOffices = supDos.map((d) => ({ ...d }));
+      rebuildDeliveryOfficesMaps();
+    }
+    if (supPos.length > 0) {
+      cachedPostOffices = supPos.map((r) => hydratePostOfficeRow({ ...r }));
+    }
+    return;
+  }
+
+  const mergedDos = supDos.map((d) => ({ ...d }));
+  const pinToDo = new Map();
+  for (let i = 0; i < mergedDos.length; i++) {
+    const d = mergedDos[i];
+    if (
+      d &&
+      !d.is_home_hub &&
+      (d.office_type === "HO" || d.office_type === "SO") &&
+      d.pin
+    ) {
+      pinToDo.set(Number(d.pin), d);
+    }
+  }
+
+  // Pass 1: Merge/enrich Delivery Offices from loaded cocoon district packs
+  const expandedByDc = new Map();
+  for (let i = 0; i < dcs.length; i++) {
+    const dc = dcs[i];
+    const pack = loadedDistrictPacksMap.get(dc);
+    if (!pack) continue;
+    const mode = getDistrictBasePackMode(dc);
+    const expanded = expandDistrictPack(pack, { isExplore: false });
+    expandedByDc.set(dc, { mode, expanded });
+
+    for (let j = 0; j < expanded.deliveryOffices.length; j++) {
+      const baseDo = expanded.deliveryOffices[j];
+      const existing = pinToDo.get(baseDo.pin);
+      if (existing) {
+        if (!existing.division_name && baseDo.division_name) {
+          existing.division_name = baseDo.division_name;
+        }
+        if (existing.lat == null && baseDo.lat != null)
+          existing.lat = baseDo.lat;
+        if (existing.lng == null && baseDo.lng != null)
+          existing.lng = baseDo.lng;
+        if (!existing.district_code) existing.district_code = dc;
+      } else if (mode === "MERGE") {
+        mergedDos.push(baseDo);
+        pinToDo.set(baseDo.pin, baseDo);
+      }
+    }
+  }
+
+  cachedDeliveryOffices = mergedDos;
+  rebuildDeliveryOfficesMaps();
+
+  // Pass 2: Hydrate Supabase post_offices & build O(1) override/enrichment indexes
+  const mergedPos = [];
+  const supByPinExact = new Map();
+  const supByPinPhon = new Map();
+  const supVillageCodes = new Set();
+
+  for (let i = 0; i < supPos.length; i++) {
+    const row = hydratePostOfficeRow({ ...supPos[i] });
+    mergedPos.push(row);
+
+    const pinNum = Number(row.Pin);
+    if (Number.isFinite(pinNum) && pinNum > 0) {
+      const exactKey = `${pinNum}|${normalizeExactAddressKey(row.Address)}`;
+      if (!supByPinExact.has(exactKey)) supByPinExact.set(exactKey, row);
+      const pKey = postalPhoneticKey(row.Address);
+      if (pKey) {
+        const phonKey = `${pinNum}|${pKey}`;
+        if (!supByPinPhon.has(phonKey)) supByPinPhon.set(phonKey, row);
+      }
+    }
+    if (row.district_code && row.base_village_code) {
+      supVillageCodes.add(`${row.district_code}|${row.base_village_code}`);
+    }
+  }
+
+  // Pass 3: Enrich matched Supabase rows & append non-overridden MERGE pack rows
+  for (const [dc, { mode, expanded }] of expandedByDc.entries()) {
+    const baseList = expanded.postOffices;
+    for (let j = 0; j < baseList.length; j++) {
+      const bp = baseList[j];
+      const pinNum = Number(bp.Pin);
+      const exactKey = `${pinNum}|${normalizeExactAddressKey(bp.Address)}`;
+      const pKey = postalPhoneticKey(bp.Address);
+      const phonKey = pKey ? `${pinNum}|${pKey}` : "";
+
+      const matched =
+        supByPinExact.get(exactKey) ||
+        (phonKey ? supByPinPhon.get(phonKey) : null) ||
+        null;
+
+      if (matched) {
+        if (!matched.division_name && bp.division_name) {
+          matched.division_name = bp.division_name;
+        }
+        if (!matched.subdistrict && bp.subdistrict) {
+          matched.subdistrict = bp.subdistrict;
+        }
+        if (matched.lat == null && bp.lat != null) matched.lat = bp.lat;
+        if (matched.lng == null && bp.lng != null) matched.lng = bp.lng;
+        if (!matched.base_village_code && bp.base_village_code) {
+          matched.base_village_code = bp.base_village_code;
+        }
+        continue;
+      }
+
+      if (
+        bp.base_village_code &&
+        supVillageCodes.has(`${dc}|${bp.base_village_code}`)
+      ) {
+        continue;
+      }
+
+      if (mode !== "MERGE") continue;
+
+      const resolvedDo = pinToDo.get(pinNum);
+      if (resolvedDo) {
+        bp.office_id = resolvedDo.id;
+        bp.Office = resolvedDo.office_name;
+      }
+      mergedPos.push(bp);
+    }
+  }
+
+  cachedPostOffices = mergedPos;
+  _offlineDbHydrated = cachedPostOffices.length > 0;
+}
+
+async function loadExploreDistrict(districtCode) {
+  const dc = Number(districtCode);
+  if (!Number.isFinite(dc) || dc <= 0) return null;
+
+  const [metaObj, pack] = await Promise.all([
+    ensureIndiaMetaLoaded(false),
+    loadDistrictPack(dc, { isExplore: true }),
+  ]);
+  if (!pack) return null;
+
+  const expanded = expandDistrictPack(pack, { isExplore: true });
+  const distMeta = metaObj?.districts?.find((d) => Number(d.dc) === dc) || {
+    dc,
+    dn: pack.dn,
+    sn: pack.sn,
+    ci: pack.ci,
+    rg: pack.rg,
+  };
+
+  activeExploreDistrictCode = dc;
+  activeExploreDistrictMeta = distMeta;
+  activeExploreDeliveryOffices = expanded.deliveryOffices;
+  activeExplorePostOffices = expanded.postOffices;
+
+  return {
+    meta: distMeta,
+    deliveryOffices: expanded.deliveryOffices,
+    postOffices: expanded.postOffices,
+  };
+}
+
+// --- MERGE DISTRICT WRITE-THROUGH HELPERS (SPARSE AUTO-PROVISIONING) ---
+const _ensureDoInFlightMap = new Map();
+
+function isBasePackDeliveryOffice(officeRec) {
+  if (!officeRec || typeof officeRec !== "object") return false;
+  const idNum = Number(officeRec.id);
+  return Boolean(
+    officeRec._isBasePack || !Number.isFinite(idNum) || idNum <= 0
+  );
+}
+
+function isBasePackRecord(rowOrId) {
+  if (rowOrId === null || rowOrId === undefined) return false;
+  if (typeof rowOrId === "object") {
+    const idNum = Number(rowOrId.id);
+    return Boolean(
+      rowOrId._isBasePack ||
+        (typeof rowOrId.id === "string" && rowOrId.id.startsWith("bp_")) ||
+        !Number.isFinite(idNum) ||
+        idNum <= 0
+    );
+  }
+  const s = String(rowOrId);
+  if (s.startsWith("bp_")) return true;
+  const idNum = Number(s);
+  return !Number.isFinite(idNum) || idNum <= 0;
+}
+
+function applyProvisionedDeliveryOffice(savedOffice, oldSyntheticId = null) {
+  if (!savedOffice || !(Number(savedOffice.id) > 0)) return savedOffice;
+
+  const pinNum = Number(savedOffice.pin || 0);
+  if (oldSyntheticId !== null && oldSyntheticId !== undefined) {
+    cachedDeliveryOffices = cachedDeliveryOffices.filter(
+      (d) =>
+        !(
+          d &&
+          d._isBasePack &&
+          (Number(d.id) === Number(oldSyntheticId) ||
+            (pinNum > 0 && Number(d.pin) === pinNum))
+        )
+    );
+  }
+
+  upsertLocalDeliveryOffice({ ...savedOffice, _isBasePack: false });
+
+  // Re-point any in-memory base-pack rows under the old negative ID to the real office_id
+  if (
+    oldSyntheticId !== null &&
+    oldSyntheticId !== undefined &&
+    Number(oldSyntheticId) !== Number(savedOffice.id) &&
+    Array.isArray(cachedPostOffices)
+  ) {
+    for (let i = 0; i < cachedPostOffices.length; i++) {
+      const r = cachedPostOffices[i];
+      if (r && Number(r.office_id) === Number(oldSyntheticId)) {
+        r.office_id = Number(savedOffice.id);
+        r.Office = savedOffice.office_name;
+        r.Pin = savedOffice.pin;
+      }
+    }
+  }
+
+  if (typeof scheduleSyncMetaCatchup === "function") {
+    scheduleSyncMetaCatchup("delivery_offices");
+  }
+  return getDeliveryOfficeById(savedOffice.id) || savedOffice;
+}
+
+async function ensureDeliveryOfficeProvisioned(officeRecOrName) {
+  const rec =
+    typeof officeRecOrName === "object"
+      ? officeRecOrName
+      : getDeliveryOfficeByName(officeRecOrName);
+  if (!rec) {
+    throw new Error(
+      `Unknown Delivery Office "${
+        typeof officeRecOrName === "string" ? officeRecOrName : ""
+      }".`
+    );
+  }
+  if (!isBasePackDeliveryOffice(rec)) return rec;
+
+  const dc = Number(rec.district_code || 0);
+  const pin = Number(rec.pin || 0);
+  if (!dc || !pin) {
+    throw new Error(
+      `Cannot provision "${rec.office_name}": missing district or PIN.`
+    );
+  }
+
+  const flightKey = `${dc}|${pin}`;
+  if (_ensureDoInFlightMap.has(flightKey)) {
+    return _ensureDoInFlightMap.get(flightKey);
+  }
+
+  const oldSyntheticId = rec.id;
+  const promise = (async () => {
+    try {
+      await ensureSupabaseReady();
+      const { data, error } = await supabaseClient.rpc(
+        "ensure_delivery_office",
+        {
+          p_district_code: dc,
+          p_pin: pin,
+          p_office_name: rec.office_name,
+          p_office_type: rec.office_type || "SO",
+          p_division_name: rec.division_name || null,
+          p_lat: rec.lat ?? null,
+          p_lng: rec.lng ?? null,
+        }
+      );
+      if (error) throw error;
+      if (!data || !(Number(data.id) > 0)) {
+        throw new Error("Could not provision Delivery Office.");
+      }
+      return applyProvisionedDeliveryOffice(data, oldSyntheticId);
+    } finally {
+      _ensureDoInFlightMap.delete(flightKey);
+    }
+  })();
+
+  _ensureDoInFlightMap.set(flightKey, promise);
+  return promise;
+}
+
+async function promoteBasePackPostOffice(rowOrId, targetPriority = null) {
+  const row =
+    typeof rowOrId === "object" && rowOrId !== null
+      ? rowOrId
+      : (cachedPostOffices || []).find((r) => String(r.id) === String(rowOrId));
+  if (!row) throw new Error("Address record not found.");
+  if (!isBasePackRecord(row)) return row;
+  if (typeof isRecordReadOnly === "function" && isRecordReadOnly(row)) {
+    throw new Error("This record is read-only.");
+  }
+
+  const officeRec =
+    getDeliveryOfficeById(row.office_id) || getDeliveryOfficeByName(row.Office);
+  const dc = Number(row.district_code || officeRec?.district_code || 0);
+  const pin = Number(row.Pin || officeRec?.pin || 0);
+  const offName = officeRec?.office_name || row.Office || "";
+  const offType =
+    officeRec?.office_type ||
+    (detectOfficeType(offName) === "HO" ? "HO" : "SO");
+  const prio =
+    targetPriority !== null && targetPriority !== undefined
+      ? Number(targetPriority)
+      : Number(row.priority ?? 0);
+  const oldTempId = String(row.id);
+
+  await ensureSupabaseReady();
+  const { data, error } = await supabaseClient.rpc(
+    "promote_base_pack_post_office",
+    {
+      p_district_code: dc,
+      p_pin: pin,
+      p_office_name: offName,
+      p_office_type: offType,
+      p_address: row.Address,
+      p_base_village_code: row.base_village_code
+        ? Number(row.base_village_code)
+        : null,
+      p_priority: prio,
+      p_division_name: row.division_name || officeRec?.division_name || null,
+      p_lat: row.lat ?? officeRec?.lat ?? null,
+      p_lng: row.lng ?? officeRec?.lng ?? null,
+    }
+  );
+  if (error) throw error;
+  if (!data?.row || !(Number(data.row.id) > 0)) {
+    throw new Error("Could not promote base-pack address.");
+  }
+
+  if (data.office) {
+    applyProvisionedDeliveryOffice(data.office, officeRec?.id);
+  }
+
+  // Remove old synthetic placeholder if still present & upsert live Supabase row
+  const staleIdx = cachedPostOffices.findIndex(
+    (r) => r && String(r.id) === oldTempId
+  );
+  if (staleIdx > -1) {
+    cachedPostOffices.splice(staleIdx, 1);
+    searchIndexMap.delete(oldTempId);
+  }
+
+  upsertLocalPostOffice({
+    ...data.row,
+    _isBasePack: false,
+    subdistrict: row.subdistrict || "",
+    lat: row.lat ?? null,
+    lng: row.lng ?? null,
+  });
+
+  if (typeof scheduleSyncMetaCatchup === "function") {
+    scheduleSyncMetaCatchup("post_offices");
+  }
+
+  return (
+    cachedPostOffices.find((r) => String(r.id) === String(data.row.id)) ||
+    data.row
+  );
+}
+
+async function promoteBasePackPostOfficesBatch(officeRecOrName, items = []) {
+  const rec =
+    typeof officeRecOrName === "object"
+      ? officeRecOrName
+      : getDeliveryOfficeByName(officeRecOrName);
+  if (!rec) throw new Error("Delivery Office not found.");
+  if (!Array.isArray(items) || items.length === 0) {
+    return { office: rec, promotedByTempId: new Map(), promotedRows: [] };
+  }
+
+  const dc = Number(rec.district_code || items[0]?.row?.district_code || 0);
+  const pin = Number(rec.pin || items[0]?.row?.Pin || 0);
+  const payloadItems = items.map(({ row, priority }) => ({
+    temp_id: String(row.id),
+    address: row.Address,
+    base_village_code: row.base_village_code
+      ? Number(row.base_village_code)
+      : null,
+    priority:
+      priority !== null && priority !== undefined
+        ? Number(priority)
+        : Number(row.priority ?? 0),
+  }));
+
+  await ensureSupabaseReady();
+  const { data, error } = await supabaseClient.rpc(
+    "promote_base_pack_post_offices_batch",
+    {
+      p_district_code: dc,
+      p_pin: pin,
+      p_office_name: rec.office_name,
+      p_office_type: rec.office_type || "SO",
+      p_items: payloadItems,
+      p_division_name: rec.division_name || null,
+      p_lat: rec.lat ?? null,
+      p_lng: rec.lng ?? null,
+    }
+  );
+  if (error) throw error;
+
+  const liveOffice = data?.office
+    ? applyProvisionedDeliveryOffice(data.office, rec.id)
+    : rec;
+
+  const srcByTempId = new Map();
+  items.forEach(({ row }) => srcByTempId.set(String(row.id), row));
+
+  const promotedByTempId = new Map();
+  const promotedRows = [];
+  const returnedList = Array.isArray(data?.rows) ? data.rows : [];
+
+  for (let i = 0; i < returnedList.length; i++) {
+    const entry = returnedList[i];
+    const saved = entry?.row;
+    const tempId = String(entry?.temp_id || "");
+    if (!saved || !(Number(saved.id) > 0)) continue;
+
+    const srcRow = srcByTempId.get(tempId);
+    const liveRow = hydratePostOfficeRow({
+      ...serializePostOfficeRow(saved),
+      _isBasePack: false,
+      subdistrict: srcRow?.subdistrict || "",
+      lat: srcRow?.lat ?? null,
+      lng: srcRow?.lng ?? null,
+    });
+
+    const staleIdx = tempId
+      ? cachedPostOffices.findIndex((r) => r && String(r.id) === tempId)
+      : -1;
+    const existingLiveIdx = cachedPostOffices.findIndex(
+      (r) => r && String(r.id) === String(liveRow.id)
+    );
+
+    if (existingLiveIdx > -1) {
+      cachedPostOffices[existingLiveIdx] = liveRow;
+      if (staleIdx > -1 && staleIdx !== existingLiveIdx) {
+        cachedPostOffices.splice(staleIdx, 1);
+      }
+    } else if (staleIdx > -1) {
+      cachedPostOffices[staleIdx] = liveRow;
+    } else {
+      cachedPostOffices.push(liveRow);
+    }
+
+    if (tempId) searchIndexMap.delete(tempId);
+    updateSearchIndexRow(liveRow);
+
+    const rawSlim = serializePostOfficeRow(liveRow);
+    const rawIdx = supabasePostOfficesRaw.findIndex(
+      (r) => String(r.id) === String(rawSlim.id)
+    );
+    if (rawIdx > -1) supabasePostOfficesRaw[rawIdx] = rawSlim;
+    else supabasePostOfficesRaw.push(rawSlim);
+
+    if (tempId) promotedByTempId.set(tempId, liveRow);
+    promotedRows.push(liveRow);
+  }
+
+  persistPostOfficeCache();
+  scheduleLocalUiRefresh();
+  if (typeof scheduleSyncMetaCatchup === "function") {
+    scheduleSyncMetaCatchup("post_offices");
+  }
+
+  return { office: liveOffice, promotedByTempId, promotedRows };
+}
+
 // --- DATA FETCHING & STATS ---
+function isScopedSyncMetaDirty(localMeta, serverMeta, tableName, dcs) {
+  if (!serverMeta) return true;
+  if (Array.isArray(dcs) && dcs.length > 0) {
+    let anyScopedOnServer = false;
+    for (let i = 0; i < dcs.length; i++) {
+      const k = `d:${dcs[i]}:${tableName}`;
+      if (serverMeta[k] !== undefined) {
+        anyScopedOnServer = true;
+        if (localMeta[k] !== serverMeta[k]) return true;
+      }
+    }
+    if (anyScopedOnServer) return false;
+    return localMeta.cocoon_sig !== dcs.join(",");
+  }
+  return (
+    serverMeta[tableName] === undefined ||
+    localMeta[tableName] !== serverMeta[tableName]
+  );
+}
+
+function saveScopedSyncMetaVersions(updatedMeta, serverMeta, tableName, dcs) {
+  if (!serverMeta) return;
+  if (serverMeta[tableName] !== undefined) {
+    updatedMeta[tableName] = serverMeta[tableName];
+  }
+  if (Array.isArray(dcs)) {
+    for (let i = 0; i < dcs.length; i++) {
+      const k = `d:${dcs[i]}:${tableName}`;
+      if (serverMeta[k] !== undefined) {
+        updatedMeta[k] = serverMeta[k];
+      }
+    }
+  }
+}
+
 async function fetchAllPostOffices(forceSync = false, options = {}) {
   const fullRebuild = Boolean(options?.full);
 
@@ -2025,7 +2927,15 @@ async function fetchAllPostOffices(forceSync = false, options = {}) {
     if (cachedPostOffices && cachedPostOffices.length > 0) {
       const runInBg =
         window.requestIdleCallback || ((cb) => setTimeout(cb, 300));
-      runInBg(() => {
+      runInBg(async () => {
+        const dcs = getActiveCocoonDistricts();
+        if (dcs.some((dc) => !loadedDistrictPacksMap.has(dc))) {
+          await ensureActiveCocoonPacksLoaded(false);
+          if (loadedDistrictPacksMap.size > 0) {
+            rebuildMergedCocoonData();
+            initializeSearchAndRender(true);
+          }
+        }
         fetchFromServerBackground(false, false);
         if (navigator.onLine) initRealtimeSync();
       });
@@ -2033,13 +2943,35 @@ async function fetchAllPostOffices(forceSync = false, options = {}) {
     }
 
     loadOfficeStaffFromCache();
+    let localRawRows = null;
     const cachedDataString = localStorage.getItem("dakmitra_offline_db");
     if (cachedDataString) {
       try {
-        cachedPostOffices = JSON.parse(cachedDataString);
-        hydrateAllCachedPostOffices();
-        initializeSearchAndRender();
+        const parsed = JSON.parse(cachedDataString);
+        if (Array.isArray(parsed)) localRawRows = parsed;
+      } catch (e) {
+        console.error("Local cache corrupted, checking IndexedDB.");
+      }
+    }
+    if (!localRawRows && typeof dmCacheGet === "function") {
+      try {
+        const idbRows = await dmCacheGet("supabase_post_offices_v1");
+        if (Array.isArray(idbRows)) localRawRows = idbRows;
+      } catch (_) {}
+    }
 
+    const dcs = getActiveCocoonDistricts();
+    if (dcs.length > 0) {
+      await ensureActiveCocoonPacksLoaded(false);
+    }
+
+    if (localRawRows || loadedDistrictPacksMap.size > 0) {
+      supabasePostOfficesRaw = Array.isArray(localRawRows)
+        ? localRawRows.filter((r) => r && !r._isBasePack)
+        : [];
+      rebuildMergedCocoonData();
+      if (cachedPostOffices.length > 0) {
+        initializeSearchAndRender();
         const runInBg =
           window.requestIdleCallback || ((cb) => setTimeout(cb, 300));
         runInBg(() => {
@@ -2047,8 +2979,6 @@ async function fetchAllPostOffices(forceSync = false, options = {}) {
           if (navigator.onLine) initRealtimeSync();
         });
         return true;
-      } catch (e) {
-        console.error("Cache corrupted, fetching fresh.");
       }
     }
   }
@@ -2078,25 +3008,78 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
     try {
       const localMeta = getLocalSyncMeta();
       const serverMeta = await fetchServerSyncMeta(force);
+      const dcs =
+        typeof getActiveCocoonDistricts === "function"
+          ? getActiveCocoonDistricts()
+          : [];
+      const cocoonSig = dcs.join(",");
+      const cocoonChanged = Boolean(
+        cocoonSig && localMeta.cocoon_sig && localMeta.cocoon_sig !== cocoonSig
+      );
+      const effFullRebuild = fullRebuild || cocoonChanged;
+
+      const updatedMeta = { ...localMeta };
+      if (cocoonSig) updatedMeta.cocoon_sig = cocoonSig;
+
+      // 0. Sync global Hub Routing Bundle (all active hubs, areas, district mappings, Non-TD parents)
+      const needHubRouting =
+        effFullRebuild ||
+        !hubRoutingBundle ||
+        !serverMeta ||
+        serverMeta.hub_routing === undefined ||
+        localMeta.hub_routing !== serverMeta.hub_routing;
+
+      let routingOrPacksChanged = false;
+      if (needHubRouting) {
+        const prevVer = hubRoutingBundle?.version;
+        const ok = await fetchHubRoutingBundleBackground();
+        if (ok) {
+          if (serverMeta && serverMeta.hub_routing !== undefined) {
+            updatedMeta.hub_routing = serverMeta.hub_routing;
+          }
+          if (hubRoutingBundle?.version !== prevVer) {
+            routingOrPacksChanged = true;
+          }
+        }
+      }
+
+      // Ensure static packs for active cocoon districts are loaded into memory/IndexedDB
+      const needPacks =
+        dcs.length > 0 &&
+        (effFullRebuild ||
+          routingOrPacksChanged ||
+          dcs.some((dc) => !loadedDistrictPacksMap.has(dc)));
+      if (needPacks) {
+        await ensureActiveCocoonPacksLoaded(effFullRebuild);
+        routingOrPacksChanged = true;
+      }
+
+      const hasAnyMergeDistrict = dcs.some(
+        (dc) => getDistrictBasePackMode(dc) === "MERGE"
+      );
 
       const hasNormalizedPoCache =
-        cachedPostOffices.length > 0 &&
-        cachedPostOffices.every(
-          (row) =>
-            row &&
-            row.office_id !== undefined &&
-            row.office_id !== null &&
-            Object.prototype.hasOwnProperty.call(row, "inserted_at") &&
-            Object.prototype.hasOwnProperty.call(row, "address_updated_at")
-        );
+        (supabasePostOfficesRaw.length > 0 &&
+          supabasePostOfficesRaw.every(
+            (row) =>
+              row &&
+              row.office_id !== undefined &&
+              row.office_id !== null &&
+              Object.prototype.hasOwnProperty.call(row, "inserted_at") &&
+              Object.prototype.hasOwnProperty.call(row, "address_updated_at")
+          )) ||
+        (hasAnyMergeDistrict &&
+          cocoonSig &&
+          localMeta.cocoon_sig === cocoonSig);
 
       const hasLocalPoCache =
-        Boolean(localStorage.getItem("dakmitra_offline_db")) &&
-        hasNormalizedPoCache;
+        hasNormalizedPoCache &&
+        (Boolean(localMeta.po_cursor) ||
+          Boolean(localStorage.getItem("dakmitra_offline_db")));
       const hasLocalOfficesCache =
         localStorage.getItem(DELIVERY_OFFICES_CACHE_KEY) !== null &&
-        cachedDeliveryOffices.length > 0 &&
-        cachedDeliveryOffices.every(
+        (supabaseDeliveryOfficesRaw.length > 0 || hasAnyMergeDistrict) &&
+        supabaseDeliveryOfficesRaw.every(
           (row) =>
             row && Object.prototype.hasOwnProperty.call(row, "is_home_hub")
         );
@@ -2112,44 +3095,47 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
         localStorage.getItem(PO_DETAILS_CACHE_KEY) !== null;
 
       const needDeliveryOffices =
-        fullRebuild ||
+        effFullRebuild ||
         !hasLocalOfficesCache ||
-        !serverMeta ||
-        serverMeta.delivery_offices === undefined ||
-        localMeta.delivery_offices !== serverMeta.delivery_offices;
+        isScopedSyncMetaDirty(localMeta, serverMeta, "delivery_offices", dcs);
 
       const hardDeleteChanged =
         Boolean(serverMeta) &&
-        serverMeta.post_offices_hard_delete !== undefined &&
-        localMeta.post_offices_hard_delete !==
-          serverMeta.post_offices_hard_delete;
+        (dcs.length > 0
+          ? dcs.some((dc) => {
+              const k = `d:${dc}:post_offices_hard_delete`;
+              return (
+                serverMeta[k] !== undefined && localMeta[k] !== serverMeta[k]
+              );
+            })
+          : serverMeta.post_offices_hard_delete !== undefined &&
+            localMeta.post_offices_hard_delete !==
+              serverMeta.post_offices_hard_delete);
 
       const needPostOffices =
         force ||
-        fullRebuild ||
+        effFullRebuild ||
         hardDeleteChanged ||
         !hasLocalPoCache ||
         !localMeta.po_cursor ||
-        !serverMeta ||
-        serverMeta.post_offices === undefined ||
-        localMeta.post_offices !== serverMeta.post_offices;
+        isScopedSyncMetaDirty(localMeta, serverMeta, "post_offices", dcs);
 
       const needBranchStaff =
-        fullRebuild ||
+        effFullRebuild ||
         !hasLocalBranchStaffCache ||
         !serverMeta ||
         serverMeta.branch_office_staff === undefined ||
         localMeta.branch_office_staff !== serverMeta.branch_office_staff;
 
       const needDupRes =
-        fullRebuild ||
+        effFullRebuild ||
         !hasLocalDupResCache ||
         !serverMeta ||
         serverMeta.duplicate_resolutions === undefined ||
         localMeta.duplicate_resolutions !== serverMeta.duplicate_resolutions;
 
       const needRefIndex =
-        fullRebuild ||
+        effFullRebuild ||
         needPostOffices ||
         !hasLocalRefIndexCache ||
         !serverMeta ||
@@ -2157,22 +3143,20 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
         localMeta.upload_batches !== serverMeta.upload_batches;
 
       const needMnemonics =
-        fullRebuild ||
+        effFullRebuild ||
         !hasLocalMnemonicsCache ||
         !serverMeta ||
         serverMeta.office_mnemonics === undefined ||
         localMeta.office_mnemonics !== serverMeta.office_mnemonics;
 
       const needPoDetails =
-        fullRebuild ||
+        effFullRebuild ||
         !hasLocalPoDetailsCache ||
         !serverMeta ||
         serverMeta.post_office_details === undefined ||
         localMeta.post_office_details !== serverMeta.post_office_details;
 
-      const updatedMeta = { ...localMeta };
-
-      let officesOrPoChanged = false;
+      let officesOrPoChanged = routingOrPacksChanged;
       let refIndexChanged = false;
       let mnemonicsChanged = false;
 
@@ -2186,19 +3170,22 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
           ) {
             officesOrPoChanged = true;
           }
-          if (serverMeta && serverMeta.delivery_offices !== undefined) {
-            updatedMeta.delivery_offices = serverMeta.delivery_offices;
-          }
+          saveScopedSyncMetaVersions(
+            updatedMeta,
+            serverMeta,
+            "delivery_offices",
+            dcs
+          );
         }
       }
 
-      // 2. Sync post_offices: Incremental Delta Sync when cached, Full Sync only on first load / hard-delete / manual Sync
+      // 2. Sync post_offices: Incremental Delta Sync when cached, Full Sync on first load / hard-delete / cocoon switch
       if (needPostOffices) {
         const cursorMs = localMeta.po_cursor
           ? Date.parse(localMeta.po_cursor)
           : NaN;
         const canUseDeltaSync =
-          !fullRebuild &&
+          !effFullRebuild &&
           !hardDeleteChanged &&
           hasLocalPoCache &&
           Number.isFinite(cursorMs) &&
@@ -2213,10 +3200,12 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
           const batchSize = 1000;
 
           while (true) {
-            const { data, error } = await supabaseClient
+            let q = supabaseClient
               .from("post_offices")
               .select(POST_OFFICE_DELTA_SELECT_COLUMNS)
-              .gte("row_updated_at", sinceIso)
+              .gte("row_updated_at", sinceIso);
+            if (dcs.length > 0) q = q.in("district_code", dcs);
+            const { data, error } = await q
               .order("row_updated_at", { ascending: true })
               .order("id", { ascending: true })
               .range(from, from + batchSize - 1);
@@ -2239,8 +3228,8 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
             }
 
             const byId = new Map();
-            for (let i = 0; i < cachedPostOffices.length; i++) {
-              byId.set(String(cachedPostOffices[i].id), i);
+            for (let i = 0; i < supabasePostOfficesRaw.length; i++) {
+              byId.set(String(supabasePostOfficesRaw[i].id), i);
             }
 
             let deltaChanged = false;
@@ -2260,7 +3249,7 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
 
               if (raw.is_deleted === true) {
                 if (existingIdx !== undefined) {
-                  cachedPostOffices[existingIdx] = null;
+                  supabasePostOfficesRaw[existingIdx] = null;
                   byId.delete(idKey);
                   deltaChanged = true;
                 }
@@ -2268,29 +3257,31 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
               }
 
               const slim = serializePostOfficeRow(raw);
-              hydratePostOfficeRow(slim);
 
               if (existingIdx !== undefined) {
-                const prev = cachedPostOffices[existingIdx];
+                const prev = supabasePostOfficesRaw[existingIdx];
                 if (
                   prev.Address !== slim.Address ||
                   Number(prev.office_id) !== Number(slim.office_id) ||
                   Number(prev.priority) !== Number(slim.priority) ||
+                  Number(prev.district_code || 0) !==
+                    Number(slim.district_code || 0) ||
                   prev.inserted_at !== slim.inserted_at ||
                   prev.address_updated_at !== slim.address_updated_at
                 ) {
-                  cachedPostOffices[existingIdx] = slim;
+                  supabasePostOfficesRaw[existingIdx] = slim;
                   deltaChanged = true;
                 }
               } else {
-                byId.set(idKey, cachedPostOffices.length);
-                cachedPostOffices.push(slim);
+                byId.set(idKey, supabasePostOfficesRaw.length);
+                supabasePostOfficesRaw.push(slim);
                 deltaChanged = true;
               }
             }
 
             if (deltaChanged) {
-              cachedPostOffices = cachedPostOffices.filter(Boolean);
+              supabasePostOfficesRaw = supabasePostOfficesRaw.filter(Boolean);
+              rebuildMergedCocoonData();
               persistPostOfficeCache();
               officesOrPoChanged = true;
             }
@@ -2302,10 +3293,12 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
           const batchSize = 1000;
 
           while (true) {
-            const { data, error } = await supabaseClient
+            let q = supabaseClient
               .from("post_offices")
               .select(POST_OFFICE_SELECT_COLUMNS)
-              .eq("is_deleted", false)
+              .eq("is_deleted", false);
+            if (dcs.length > 0) q = q.in("district_code", dcs);
+            const { data, error } = await q
               .order("id", { ascending: true })
               .range(from, from + batchSize - 1);
 
@@ -2317,7 +3310,11 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
             from += batchSize;
           }
 
-          if (allRows.length === 0 && cachedPostOffices.length > 0) {
+          if (
+            allRows.length === 0 &&
+            supabasePostOfficesRaw.length > 0 &&
+            !cocoonChanged
+          ) {
             const { data: sessionData } =
               await supabaseClient.auth.getSession();
             if (!sessionData?.session) {
@@ -2347,24 +3344,35 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
             );
           }
 
-          if (newJson !== oldJson || !hasNormalizedPoCache) {
-            cachedPostOffices = slimRows;
-            hydrateAllCachedPostOffices();
-            _offlineDbHydrated = cachedPostOffices.length > 0;
-            localStorage.setItem("dakmitra_offline_db", newJson);
+          if (
+            newJson !== oldJson ||
+            !hasNormalizedPoCache ||
+            effFullRebuild ||
+            routingOrPacksChanged
+          ) {
+            supabasePostOfficesRaw = slimRows;
+            rebuildMergedCocoonData();
+            persistPostOfficeCache();
             officesOrPoChanged = true;
           }
 
           updatedMeta.po_cursor = maxCursorIso || new Date().toISOString();
         }
 
-        if (serverMeta && serverMeta.post_offices !== undefined) {
-          updatedMeta.post_offices = serverMeta.post_offices;
-        }
-        if (serverMeta && serverMeta.post_offices_hard_delete !== undefined) {
-          updatedMeta.post_offices_hard_delete =
-            serverMeta.post_offices_hard_delete;
-        }
+        saveScopedSyncMetaVersions(
+          updatedMeta,
+          serverMeta,
+          "post_offices",
+          dcs
+        );
+        saveScopedSyncMetaVersions(
+          updatedMeta,
+          serverMeta,
+          "post_offices_hard_delete",
+          dcs
+        );
+      } else if (routingOrPacksChanged) {
+        rebuildMergedCocoonData();
       }
 
       // 3. Sync sparse branch_office_staff (~293 rows instead of 4,556)
@@ -2473,12 +3481,14 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
 
 // --- SMART 3-DIGIT PIN SUFFIX & DELIVERY OFFICE INDEX ---
 let pinSuffixToOfficeMap = new Map();
+let pinSuffixToOfficesMap = new Map();
 let cachedDeliveryOfficesSummary = [];
 window.activeCleanSearchQuery = "";
 window.activeSmartOfficeFilter = null;
 
 function buildPinSuffixIndex() {
   pinSuffixToOfficeMap.clear();
+  pinSuffixToOfficesMap.clear();
   cachedDeliveryOfficesSummary = [];
   if (!cachedPostOffices || cachedPostOffices.length === 0) return;
 
@@ -2504,16 +3514,12 @@ function buildPinSuffixIndex() {
       : "";
     if (!rawOffice) continue;
 
-    if (pinStr.length === 6 && /^\d{6}$/.test(pinStr)) {
-      const suffix = pinStr.slice(-3);
-      if (!pinSuffixToOfficeMap.has(suffix)) {
-        pinSuffixToOfficeMap.set(suffix, rawOffice);
-      }
-    }
-
     const key = normalizeOfficeKey(rawOffice);
     entry = officesMap.get(key);
     if (!entry) {
+      const doRec =
+        getDeliveryOfficeById(row.office_id) ||
+        getDeliveryOfficeByName(rawOffice);
       entry = {
         office: rawOffice,
         officeLower: rawOffice.toLowerCase(),
@@ -2522,6 +3528,11 @@ function buildPinSuffixIndex() {
         officeSkeleton: postalPhoneticSkeleton(rawOffice),
         pin: pinStr,
         pinLower: pinStr.toLowerCase(),
+        district_code:
+          Number(row.district_code || doRec?.district_code || 0) || null,
+        division_name: row.division_name || doRec?.division_name || "",
+        lat: doRec?.lat ?? null,
+        lng: doRec?.lng ?? null,
         count: 0,
       };
       officesMap.set(key, entry);
@@ -2534,7 +3545,7 @@ function buildPinSuffixIndex() {
     if (fastKey) fastOfficeLookup.set(fastKey, entry);
   }
 
-  // Include Home Hubs (e.g. Mirzapur ICH with 0 addresses) so staff can search & open their Staff card
+  // Include Home Hubs & zero-address Delivery Offices in active cocoon
   if (Array.isArray(cachedDeliveryOffices)) {
     for (let i = 0; i < cachedDeliveryOffices.length; i++) {
       const d = cachedDeliveryOffices[i];
@@ -2544,7 +3555,8 @@ function buildPinSuffixIndex() {
       if (
         !d.is_home_hub &&
         d.office_type !== "ICH" &&
-        d.office_type !== "NSH"
+        d.office_type !== "NSH" &&
+        !d._isBasePack
       ) {
         continue;
       }
@@ -2557,6 +3569,10 @@ function buildPinSuffixIndex() {
         officeSkeleton: postalPhoneticSkeleton(d.office_name),
         pin: pinStr,
         pinLower: pinStr.toLowerCase(),
+        district_code: Number(d.district_code || 0) || null,
+        division_name: d.division_name || "",
+        lat: d.lat ?? null,
+        lng: d.lng ?? null,
         count: 0,
         isHomeHub: Boolean(d.is_home_hub),
       });
@@ -2564,6 +3580,26 @@ function buildPinSuffixIndex() {
   }
 
   cachedDeliveryOfficesSummary = Array.from(officesMap.values());
+
+  // Build 3-digit PIN suffix map: auto-filter only when suffix is unique inside active cocoon
+  for (let i = 0; i < cachedDeliveryOfficesSummary.length; i++) {
+    const item = cachedDeliveryOfficesSummary[i];
+    if (item.isHomeHub) continue;
+    if (item.pin && /^\d{6}$/.test(item.pin)) {
+      const suffix = item.pin.slice(-3);
+      let list = pinSuffixToOfficesMap.get(suffix);
+      if (!list) {
+        list = [];
+        pinSuffixToOfficesMap.set(suffix, list);
+      }
+      if (!list.includes(item.office)) list.push(item.office);
+    }
+  }
+  pinSuffixToOfficesMap.forEach((list, suffix) => {
+    if (list.length === 1) {
+      pinSuffixToOfficeMap.set(suffix, list[0]);
+    }
+  });
 }
 
 // --- CACHED FUSE.JS INSTANCES & DEFAULT SORTED LISTS ---
@@ -2992,8 +4028,23 @@ let uiRefreshTimer = null;
 
 function persistPostOfficeCache() {
   try {
-    const slimRows = cachedPostOffices.map(serializePostOfficeRow);
-    localStorage.setItem("dakmitra_offline_db", JSON.stringify(slimRows));
+    const liveSource =
+      Array.isArray(supabasePostOfficesRaw) &&
+      (supabasePostOfficesRaw.length > 0 || loadedDistrictPacksMap.size > 0)
+        ? supabasePostOfficesRaw
+        : (cachedPostOffices || []).filter((r) => r && !r._isBasePack);
+    const slimRows = liveSource.map(serializePostOfficeRow);
+    if (typeof dmCacheSet === "function") {
+      dmCacheSet("supabase_post_offices_v1", slimRows);
+    }
+    try {
+      const json = JSON.stringify(slimRows);
+      if (json.length < 2400000) {
+        localStorage.setItem("dakmitra_offline_db", json);
+      } else {
+        localStorage.removeItem("dakmitra_offline_db");
+      }
+    } catch (_) {}
     _offlineDbHydrated = cachedPostOffices.length > 0;
     scheduleBootSnapshotSave();
   } catch (e) {
@@ -3082,11 +4133,13 @@ function upsertLocalPostOffice(row) {
   const idx = cachedPostOffices.findIndex(
     (r) => String(r.id) === String(slimIncoming.id)
   );
+  let savedRow = null;
   if (idx > -1) {
     const prevRow = cachedPostOffices[idx];
     const mergedRow = {
       ...prevRow,
       ...slimIncoming,
+      _isBasePack: false,
       inserted_at:
         "inserted_at" in row ? slimIncoming.inserted_at : prevRow.inserted_at,
       address_updated_at:
@@ -3118,17 +4171,53 @@ function upsertLocalPostOffice(row) {
       mergedRow.priority = 0;
     }
     cachedPostOffices[idx] = mergedRow;
+    savedRow = mergedRow;
     updateSearchIndexRow(cachedPostOffices[idx]);
   } else {
     const newRow = hydratePostOfficeRow({
       ...slimIncoming,
+      _isBasePack: false,
       priority: "priority" in row ? slimIncoming.priority : 0,
       inserted_at: slimIncoming.inserted_at ?? new Date().toISOString(),
       address_updated_at:
         "address_updated_at" in row ? slimIncoming.address_updated_at : null,
     });
-    cachedPostOffices.push(newRow);
+    // Replace matching base-pack placeholder row in MERGE districts so no duplicate appears
+    const pinNum = Number(newRow.Pin);
+    const newExact = normalizeExactAddressKey(newRow.Address);
+    const newPhon = postalPhoneticKey(newRow.Address);
+    const bpIdx = cachedPostOffices.findIndex(
+      (r) =>
+        r &&
+        r._isBasePack &&
+        Number(r.Pin) === pinNum &&
+        ((newRow.base_village_code &&
+          Number(r.base_village_code) === Number(newRow.base_village_code)) ||
+          normalizeExactAddressKey(r.Address) === newExact ||
+          (newPhon && postalPhoneticKey(r.Address) === newPhon))
+    );
+    if (bpIdx > -1) {
+      const bp = cachedPostOffices[bpIdx];
+      if (!newRow.subdistrict && bp.subdistrict)
+        newRow.subdistrict = bp.subdistrict;
+      if (newRow.lat == null && bp.lat != null) newRow.lat = bp.lat;
+      if (newRow.lng == null && bp.lng != null) newRow.lng = bp.lng;
+      searchIndexMap.delete(String(bp.id));
+      cachedPostOffices[bpIdx] = newRow;
+    } else {
+      cachedPostOffices.push(newRow);
+    }
+    savedRow = newRow;
     updateSearchIndexRow(newRow);
+  }
+
+  if (savedRow && !savedRow._isBasePack) {
+    const rawSlim = serializePostOfficeRow(savedRow);
+    const rawIdx = supabasePostOfficesRaw.findIndex(
+      (r) => String(r.id) === String(rawSlim.id)
+    );
+    if (rawIdx > -1) supabasePostOfficesRaw[rawIdx] = rawSlim;
+    else supabasePostOfficesRaw.push(rawSlim);
   }
 
   persistPostOfficeCache();
@@ -3137,6 +4226,10 @@ function upsertLocalPostOffice(row) {
 
 function removeLocalPostOffice(id) {
   if (id === undefined || id === null) return;
+
+  supabasePostOfficesRaw = supabasePostOfficesRaw.filter(
+    (r) => String(r.id) !== String(id)
+  );
 
   const beforeLen = cachedPostOffices.length;
   cachedPostOffices = cachedPostOffices.filter(
