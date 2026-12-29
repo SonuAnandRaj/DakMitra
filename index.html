@@ -6530,10 +6530,10 @@
                         <strong>Settings</strong>; jump straight to
                         <strong>Learn</strong> from the bottom bar; drag right
                         from your avatar to open the sidebar and swipe left to
-                        close it; tap <strong>↺</strong> beside the bottom bar
-                        to reset or scroll back to top; swipe firmly left/right
-                        to switch bottom tabs; press Android Back to close
-                        bottom sheets cleanly.
+                        close it; tap the active bottom tab once it morphs to
+                        <strong>↺ Reset</strong> to reset or scroll back to top;
+                        swipe firmly left/right to switch bottom tabs; press
+                        Android Back to close bottom sheets cleanly.
                       </p>
                     </div>
                   </div>
@@ -9672,7 +9672,7 @@
               type="button"
               class="bottom-nav-item"
               id="bottom-nav-learn"
-              onclick="switchDashboardView('learn')"
+              onclick="handleBottomNavTabTap('learn')"
             >
               <span class="bottom-nav-icon" aria-hidden="true">
                 <svg
@@ -9686,6 +9686,20 @@
                   <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
                   <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"></path>
                 </svg>
+                <svg
+                  class="bottom-nav-reset-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M3 12a9 9 0 1 0 9-9c-2.52 0-4.93 1-6.74 2.74L3 8"
+                  ></path>
+                  <polyline points="3 3 3 8 8 8"></polyline>
+                </svg>
               </span>
               <span class="bottom-nav-label">Learn</span>
             </button>
@@ -9694,7 +9708,7 @@
               type="button"
               class="bottom-nav-item"
               id="bottom-nav-directory"
-              onclick="switchDashboardView('directory')"
+              onclick="handleBottomNavTabTap('directory')"
             >
               <span class="bottom-nav-icon" aria-hidden="true">
                 <svg
@@ -9708,6 +9722,20 @@
                   <path
                     d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
                   ></path>
+                </svg>
+                <svg
+                  class="bottom-nav-reset-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M3 12a9 9 0 1 0 9-9c-2.52 0-4.93 1-6.74 2.74L3 8"
+                  ></path>
+                  <polyline points="3 3 3 8 8 8"></polyline>
                 </svg>
               </span>
               <span class="bottom-nav-label">Directory</span>
@@ -9741,7 +9769,7 @@
               type="button"
               class="bottom-nav-item"
               id="bottom-nav-approvals"
-              onclick="switchDashboardView('approvals')"
+              onclick="handleBottomNavTabTap('approvals')"
             >
               <span class="bottom-nav-icon" aria-hidden="true">
                 <svg
@@ -9760,6 +9788,20 @@
                   <line x1="16" y1="17" x2="8" y2="17"></line>
                   <polyline points="10 9 9 9 8 9"></polyline>
                 </svg>
+                <svg
+                  class="bottom-nav-reset-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M3 12a9 9 0 1 0 9-9c-2.52 0-4.93 1-6.74 2.74L3 8"
+                  ></path>
+                  <polyline points="3 3 3 8 8 8"></polyline>
+                </svg>
                 <b
                   id="bottom-approvals-badge"
                   class="bottom-nav-badge hidden"
@@ -9774,7 +9816,7 @@
               type="button"
               class="bottom-nav-item"
               id="bottom-nav-upload"
-              onclick="switchDashboardView('upload')"
+              onclick="handleBottomNavTabTap('upload')"
             >
               <span class="bottom-nav-icon" aria-hidden="true">
                 <svg
@@ -9789,33 +9831,24 @@
                   <polyline points="17 8 12 3 7 8"></polyline>
                   <line x1="12" y1="3" x2="12" y2="15"></line>
                 </svg>
+                <svg
+                  class="bottom-nav-reset-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M3 12a9 9 0 1 0 9-9c-2.52 0-4.93 1-6.74 2.74L3 8"
+                  ></path>
+                  <polyline points="3 3 3 8 8 8"></polyline>
+                </svg>
               </span>
               <span class="bottom-nav-label">Upload</span>
             </button>
           </nav>
-
-          <button
-            type="button"
-            id="dock-reset-page-btn"
-            class="dock-reset-btn"
-            onclick="resetCurrentView()"
-            title="Reset Page to Default"
-            aria-label="Reset current page to default state"
-            aria-hidden="true"
-            tabindex="-1"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M3 12a9 9 0 1 0 9-9c-2.52 0-4.93 1-6.74 2.74L3 8"></path>
-              <polyline points="3 3 3 8 8 8"></polyline>
-            </svg>
-          </button>
         </div>
       </main>
       <!-- This is your existing closing main tag -->

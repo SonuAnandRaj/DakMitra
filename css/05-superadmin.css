@@ -855,11 +855,6 @@ body.keyboard-open .sa-bulk-action-bar {
   display: none;
 }
 
-body:has(#sa-bulk-action-bar:not(.hidden)) #dock-reset-page-btn {
-  opacity: 0;
-  pointer-events: none;
-}
-
 .sa-bulk-bar-head {
   display: flex;
   align-items: center;

@@ -1398,72 +1398,60 @@ input[type="search"]::-webkit-search-results-decoration {
   pointer-events: none;
 }
 
-/* Translucent Frosted M3 Squircle Reset / Back-to-Top Mini-FAB */
-.dock-reset-btn {
+/* Active Bottom-Nav Tab Morph -> ↺ Reset Mode */
+.bottom-nav-item:not(.is-search-center) .bottom-nav-icon > svg {
+  transition: transform 0.26s var(--dm-ease-spring), opacity 0.18s ease,
+    stroke-width 0.2s ease;
+}
+
+.bottom-nav-item:not(.is-search-center) .bottom-nav-reset-icon {
   position: absolute;
-  right: 14px;
-  bottom: calc(100% + 14px);
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border-radius: 14px;
-  border: 1px solid var(--dm-border-tint);
-  background: rgba(255, 255, 255, 0.68);
-  color: var(--primary);
-  backdrop-filter: blur(8px) saturate(140%);
-  -webkit-backdrop-filter: blur(8px) saturate(140%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
+  inset: 0;
+  margin: auto;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(10px) scale(0.75) rotate(-35deg);
-  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.65);
-  transition: opacity 0.2s ease, transform 0.3s var(--dm-ease-spring),
-    background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  transform: scale(0.55) rotate(-75deg);
 }
 
-.bottom-dock.has-reset .dock-reset-btn {
+.bottom-nav-item.active.is-reset-mode:not(.is-search-center)
+  .bottom-nav-icon
+  > svg:not(.bottom-nav-reset-icon) {
+  opacity: 0;
+  transform: scale(0.55) rotate(45deg);
+}
+
+.bottom-nav-item.active.is-reset-mode:not(.is-search-center)
+  .bottom-nav-reset-icon {
   opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0) scale(1) rotate(0deg);
+  transform: scale(1.04) rotate(0deg);
 }
 
-.dock-reset-btn svg {
-  width: 19px;
-  height: 19px;
-  flex-shrink: 0;
-  transition: transform 0.36s var(--dm-ease-smooth);
-}
-
-[data-theme="dark"] .dock-reset-btn {
-  background: rgba(17, 24, 39, 0.62);
-  border-color: var(--dm-border-tint);
-  box-shadow: 0 10px 22px -6px rgba(0, 0, 0, 0.6),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .bottom-dock.has-reset .dock-reset-btn:hover {
-    background: rgba(79, 70, 229, 0.14);
-    border-color: var(--primary);
-    transform: translateY(-2px) scale(1.04);
+@keyframes dmBottomResetSpin {
+  from {
+    transform: scale(1.04) rotate(0deg);
   }
-
-  [data-theme="dark"] .bottom-dock.has-reset .dock-reset-btn:hover {
-    background: rgba(129, 140, 248, 0.2);
-    border-color: var(--primary);
+  to {
+    transform: scale(1.04) rotate(-360deg);
   }
 }
 
-.bottom-dock.has-reset .dock-reset-btn:active {
-  transform: scale(0.92) rotate(-18deg);
+.bottom-nav-item.active.is-reset-mode.is-reset-spinning:not(.is-search-center)
+  .bottom-nav-reset-icon {
+  animation: dmBottomResetSpin 0.36s var(--dm-ease-smooth);
 }
 
-.dock-reset-btn.is-spinning svg {
-  transform: rotate(-360deg);
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav-item:not(.is-search-center) .bottom-nav-reset-icon,
+  .bottom-nav-item.active.is-reset-mode:not(.is-search-center)
+    .bottom-nav-icon
+    > svg:not(.bottom-nav-reset-icon) {
+    transform: none;
+  }
+
+  .bottom-nav-item.active.is-reset-mode.is-reset-spinning:not(.is-search-center)
+    .bottom-nav-reset-icon {
+    animation: none;
+  }
 }
 
 /* --- MAIN CONTENT CONTAINER & VIEWS --- */

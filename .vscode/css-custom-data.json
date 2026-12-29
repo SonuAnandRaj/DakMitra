@@ -1,0 +1,10 @@
+{
+  "version": 1.1,
+  "properties": [
+    {
+      "name": "vector-effect",
+      "description": "Specifies the vector effect to use on an SVG element.",
+      "values": [{ "name": "none" }, { "name": "non-scaling-stroke" }]
+    }
+  ]
+}

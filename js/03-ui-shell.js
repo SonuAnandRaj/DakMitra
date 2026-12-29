@@ -1231,10 +1231,21 @@ function switchDashboardView(viewId) {
     window.lastDashboardView = prevViewId;
   }
 
+  if (_resetSpinTimer !== null) {
+    clearTimeout(_resetSpinTimer);
+    _resetSpinTimer = null;
+  }
+
   document
     .querySelectorAll(".view-section, .sidebar-menu-item, .bottom-nav-item")
     .forEach((el) => {
       el.classList.remove("active");
+      if (
+        el.classList.contains("bottom-nav-item") &&
+        !el.classList.contains("is-search-center")
+      ) {
+        clearBottomNavResetMode(el);
+      }
     });
 
   const activeViewEl = document.getElementById("view-" + viewId);
@@ -1555,6 +1566,24 @@ function handleBottomNavSearchTap() {
 
   if (navigator.vibrate) navigator.vibrate(15);
 }
+
+function handleBottomNavTabTap(viewId) {
+  const btn = document.getElementById("bottom-nav-" + viewId);
+  if (btn?.classList.contains("is-reset-spinning")) return;
+
+  const isCurrentTab = getActiveResetViewId() === viewId;
+  if (
+    isCurrentTab &&
+    RESET_TAB_VIEWS.has(viewId) &&
+    btn?.classList.contains("is-reset-mode")
+  ) {
+    resetCurrentView();
+    return;
+  }
+
+  switchDashboardView(viewId);
+}
+window.handleBottomNavTabTap = handleBottomNavTabTap;
 
 function registerLazyAction(fnName, scriptPath, viewToMount = null) {
   if (typeof window[fnName] === "function") return;
@@ -4109,7 +4138,11 @@ function filterHelpGuide(resetScroll = false) {
   function setDockPreviewTab(viewId, haptic = false) {
     if (!viewId) return;
     document.querySelectorAll(".bottom-nav-item").forEach((btn) => {
-      btn.classList.toggle("active", btn.id === "bottom-nav-" + viewId);
+      const isTarget = btn.id === "bottom-nav-" + viewId;
+      btn.classList.toggle("active", isTarget);
+      if (!isTarget && !btn.classList.contains("is-search-center")) {
+        clearBottomNavResetMode(btn);
+      }
     });
     updateAppBarHeader(viewId);
     if (haptic && navigator.vibrate) navigator.vibrate(10);
@@ -4224,7 +4257,10 @@ function filterHelpGuide(resetScroll = false) {
       clearElementSwipeStyles(drag.neighborEl);
       containerEl.classList.remove("dm-swipe-gesturing");
       drag = null;
-      if (hadPreviewSwap) setDockPreviewTab(restoreId, false);
+      if (hadPreviewSwap) {
+        setDockPreviewTab(restoreId, false);
+        scheduleSyncPageResetButton();
+      }
     }
   }
 
@@ -4299,6 +4335,7 @@ function filterHelpGuide(resetScroll = false) {
         switchDashboardView(commitViewId);
       } else {
         setDockPreviewTab(st.activeId, false);
+        scheduleSyncPageResetButton();
       }
     };
 
@@ -5302,7 +5339,40 @@ function openNativeDatePicker(inputEl) {
 window.openNativeDatePicker = openNativeDatePicker;
 
 // --- CONTEXTUAL IN-PLACE PAGE RESET CONTROLLER ---
+const RESET_TAB_VIEWS = new Set(["directory", "approvals", "learn", "upload"]);
 let _pageResetSyncRaf = null;
+let _resetSpinTimer = null;
+
+function captureBottomNavDefaults(btn) {
+  if (!btn || btn.dataset.resetDefaultsSaved === "1") return;
+  const labelEl = btn.querySelector(".bottom-nav-label");
+  btn.dataset.defaultLabel =
+    btn.dataset.defaultLabel || labelEl?.textContent?.trim() || "";
+  btn.dataset.defaultTitle =
+    btn.getAttribute("title") || btn.dataset.defaultLabel;
+  btn.dataset.defaultAriaLabel =
+    btn.getAttribute("aria-label") || btn.dataset.defaultLabel;
+  btn.dataset.resetDefaultsSaved = "1";
+}
+
+function clearBottomNavResetMode(btn) {
+  if (!btn) return;
+  captureBottomNavDefaults(btn);
+  const labelEl = btn.querySelector(".bottom-nav-label");
+  const defaultLabel = btn.dataset.defaultLabel || "";
+  const wasReset = btn.classList.contains("is-reset-mode");
+  btn.classList.remove("is-reset-mode", "is-reset-spinning");
+  if (labelEl && defaultLabel && labelEl.textContent !== defaultLabel) {
+    labelEl.textContent = defaultLabel;
+  }
+  if (wasReset) {
+    btn.title = btn.dataset.defaultTitle || defaultLabel;
+    btn.setAttribute(
+      "aria-label",
+      btn.dataset.defaultAriaLabel || defaultLabel
+    );
+  }
+}
 
 function getActiveResetViewId() {
   return (
@@ -6039,20 +6109,43 @@ function getActiveViewDirtyFlag(viewId) {
 }
 
 function syncPageResetButton() {
-  const dock = document.getElementById("bottom-dock");
-  const btn = document.getElementById("dock-reset-page-btn");
-  if (!dock || !btn) return;
-
   const viewId = getActiveResetViewId();
+  const canMorph = RESET_TAB_VIEWS.has(viewId);
+  const activeBtn = canMorph
+    ? document.getElementById("bottom-nav-" + viewId)
+    : null;
+
+  document
+    .querySelectorAll(".bottom-nav-item:not(.is-search-center)")
+    .forEach((btn) => {
+      captureBottomNavDefaults(btn);
+      if (btn !== activeBtn) {
+        clearBottomNavResetMode(btn);
+      }
+    });
+
+  if (!activeBtn || !activeBtn.classList.contains("active")) {
+    if (activeBtn) clearBottomNavResetMode(activeBtn);
+    return;
+  }
+
+  // Keep reset visuals intact until the spin animation completes
+  if (activeBtn.classList.contains("is-reset-spinning")) return;
+
   const dirty = getActiveViewDirtyFlag(viewId);
   const scrolled = isActiveViewScrolled(viewId);
-  const show = dirty || scrolled;
+  if (!dirty && !scrolled) {
+    clearBottomNavResetMode(activeBtn);
+    return;
+  }
 
-  dock.classList.toggle("has-reset", show);
-  btn.setAttribute("aria-hidden", show ? "false" : "true");
-  btn.tabIndex = show ? 0 : -1;
-  btn.title = dirty ? "Reset Page to Default" : "Back to Top";
-  btn.setAttribute(
+  const labelEl = activeBtn.querySelector(".bottom-nav-label");
+  activeBtn.classList.add("is-reset-mode");
+  if (labelEl && labelEl.textContent !== "Reset") {
+    labelEl.textContent = "Reset";
+  }
+  activeBtn.title = dirty ? "Reset Page to Default" : "Back to Top";
+  activeBtn.setAttribute(
     "aria-label",
     dirty ? "Reset current page to default state" : "Scroll back to top"
   );
@@ -6099,15 +6192,23 @@ function finalizeViewReset(viewId, scrollOnly = false) {
     }
   }
 
-  const btn = document.getElementById("dock-reset-page-btn");
-  if (btn) {
-    btn.classList.add("is-spinning");
-    setTimeout(
+  const btn = RESET_TAB_VIEWS.has(viewId)
+    ? document.getElementById("bottom-nav-" + viewId)
+    : null;
+  if (btn && btn.classList.contains("active")) {
+    if (_resetSpinTimer !== null) clearTimeout(_resetSpinTimer);
+    captureBottomNavDefaults(btn);
+    btn.classList.add("is-reset-mode");
+    btn.classList.remove("is-reset-spinning");
+    void btn.offsetWidth;
+    btn.classList.add("is-reset-spinning");
+    _resetSpinTimer = setTimeout(
       () => {
-        btn.classList.remove("is-spinning");
+        _resetSpinTimer = null;
+        btn.classList.remove("is-reset-spinning");
         syncPageResetButton();
       },
-      scrollOnly ? 340 : 260
+      scrollOnly ? 380 : 360
     );
   } else {
     syncPageResetButton();
@@ -6173,7 +6274,6 @@ function resetCurrentView() {
 
 (function initPageResetAutoSync() {
   const dashboardEl = document.getElementById("dashboard-view");
-  const dockEl = document.getElementById("bottom-dock");
   const lastScrolledPast = new WeakMap();
   const onInteraction = () => {
     if (!dashboardEl || dashboardEl.classList.contains("hidden")) return;
@@ -6190,7 +6290,13 @@ function resetCurrentView() {
       if (!(t instanceof Element) || !dashboardEl.contains(t)) return;
       const past = t.scrollTop > 40;
       if (past) {
-        if (dockEl?.classList.contains("has-reset")) {
+        const activeId = getActiveResetViewId();
+        if (
+          !RESET_TAB_VIEWS.has(activeId) ||
+          document
+            .getElementById("bottom-nav-" + activeId)
+            ?.classList.contains("is-reset-mode")
+        ) {
           lastScrolledPast.set(t, true);
           return;
         }
