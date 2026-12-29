@@ -3431,10 +3431,19 @@ function readPersistentAiCache() {
   }
 }
 
-function getCachedAiEstimation(query) {
-  const key = String(query || "")
+function getAiCacheKey(query) {
+  const q = String(query || "")
     .trim()
     .toLowerCase();
+  if (!q) return "";
+  const hubPrefix = String(activeCocoon?.hub_code || "MZP")
+    .trim()
+    .toUpperCase();
+  return `${hubPrefix}:${q}`;
+}
+
+function getCachedAiEstimation(query) {
+  const key = getAiCacheKey(query);
   if (!key) return null;
 
   if (Array.isArray(aiMemoryCache[key]) && aiMemoryCache[key].length > 0) {
@@ -3456,9 +3465,7 @@ function getCachedAiEstimation(query) {
 }
 
 function setCachedAiEstimation(query, results) {
-  const key = String(query || "")
-    .trim()
-    .toLowerCase();
+  const key = getAiCacheKey(query);
   if (!key || !Array.isArray(results) || results.length === 0) return;
 
   aiMemoryCache[key] = results;
