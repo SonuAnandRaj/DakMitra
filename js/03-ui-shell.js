@@ -6206,11 +6206,11 @@ function resetCurrentView() {
 
 // --- NATIVE ANDROID OVERSCROLL STRETCH (MAIN APP VIEWS) ---
 (function initOverscrollStretch() {
-  const MAX_STRETCH = 0.115; // Responsive Android 12+ ~11.5% max vertical stretch
-  const RESISTANCE = 210;
+  const MAX_STRETCH = 0.08; // Responsive Android 12+ ~8% max vertical stretch
+  const RESISTANCE = 250;
   const DEADZONE_PX = 8;
   const HAPTIC_THRESHOLD_PX = 18;
-  const RELEASE_MS = 540;
+  const RELEASE_MS = 450;
 
   const CONTAINER_SELECTOR = Array.from(
     new Set(Object.values(VIEW_SCROLL_CONTAINERS).flat().concat(["#auth-view"]))
