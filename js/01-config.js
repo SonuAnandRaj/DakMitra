@@ -3,12 +3,35 @@
 // =========================================================
 
 // --- CENTRAL APP VERSION CONTROL ---
-const APP_VERSION = "1.4.0"; // <-- Change ONLY this when releasing a new version
-const APP_BUILD_CODE = "107"; // <-- Increment for each build (e.g., 101, 102)
+const APP_VERSION = "1.5.0"; // <-- Change ONLY this when releasing a new version
+const APP_BUILD_CODE = "108"; // <-- Increment for each build (e.g., 101, 102)
 const CHANGELOG_SEEN_KEY = "dakmitra_last_seen_changelog";
 
 // Add newest release at the top whenever APP_VERSION is bumped
 const APP_CHANGELOG = [
+  {
+    version: "1.5.0",
+    date: "30 Dec 2026",
+    title: "RMS Duty Orientation, Parcel Forwarding & District Filters",
+    items: [
+      {
+        type: "new",
+        text: "Added RMS-based office assignment for Sorting Assistants & MTS, plus a 1-tap offline Duty Branch switcher to orient the app between Mail (NSH/ICH) and Parcel Hub (PH) duties.",
+      },
+      {
+        type: "new",
+        text: "Added All-India Forwarding lookup with a Mail (NSH/ICH) & Parcel (PH) stream toggle, Non-TD routing rules, 3-letter hub codes, and Read-Only All-India District Explore.",
+      },
+      {
+        type: "new",
+        text: "Added multi-selectable individual district filter pills in Search right alongside Local, Forwarding, and Explore.",
+      },
+      {
+        type: "improved",
+        text: "Upgraded user avatars across lists and profiles to display earned Level Crests automatically when no profile photo is set.",
+      },
+    ],
+  },
   {
     version: "1.4.0",
     date: "26 Dec 2026",
