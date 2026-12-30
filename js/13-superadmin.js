@@ -38,6 +38,7 @@ const saState = {
   usageInactiveOpen: false,
   hubStreamFilter: "ALL",
   expandedHubId: null,
+  expandedRmsKey: null,
   hubsLoaded: false,
 };
 
@@ -77,6 +78,7 @@ function resetSuperadminState() {
   saState.usageInactiveOpen = false;
   saState.hubStreamFilter = "ALL";
   saState.expandedHubId = null;
+  saState.expandedRmsKey = null;
   saState.hubsLoaded = false;
   document.getElementById("sidebar-superadmin-badge")?.classList.add("hidden");
   document.getElementById("nav-superadmin")?.classList.add("hidden");
@@ -4347,8 +4349,18 @@ function applyFreshHubRoutingBundle(bundle) {
   if (typeof setHubRoutingBundle === "function") {
     setHubRoutingBundle(bundle);
   }
+  if (typeof signupOfficesCache !== "undefined") {
+    signupOfficesCache = [];
+  }
   if (typeof renderSearchScopeBar === "function") {
     renderSearchScopeBar();
+  }
+  if (navigator.onLine && typeof fetchBootState === "function") {
+    fetchBootState().then(() => {
+      if (typeof renderDutyOrientationUI === "function") {
+        renderDutyOrientationUI();
+      }
+    });
   }
   updateSuperadminHubsHeaderUI();
   renderSuperadminHubsList();
@@ -4437,6 +4449,193 @@ function toggleSuperadminHubCard(hubId) {
   if (navigator.vibrate) navigator.vibrate(14);
 }
 
+function toggleSuperadminRmsCard(rmsKey) {
+  const target = String(rmsKey || "");
+  saState.expandedRmsKey = saState.expandedRmsKey === target ? null : target;
+  document
+    .querySelectorAll("#sa-hubs-list .sa-user-item[data-sa-rms]")
+    .forEach((card) => {
+      const isOpen =
+        card.getAttribute("data-sa-rms") === saState.expandedRmsKey;
+      card.classList.toggle("is-expanded", isOpen);
+      const head = card.querySelector(".sa-user-head");
+      if (head) head.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    });
+  if (navigator.vibrate) navigator.vibrate(14);
+}
+
+function saJumpToHubCard(hubId) {
+  saState.expandedHubId = Number(hubId);
+  setSuperadminHubStream("ALL");
+}
+
+function renderSuperadminRmsList(listEl, hubs, areas, areaDistricts, q) {
+  const groupsMap = new Map();
+  hubs.forEach((h) => {
+    const rmsName = String(h.rms || "").trim() || "Unassigned RMS";
+    const rmsKey = rmsName.toLowerCase();
+    let grp = groupsMap.get(rmsKey);
+    if (!grp) {
+      grp = {
+        key: rmsKey,
+        name: rmsName,
+        isUnassigned: !String(h.rms || "").trim(),
+        hubs: [],
+        districtSet: new Set(),
+        pin: h.pin || null,
+        circleCode: h.circle_code || "",
+      };
+      groupsMap.set(rmsKey, grp);
+    }
+    grp.hubs.push(h);
+    if (!grp.pin && h.pin) grp.pin = h.pin;
+    areaDistricts.forEach((d) => {
+      if (Number(d.hub_id) === Number(h.id)) grp.districtSet.add(Number(d.dc));
+    });
+  });
+
+  const groups = Array.from(groupsMap.values())
+    .sort((a, b) => {
+      if (a.isUnassigned !== b.isUnassigned) return a.isUnassigned ? 1 : -1;
+      return a.name.localeCompare(b.name);
+    })
+    .filter((grp) => {
+      if (!q) return true;
+      const distText = Array.from(grp.districtSet)
+        .map((dc) => getSaDistrictLabel(dc))
+        .join(" ");
+      const hubText = grp.hubs
+        .map((h) => `${h.code || ""} ${h.name || ""} ${h.type || ""}`)
+        .join(" ");
+      return `${grp.name} ${grp.pin || ""} ${
+        grp.circleCode
+      } ${hubText} ${distText}`
+        .toLowerCase()
+        .includes(q);
+    });
+
+  if (groups.length === 0) {
+    listEl.innerHTML = `<div class="list-empty">No matching RMS offices found.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = groups
+    .map((grp) => {
+      const isExpanded = saState.expandedRmsKey === grp.key;
+      const safeKey = escapeForOnclick(grp.key);
+      const safeRmsName = escapeForOnclick(grp.isUnassigned ? "" : grp.name);
+      const sortedHubs = [...grp.hubs].sort(
+        (a, b) =>
+          (a.stream === "MAIL" ? 0 : 1) - (b.stream === "MAIL" ? 0 : 1) ||
+          String(a.name || "").localeCompare(String(b.name || ""))
+      );
+      const badgeCode = sortedHubs[0]?.code || "RMS";
+      const branchPills = sortedHubs
+        .map((h) => {
+          const ico = h.stream === "PARCEL" ? "📦" : "✉️";
+          const shortType =
+            h.type === "L1_PH" || h.type === "L2_PH" ? "PH" : h.type;
+          return `<span class="sa-meta-tag">${ico} ${escapeHTML(
+            shortType
+          )}</span>`;
+        })
+        .join("");
+
+      const hubsRowsHtml = sortedHubs
+        .map((h) => {
+          const hid = Number(h.id);
+          const dCount = areaDistricts.filter(
+            (d) => Number(d.hub_id) === hid
+          ).length;
+          const aCount = areas.filter((a) => Number(a.hub_id) === hid).length;
+          const ico = h.stream === "PARCEL" ? "📦" : "✉️";
+          return `
+            <div class="sa-area-box">
+              <div class="sa-area-head">
+                <div class="sa-area-title">
+                  <strong>${ico} ${escapeHTML(h.name)} [${escapeHTML(
+            h.code
+          )}]</strong>
+                  <span>${escapeHTML(h.type)} • ${escapeHTML(
+            h.tier
+          )} • ${aCount} ${
+            aCount === 1 ? "Area" : "Areas"
+          } • ${dCount} Dist</span>
+                </div>
+                <div class="sa-area-head-actions">
+                  <button
+                    type="button"
+                    class="sa-area-mini-btn is-primary"
+                    onclick="saJumpToHubCard(${hid})"
+                    title="Manage Areas &amp; Districts"
+                  >🗺️ Areas</button>
+                  <button
+                    type="button"
+                    class="sa-area-mini-btn"
+                    onclick="saOpenHubFormModal(${hid})"
+                    title="Edit Hub"
+                  >✏️</button>
+                </div>
+              </div>
+            </div>`;
+        })
+        .join("");
+
+      return `
+        <div class="sa-user-card sa-user-item ${
+          isExpanded ? "is-expanded" : ""
+        }" data-sa-rms="${escapeHTML(grp.key)}">
+          <div
+            class="sa-user-head is-clickable"
+            role="button"
+            tabindex="0"
+            aria-expanded="${isExpanded ? "true" : "false"}"
+            onclick="toggleSuperadminRmsCard('${safeKey}')"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSuperadminRmsCard('${safeKey}');}"
+          >
+            <div class="sa-hub-code-avatar">${escapeHTML(badgeCode)}</div>
+            <div class="sa-user-main">
+              <div class="sa-user-top-row">
+                <div class="sa-user-identity">
+                  <span class="sa-user-name">🏢 ${escapeHTML(grp.name)}</span>
+                </div>
+                <span class="sa-user-chevron" aria-hidden="true">▾</span>
+              </div>
+              <div class="sa-user-meta-row">
+                <div class="sa-user-info-items">
+                  ${
+                    grp.pin
+                      ? `<span class="sa-user-info-item">📍 ${escapeHTML(
+                          String(grp.pin)
+                        )}</span>`
+                      : ""
+                  }
+                  <span class="sa-user-info-item">${sortedHubs.length} ${
+        sortedHubs.length === 1 ? "Hub" : "Hubs"
+      } • ${grp.districtSet.size} Dist</span>
+                </div>
+                <div class="sa-user-state-pills">${branchPills}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sa-user-drawer">
+            <div class="sa-hub-areas-wrap">${hubsRowsHtml}</div>
+            <div class="sa-action-grid">
+              <button
+                type="button"
+                class="dm-btn dm-btn-primary-soft dm-btn-sm"
+                onclick="saOpenHubFormModal(null, '${safeRmsName}')"
+              >➕ Add Hub to ${escapeHTML(
+                grp.isUnassigned ? "RMS" : grp.name
+              )}</button>
+            </div>
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
 function renderSuperadminHubsList() {
   const listEl = document.getElementById("sa-hubs-list");
   if (!listEl) return;
@@ -4454,6 +4653,11 @@ function renderSuperadminHubsList() {
     .trim()
     .toLowerCase();
 
+  if (saState.hubStreamFilter === "RMS") {
+    renderSuperadminRmsList(listEl, hubs, areas, areaDistricts, q);
+    return;
+  }
+
   const filtered = hubs.filter((h) => {
     if (
       saState.hubStreamFilter !== "ALL" &&
@@ -4466,9 +4670,11 @@ function renderSuperadminHubsList() {
       .filter((d) => Number(d.hub_id) === Number(h.id))
       .map((d) => getSaDistrictLabel(d.dc))
       .join(" ");
-    const hay = `${h.code || ""} ${h.name || ""} ${h.circle_name || ""} ${
-      h.circle_code || ""
-    } ${h.type || ""} ${h.pin || ""} ${mappedNames}`.toLowerCase();
+    const hay = `${h.code || ""} ${h.name || ""} ${h.rms || ""} ${
+      h.circle_name || ""
+    } ${h.circle_code || ""} ${h.type || ""} ${
+      h.pin || ""
+    } ${mappedNames}`.toLowerCase();
     return hay.includes(q);
   });
 
@@ -4589,21 +4795,28 @@ function renderSuperadminHubsList() {
                 <span class="sa-user-chevron" aria-hidden="true">▾</span>
               </div>
               <div class="sa-user-meta-row">
-                <div class="sa-user-info-items">
-                  <span class="sa-user-info-item">${
-                    isParcel ? "📦 Parcel" : "✉️ Mail"
-                  }</span>
-                  <span class="sa-user-info-item">🌐 ${escapeHTML(
-                    h.circle_name
-                  )} (${escapeHTML(h.circle_code)})</span>
-                  ${
-                    h.pin
-                      ? `<span class="sa-user-info-item">📍 ${escapeHTML(
-                          String(h.pin)
-                        )}</span>`
-                      : ""
-                  }
-                </div>
+              <div class="sa-user-info-items">
+              <span class="sa-user-info-item">${
+                isParcel ? "📦 Parcel" : "✉️ Mail"
+              }</span>
+              ${
+                h.rms
+                  ? `<span class="sa-user-info-item">🏢 ${escapeHTML(
+                      h.rms
+                    )}</span>`
+                  : ""
+              }
+              <span class="sa-user-info-item">🌐 ${escapeHTML(
+                h.circle_name
+              )} (${escapeHTML(h.circle_code)})</span>
+              ${
+                h.pin
+                  ? `<span class="sa-user-info-item">📍 ${escapeHTML(
+                      String(h.pin)
+                    )}</span>`
+                  : ""
+              }
+            </div>
                 <div class="sa-user-state-pills">
                   <span class="sa-meta-tag">${hubAreas.length} ${
         hubAreas.length === 1 ? "Area" : "Areas"
@@ -4648,7 +4861,7 @@ function renderSuperadminHubsList() {
     .join("");
 }
 
-function saOpenHubFormModal(hubId = null) {
+function saOpenHubFormModal(hubId = null, prefillRmsName = null) {
   const hubs = Array.isArray(hubRoutingBundle?.hubs)
     ? hubRoutingBundle.hubs
     : [];
@@ -4656,6 +4869,23 @@ function saOpenHubFormModal(hubId = null) {
     ? hubs.find((h) => Number(h.id) === Number(hubId))
     : null;
   const isEdit = Boolean(existing);
+  const prefillRms =
+    !isEdit && prefillRmsName ? String(prefillRmsName).trim() : "";
+  const rmsSeedHub = prefillRms
+    ? hubs.find(
+        (h) =>
+          String(h.rms || "")
+            .trim()
+            .toLowerCase() === prefillRms.toLowerCase()
+      )
+    : null;
+
+  const existingRmsNames = Array.from(
+    new Set(hubs.map((h) => String(h.rms || "").trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+  const rmsDatalistOpts = existingRmsNames
+    .map((r) => `<option value="${escapeHTML(r)}"></option>`)
+    .join("");
 
   const t1Hubs = hubs.filter(
     (h) =>
@@ -4685,7 +4915,11 @@ function saOpenHubFormModal(hubId = null) {
       <div class="input-group">
         <label for="sa-hf-pin">Hub PIN</label>
         <input type="tel" inputmode="numeric" id="sa-hf-pin" maxlength="6" value="${escapeHTML(
-          existing?.pin ? String(existing.pin) : ""
+          existing?.pin
+            ? String(existing.pin)
+            : rmsSeedHub?.pin
+            ? String(rmsSeedHub.pin)
+            : ""
         )}" placeholder="e.g. 221001" autocomplete="off" />
       </div>
     </div>
@@ -4693,7 +4927,14 @@ function saOpenHubFormModal(hubId = null) {
       <label for="sa-hf-name">Hub Name *</label>
       <input type="text" id="sa-hf-name" value="${escapeHTML(
         existing?.name || ""
-      )}" placeholder="e.g. Varanasi NSH" autocomplete="off" />
+      )}" placeholder="e.g. Varanasi NSH or Varanasi PH" autocomplete="off" />
+    </div>
+    <div class="input-group" style="margin-bottom:8px;">
+      <label for="sa-hf-rms">RMS Office (Groups NSH / ICH / PH)</label>
+      <input type="text" id="sa-hf-rms" list="sa-hf-rms-list" value="${escapeHTML(
+        existing?.rms || prefillRms || ""
+      )}" placeholder="e.g. Varanasi RMS" autocomplete="off" />
+      <datalist id="sa-hf-rms-list">${rmsDatalistOpts}</datalist>
     </div>
     <div class="sa-hub-form-grid">
       <div class="input-group">
@@ -4723,12 +4964,17 @@ function saOpenHubFormModal(hubId = null) {
       <div class="input-group">
         <label for="sa-hf-type">Hub Type</label>
         <select id="sa-hf-type">
-          ${["NSH", "ICH", "PH", "L1_PH", "L2_PH", "TMO"]
+          ${[
+            ["NSH", "NSH (Mail T1)"],
+            ["ICH", "ICH (Mail T2)"],
+            ["L1_PH", "L1_PH (Parcel T1)"],
+            ["L2_PH", "L2_PH (Parcel T2)"],
+          ]
             .map(
-              (t) =>
-                `<option value="${t}" ${
-                  (existing?.type || "ICH") === t ? "selected" : ""
-                }>${t}</option>`
+              ([val, lbl]) =>
+                `<option value="${val}" ${
+                  (existing?.type || "ICH") === val ? "selected" : ""
+                }>${lbl}</option>`
             )
             .join("")}
         </select>
@@ -4755,8 +5001,8 @@ function saOpenHubFormModal(hubId = null) {
   showCustomConfirm(
     isEdit ? `Edit ${existing.name}` : "Add Sorting Hub",
     isEdit
-      ? "Update hub details, tier, or Non-TD parent."
-      : "Creates hub, Area 1, and Sign-Up Home Hub automatically.",
+      ? "Update hub details, RMS group, tier, or Non-TD parent."
+      : "Creates hub, Area 1, and RMS Sign-Up office automatically.",
     isEdit ? "Save Hub" : "Create Hub",
     async () => {
       if (!formEl) return;
@@ -4766,6 +5012,7 @@ function saOpenHubFormModal(hubId = null) {
         .trim()
         .toUpperCase();
       const name = (formEl.querySelector("#sa-hf-name")?.value || "").trim();
+      const rms = (formEl.querySelector("#sa-hf-rms")?.value || "").trim();
       const stream = formEl.querySelector("#sa-hf-stream")?.value || "MAIL";
       const tier = formEl.querySelector("#sa-hf-tier")?.value || "T2";
       const type = formEl.querySelector("#sa-hf-type")?.value || "ICH";
@@ -4794,10 +5041,12 @@ function saOpenHubFormModal(hubId = null) {
             p_circle_name: cname,
             p_circle_code: ccode,
             p_state_name: existing?.state_name || cname,
-            p_parent_t1_hub_id: parentRaw ? Number(parentRaw) : null,
+            p_parent_t1_hub_id:
+              tier === "T2" && parentRaw ? Number(parentRaw) : null,
             p_pincode: /^\d{6}$/.test(pinRaw) ? Number(pinRaw) : null,
             p_aliases: existing?.aliases || [],
             p_is_active: true,
+            p_rms_name: rms || null,
           }
         );
         if (error) throw error;
@@ -4816,6 +5065,44 @@ function saOpenHubFormModal(hubId = null) {
       bodyHtml,
       onReady: ({ bodyEl }) => {
         formEl = bodyEl;
+        const streamSel = bodyEl?.querySelector("#sa-hf-stream");
+        const tierSel = bodyEl?.querySelector("#sa-hf-tier");
+        const typeSel = bodyEl?.querySelector("#sa-hf-type");
+        const parentSel = bodyEl?.querySelector("#sa-hf-parent");
+
+        const syncTypeFromStreamTier = () => {
+          const st = streamSel?.value || "MAIL";
+          const ti = tierSel?.value || "T2";
+          const expected =
+            st === "PARCEL"
+              ? ti === "T1"
+                ? "L1_PH"
+                : "L2_PH"
+              : ti === "T1"
+              ? "NSH"
+              : "ICH";
+          if (typeSel) typeSel.value = expected;
+          if (parentSel) parentSel.disabled = ti === "T1";
+        };
+
+        const syncStreamTierFromType = () => {
+          const tp = typeSel?.value || "ICH";
+          if (streamSel) {
+            streamSel.value =
+              tp === "L1_PH" || tp === "L2_PH" ? "PARCEL" : "MAIL";
+          }
+          if (tierSel) {
+            tierSel.value = tp === "NSH" || tp === "L1_PH" ? "T1" : "T2";
+          }
+          if (parentSel) {
+            parentSel.disabled = (tierSel?.value || "T2") === "T1";
+          }
+        };
+
+        streamSel?.addEventListener("change", syncTypeFromStreamTier);
+        tierSel?.addEventListener("change", syncTypeFromStreamTier);
+        typeSel?.addEventListener("change", syncStreamTierFromType);
+        syncTypeFromStreamTier();
       },
     }
   );
@@ -5160,21 +5447,27 @@ async function saOpenUserCocoonModal(userId, userName) {
     await fetchHubRoutingBundleBackground();
   }
   const userObj = saState.users.find((u) => String(u.id) === String(userId));
-  const hubs = (hubRoutingBundle?.hubs || []).filter(
-    (h) => h.stream === "MAIL"
+  const hubs = [...(hubRoutingBundle?.hubs || [])].sort(
+    (a, b) =>
+      String(a.rms || a.name || "").localeCompare(
+        String(b.rms || b.name || "")
+      ) ||
+      (a.stream === "MAIL" ? 0 : 1) - (b.stream === "MAIL" ? 0 : 1) ||
+      String(a.name || "").localeCompare(String(b.name || ""))
   );
 
   const hubOpts =
     `<option value="">— No Hub Assigned —</option>` +
     hubs
-      .map(
-        (h) =>
-          `<option value="${h.id}" ${
-            Number(userObj?.sorting_hub_id) === Number(h.id) ? "selected" : ""
-          }>${escapeHTML(h.name)} [${escapeHTML(h.code)}] (${escapeHTML(
-            h.circle_code
-          )})</option>`
-      )
+      .map((h) => {
+        const icon = h.stream === "PARCEL" ? "📦" : "✉️";
+        const rmsTag = h.rms ? ` • ${h.rms}` : "";
+        return `<option value="${h.id}" ${
+          Number(userObj?.sorting_hub_id) === Number(h.id) ? "selected" : ""
+        }>${icon} ${escapeHTML(h.name)} [${escapeHTML(h.code)}]${escapeHTML(
+          rmsTag
+        )}</option>`;
+      })
       .join("");
 
   const bodyHtml = `

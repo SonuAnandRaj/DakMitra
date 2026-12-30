@@ -1518,7 +1518,9 @@ async function fetchDeliveryOfficesBackground(triggerRefresh = true) {
   if (!navigator.onLine || !supabaseClient) return false;
   try {
     const dcs =
-      typeof getActiveCocoonDistricts === "function"
+      typeof getSyncCocoonDistricts === "function"
+        ? getSyncCocoonDistricts()
+        : typeof getActiveCocoonDistricts === "function"
         ? getActiveCocoonDistricts()
         : [];
     let query = supabaseClient
@@ -2380,7 +2382,9 @@ function expandDistrictPack(pack, options = {}) {
 
 async function ensureActiveCocoonPacksLoaded(forceRefresh = false) {
   const dcs =
-    typeof getActiveCocoonDistricts === "function"
+    typeof getSyncCocoonDistricts === "function"
+      ? getSyncCocoonDistricts()
+      : typeof getActiveCocoonDistricts === "function"
       ? getActiveCocoonDistricts()
       : [];
   if (!dcs.length) return false;
@@ -2418,7 +2422,16 @@ function rebuildMergedCocoonData() {
     return;
   }
 
-  const mergedDos = supDos.map((d) => ({ ...d }));
+  const activeDcSet = new Set(dcs);
+  const mergedDos = supDos
+    .filter(
+      (d) =>
+        d &&
+        (d.is_home_hub ||
+          !d.district_code ||
+          activeDcSet.has(Number(d.district_code)))
+    )
+    .map((d) => ({ ...d }));
   const pinToDo = new Map();
   for (let i = 0; i < mergedDos.length; i++) {
     const d = mergedDos[i];
@@ -2472,6 +2485,9 @@ function rebuildMergedCocoonData() {
 
   for (let i = 0; i < supPos.length; i++) {
     const row = hydratePostOfficeRow({ ...supPos[i] });
+    if (row.district_code && !activeDcSet.has(Number(row.district_code))) {
+      continue;
+    }
     mergedPos.push(row);
 
     const pinNum = Number(row.Pin);
@@ -3009,7 +3025,9 @@ async function fetchFromServerBackground(force = false, fullRebuild = false) {
       const localMeta = getLocalSyncMeta();
       const serverMeta = await fetchServerSyncMeta(force);
       const dcs =
-        typeof getActiveCocoonDistricts === "function"
+        typeof getSyncCocoonDistricts === "function"
+          ? getSyncCocoonDistricts()
+          : typeof getActiveCocoonDistricts === "function"
           ? getActiveCocoonDistricts()
           : [];
       const cocoonSig = dcs.join(",");
@@ -3554,8 +3572,7 @@ function buildPinSuffixIndex() {
       if (officesMap.has(key)) continue;
       if (
         !d.is_home_hub &&
-        d.office_type !== "ICH" &&
-        d.office_type !== "NSH" &&
+        !isSortingHubType(d.office_type) &&
         !d._isBasePack
       ) {
         continue;

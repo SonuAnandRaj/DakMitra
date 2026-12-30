@@ -2415,6 +2415,130 @@ table.data-table td.pin-map-cell.has-custom-map {
   box-shadow: 0 4px 12px -4px rgba(13, 148, 136, 0.45);
 }
 
+.dm-scope-pill.is-dist.active {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+  border-color: #10b981;
+  box-shadow: 0 4px 12px -4px rgba(16, 185, 129, 0.32);
+}
+
+[data-theme="dark"] .dm-scope-pill.is-dist.active {
+  background: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+  border-color: #34d399;
+}
+
+/* Duty Orientation Switcher (Search + Sidebar) & Forwarding Stream Toggle */
+.dm-duty-bar,
+.dm-fwd-stream-bar {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  margin-bottom: 6px;
+}
+
+.dm-duty-seg,
+.dm-fwd-stream-tabs {
+  padding: 3px;
+  border-radius: 13px;
+}
+
+.dm-duty-seg .auth-tab-slider,
+.dm-fwd-stream-tabs .auth-tab-slider {
+  top: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  height: calc(100% - 6px);
+  border-radius: 10px;
+}
+
+.dm-duty-seg .tab-btn,
+.dm-fwd-stream-tabs .tab-btn {
+  padding: 7px 8px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+
+.dm-duty-seg.is-parcel .tab-btn.active,
+.dm-fwd-stream-tabs.is-parcel .tab-btn.active {
+  color: #d97706;
+}
+
+[data-theme="dark"] .dm-duty-seg.is-parcel .tab-btn.active,
+[data-theme="dark"] .dm-fwd-stream-tabs.is-parcel .tab-btn.active {
+  color: #fbbf24;
+}
+
+.dm-duty-seg.is-parcel .auth-tab-slider,
+.dm-fwd-stream-tabs.is-parcel .auth-tab-slider {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.dm-duty-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 12px;
+  background: var(--card-bg);
+  border: 1.5px solid var(--dm-border-tint);
+  box-shadow: var(--shadow-sm);
+}
+
+.dm-duty-select-tag {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.dm-duty-select {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+  background: var(--input-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 700;
+  outline: none;
+  text-overflow: ellipsis;
+}
+
+.dm-duty-select:focus {
+  border-color: var(--primary);
+}
+
+.sidebar-duty-wrap {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sidebar-duty-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-light);
+  padding-left: 2px;
+}
+
+.sidebar-duty-wrap .dm-duty-seg .tab-btn {
+  padding: 6px 6px;
+  font-size: 11.5px;
+}
+
+.sidebar-duty-wrap .dm-duty-select {
+  height: 36px;
+  background: var(--card-bg);
+}
+
 /* Read-Only Explore State/District Picker (Phone-First 2-col compact strip) */
 .dm-explore-bar {
   position: relative;

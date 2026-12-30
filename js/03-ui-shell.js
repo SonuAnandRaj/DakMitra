@@ -4099,7 +4099,7 @@ function filterHelpGuide(resetScroll = false) {
     if (!(target instanceof Element)) return false;
     return Boolean(
       target.closest(
-        "#sidebar, #sidebar-overlay, .app-bar, #bottom-dock, .dir-filter-bar, .dir-filter-chips, .quick-delete-selected-chips, .learn-flashcard-stage, #top-profile-btn, input, textarea, select, [contenteditable='true']"
+        "#sidebar, #sidebar-overlay, .app-bar, #bottom-dock, .dir-filter-bar, .dir-filter-chips, .dm-scope-bar, .dm-duty-bar, .dm-fwd-stream-bar, .quick-delete-selected-chips, .learn-flashcard-stage, #top-profile-btn, input, textarea, select, [contenteditable='true']"
       )
     );
   }

@@ -963,6 +963,12 @@
             </div>
           </div>
 
+          <!-- Compact Duty Branch Orientation Switcher (Auto-hidden for single-branch RMS / PO staff) -->
+          <div
+            id="sidebar-duty-switcher"
+            class="sidebar-duty-wrap hidden"
+          ></div>
+
           <!-- Compact Daily Quota Pill (Auto-hidden in off/track_only modes) -->
           <button
             type="button"
@@ -3328,6 +3334,13 @@
             </div>
           </div>
 
+          <!-- DUTY ORIENTATION SWITCHER (Auto-hidden for single-branch RMS / PO staff) -->
+          <div
+            id="search-duty-bar"
+            class="dm-duty-bar hidden"
+            aria-label="Active duty branch"
+          ></div>
+
           <!-- PINNED ALL-INDIA SCOPE BAR (Local / Areas / Forwarding / Explore) -->
           <div
             id="search-scope-bar"
@@ -3335,6 +3348,41 @@
             role="tablist"
             aria-label="Search scope"
           ></div>
+
+          <!-- FORWARDING STREAM TOGGLE (Shown only inside Forwarding tab) -->
+          <div
+            id="search-fwd-stream-bar"
+            class="dm-fwd-stream-bar hidden"
+            role="tablist"
+            aria-label="Forwarding stream"
+          >
+            <div
+              class="auth-segmented-tabs dm-fwd-stream-tabs"
+              id="fwd-stream-tabs"
+            >
+              <div class="auth-tab-slider" aria-hidden="true"></div>
+              <button
+                type="button"
+                id="fwd-stream-mail-btn"
+                class="tab-btn active"
+                role="tab"
+                aria-selected="true"
+                onclick="setForwardingStream('MAIL')"
+              >
+                ✉️ Mail (NSH / ICH)
+              </button>
+              <button
+                type="button"
+                id="fwd-stream-parcel-btn"
+                class="tab-btn"
+                role="tab"
+                aria-selected="false"
+                onclick="setForwardingStream('PARCEL')"
+              >
+                📦 Parcel (PH)
+              </button>
+            </div>
+          </div>
 
           <!-- READ-ONLY ALL-INDIA EXPLORE PICKER (Shown only in Explore mode) -->
           <div id="search-explore-bar" class="dm-explore-bar hidden">
@@ -9150,6 +9198,14 @@
                       onclick="setSuperadminHubStream('PARCEL')"
                     >
                       📦 Parcel
+                    </button>
+                    <button
+                      type="button"
+                      class="dir-filter-chip is-regular"
+                      data-sa-hstream="RMS"
+                      onclick="setSuperadminHubStream('RMS')"
+                    >
+                      🏢 RMS
                     </button>
                   </div>
                   <span id="sa-hubs-version-pill" class="sa-usage-date-pill"

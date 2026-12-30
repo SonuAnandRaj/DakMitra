@@ -41,8 +41,8 @@ const DESIGNATION_OFFICE_TYPES = {
   "Sub Post Master (SPM)": ["SO"],
   "Postal Assistant (PA)": ["SO", "HO"],
   "Post Man": ["SO", "HO"],
-  "Sorting Assistant (SA)": ["NSH", "ICH"],
-  "Multi Tasking Staff (MTS)": ["SO", "HO", "NSH", "ICH"],
+  "Sorting Assistant (SA)": ["RMS"],
+  "Multi Tasking Staff (MTS)": ["SO", "HO", "RMS"],
   "Branch Post Master (BPM)": ["BO"],
   "Assistant Branch Post Master (ABPM)": ["BO"],
 };
@@ -51,8 +51,11 @@ const OFFICE_TYPE_LABELS = {
   HO: "Head Post Office (HO)",
   SO: "Sub Post Office (SO)",
   BO: "Branch Post Office (BO)",
+  RMS: "RMS Office",
   NSH: "National Sorting Hub (NSH)",
   ICH: "Intra Circle Hub (ICH)",
+  L1_PH: "Parcel Hub (PH)",
+  L2_PH: "Parcel Hub (PH)",
 };
 
 let signupOfficesCache = [];
@@ -179,7 +182,7 @@ async function ensureSignupDistrictCatalogLoaded(districtCode) {
   // 1. Add real Supabase offices in this district first (preserves real positive IDs)
   (Array.isArray(dbCatalog) ? dbCatalog : []).forEach((o) => {
     if (Number(o.district_code) !== dc) return;
-    if (o.is_home_hub || o.office_type === "NSH" || o.office_type === "ICH") {
+    if (o.is_home_hub || isSortingHubType(o.office_type)) {
       return;
     }
     const item = { ...o, _fromPack: false };
@@ -342,6 +345,8 @@ function buildOfflineOfficeCatalogFallback() {
         office_type: d.office_type,
         pin: d.pin,
         is_home_hub: Boolean(d.is_home_hub),
+        district_code: d.district_code ?? null,
+        sorting_hub_id: d.sorting_hub_id ?? null,
         branch_office_id: null,
         parent_office_name: null,
         is_non_delivery: false,
@@ -406,26 +411,73 @@ async function ensureSignupOfficesLoaded(force = false) {
           ) {
             await fetchHubRoutingBundleBackground();
           }
-          // Merge any active sorting_hubs not yet provisioned into delivery_offices
-          const existingHubIds = new Set(
-            list
-              .filter((o) => o.is_home_hub && o.sorting_hub_id)
-              .map((o) => Number(o.sorting_hub_id))
-          );
+          // Group active sorting_hubs by RMS so staff pick 1 RMS office with branch tags (e.g. NSH · PH)
+          const rmsGroups = new Map();
+          const hubIdToRmsKey = new Map();
           (hubRoutingBundle?.hubs || []).forEach((h) => {
-            if (!h || !["NSH", "ICH"].includes(h.type)) return;
-            if (existingHubIds.has(Number(h.id))) return;
+            if (!h || !isSortingHubType(h.type)) return;
+            const rmsLabel = String(h.rms || h.name || "").trim();
+            const rmsKey = normalizeOfficeKey(rmsLabel);
+            if (!rmsKey) return;
+            hubIdToRmsKey.set(Number(h.id), rmsKey);
+
+            let grp = rmsGroups.get(rmsKey);
+            if (!grp) {
+              grp = {
+                rmsName: rmsLabel,
+                defaultHubId: Number(h.id),
+                hasMailDefault: h.stream === "MAIL",
+                pin: h.pin || null,
+                types: [],
+                searchTerms: new Set(),
+              };
+              rmsGroups.set(rmsKey, grp);
+            } else if (!grp.hasMailDefault && h.stream === "MAIL") {
+              grp.defaultHubId = Number(h.id);
+              grp.hasMailDefault = true;
+              if (h.pin) grp.pin = h.pin;
+            }
+            if (!grp.pin && h.pin) grp.pin = h.pin;
+            const shortType =
+              h.type === "L1_PH" || h.type === "L2_PH" ? "PH" : h.type;
+            if (!grp.types.includes(shortType)) grp.types.push(shortType);
+            if (h.name) grp.searchTerms.add(String(h.name));
+            if (Array.isArray(h.aliases)) {
+              h.aliases.forEach((a) => {
+                if (a) grp.searchTerms.add(String(a));
+              });
+            }
+          });
+
+          const existingRmsKeys = new Set();
+          list.forEach((o) => {
+            if (!o.is_home_hub && !isSortingHubType(o.office_type)) return;
+            const rk =
+              hubIdToRmsKey.get(Number(o.sorting_hub_id || 0)) ||
+              normalizeOfficeKey(o.office_name);
+            if (rk) existingRmsKeys.add(rk);
+            const grp = rk ? rmsGroups.get(rk) : null;
+            if (grp) {
+              o.rms_branches_pill = grp.types.join(" · ");
+              o.rms_branches_text = Array.from(grp.searchTerms).join(" ");
+            }
+          });
+
+          rmsGroups.forEach((grp, rmsKey) => {
+            if (existingRmsKeys.has(rmsKey)) return;
             list.push({
               id: null,
-              office_name: h.name,
-              office_type: h.type,
-              pin: h.pin || null,
+              office_name: grp.rmsName,
+              office_type: "RMS",
+              pin: grp.pin,
               is_home_hub: true,
               branch_office_id: null,
               parent_office_name: null,
               is_non_delivery: false,
               district_code: null,
-              sorting_hub_id: Number(h.id),
+              sorting_hub_id: grp.defaultHubId,
+              rms_branches_pill: grp.types.join(" · "),
+              rms_branches_text: Array.from(grp.searchTerms).join(" "),
               _fromHubBundle: true,
             });
           });
@@ -651,7 +703,7 @@ function handleProfileOfficeDesignationChange(
     )}</option>`;
   });
   typeSelect.innerHTML = optionsHtml;
-  typeGroup?.classList.remove("hidden");
+  typeGroup?.classList.toggle("hidden", allowedTypes.length === 1);
 
   let nextType = "";
   if (allowedTypes.length === 1) {
@@ -726,6 +778,12 @@ function handleProfileOfficeTypeChange(scope, preserveSelection = false) {
       "hidden",
       hideOfficeUntilDistrict || !hasOfficePicked
     );
+  } else if (nextType === "RMS") {
+    if (offLabel) offLabel.textContent = "RMS Office";
+    if (offInput) {
+      offInput.placeholder = "Search & Select RMS Office...";
+    }
+    boGroup?.classList.add("hidden");
   } else {
     if (offLabel) offLabel.textContent = `Office (${nextType})`;
     if (offInput) {
@@ -795,12 +853,34 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
   }
   if (inputEl._officeSearchSeq !== reqSeq || inputEl._officeBlurTimer) return;
 
-  // Edit Profile: keep choices strictly inside the signed-in user's own cocoon
+  // Edit Profile: keep choices strictly inside the signed-in user's own RMS / cocoon
   if (scope === "edit-profile" && !isCurrentUserSuperadmin) {
     const myHubId = Number(activeCocoon?.sorting_hub_id || 0);
+    const myRmsKey = normalizeOfficeKey(activeCocoon?.rms_name || "");
+    const myRmsHubIds = new Set(
+      (typeof getAvailableDutyHubs === "function"
+        ? getAvailableDutyHubs()
+        : []
+      ).map((h) => Number(h.sorting_hub_id))
+    );
+    if (myHubId) myRmsHubIds.add(myHubId);
+    const mySyncDcs =
+      typeof getSyncCocoonDistricts === "function"
+        ? getSyncCocoonDistricts()
+        : [];
+
     catalog = catalog.filter((o) => {
-      if (o.is_home_hub) {
-        return !myHubId || Number(o.sorting_hub_id) === myHubId;
+      if (o.is_home_hub || isSortingHubType(o.office_type)) {
+        if (myRmsKey && normalizeOfficeKey(o.office_name) === myRmsKey) {
+          return true;
+        }
+        return (
+          myRmsHubIds.size === 0 ||
+          myRmsHubIds.has(Number(o.sorting_hub_id || 0))
+        );
+      }
+      if (mySyncDcs.length > 0 && o.district_code) {
+        return mySyncDcs.includes(Number(o.district_code));
       }
       return (
         typeof isDistrictInActiveCocoon !== "function" ||
@@ -822,6 +902,9 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
       if (desig === "Post Man" && o.is_non_delivery) return false;
       return true;
     }
+    if (oType === "RMS") {
+      return Boolean(o.is_home_hub || isSortingHubType(o.office_type));
+    }
     return o.office_type === oType;
   });
 
@@ -834,7 +917,7 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
           o.office_name,
           o.pin,
           q,
-          o.parent_office_name || ""
+          o.parent_office_name || o.rms_branches_text || ""
         ),
       }))
       .filter((x) => x.rank >= 0)
@@ -867,6 +950,8 @@ async function handleProfileOfficeSearchInput(scope, inputEl) {
     .map((o, idx) => {
       const tagText = o.is_non_delivery
         ? `ND • ${o.parent_office_name || o.pin || ""}`
+        : o.rms_branches_pill
+        ? o.rms_branches_pill
         : o.pin
         ? String(o.pin)
         : o.office_type;
@@ -1087,7 +1172,8 @@ function hydrateEditProfileOfficePicker(profileData) {
   if (!st) return;
 
   const desig = profileData?.designation || "";
-  const oType = String(profileData?.office_type || "").toUpperCase();
+  const rawType = String(profileData?.office_type || "").toUpperCase();
+  const oType = isSortingHubType(rawType) ? "RMS" : rawType;
   const officeId = profileData?.office_id
     ? Number(profileData.office_id)
     : null;
@@ -1197,15 +1283,17 @@ function validateProfileOfficeSelection(scope, requireSelection = true) {
       Boolean(st.officeName) &&
       (Boolean(st.officePin) || Boolean(st.sortingHubId)));
 
-  if (!hasOffice) {
-    return {
-      ok: false,
-      error:
-        oType === "BO"
-          ? "Please select your Parent SO / HO from the list."
-          : `Please select your ${oType} from the list.`,
-    };
-  }
+      if (!hasOffice) {
+        return {
+          ok: false,
+          error:
+            oType === "BO"
+              ? "Please select your Parent SO / HO from the list."
+              : oType === "RMS"
+              ? "Please select your RMS Office from the list."
+              : `Please select your ${oType} from the list.`,
+        };
+      }
 
   const hasBo =
     Boolean(st.branchOfficeId) ||
@@ -3239,11 +3327,22 @@ async function saveProfileDetails() {
       syncEditProfileAdminPauseNote();
     }
     if (typeof applyAdminUI === "function") applyAdminUI();
-    if (
-      officeIdChanged &&
-      typeof refreshOfficeNotifStateAfterOfficeChange === "function"
-    ) {
-      refreshOfficeNotifStateAfterOfficeChange();
+    if (officeIdChanged) {
+      if (typeof refreshOfficeNotifStateAfterOfficeChange === "function") {
+        refreshOfficeNotifStateAfterOfficeChange();
+      }
+      if (
+        navigator.onLine &&
+        typeof fetchBootState === "function" &&
+        (isCurrentUserSuperadmin ||
+          !(typeof getTrackedOfficeId === "function" && getTrackedOfficeId()))
+      ) {
+        fetchBootState().then(() => {
+          if (typeof renderDutyOrientationUI === "function") {
+            renderDutyOrientationUI();
+          }
+        });
+      }
     }
 
     btn.classList.remove("is-loading");

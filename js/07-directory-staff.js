@@ -2462,10 +2462,14 @@ function showParentOfficeDetailsModal(officeName, pinNumber = "") {
     existing?.office_type ||
     (detectOfficeType(cleanOffice) === "HO"
       ? "HO"
+      : /\bRMS\b/i.test(cleanOffice.replace(/\./g, ""))
+      ? "RMS"
       : /\bNSH\b/i.test(cleanOffice.replace(/\./g, ""))
       ? "NSH"
       : /\bICH\b/i.test(cleanOffice.replace(/\./g, ""))
       ? "ICH"
+      : /\bPH\b/i.test(cleanOffice.replace(/\./g, ""))
+      ? "L1_PH"
       : "SO");
 
   let resolvedPin = existing?.pin
@@ -2508,8 +2512,11 @@ function showParentOfficeDetailsModal(officeName, pinNumber = "") {
   const badgeLabels = {
     SO: "Sub Office (SO)",
     HO: "Head Office (HO)",
+    RMS: "RMS Office",
     NSH: "National Sorting Hub (NSH)",
     ICH: "Intra Circle Hub (ICH)",
+    L1_PH: "Parcel Hub (PH)",
+    L2_PH: "Parcel Hub (PH)",
   };
 
   document.getElementById("office-modal-badge").textContent =
@@ -2748,10 +2755,9 @@ function renderOfficeStaffViewMode() {
   } else if (
     officeType === "SO" ||
     officeType === "HO" ||
-    officeType === "NSH" ||
-    officeType === "ICH"
+    isSortingHubType(officeType)
   ) {
-    const isSortingHub = officeType === "NSH" || officeType === "ICH";
+    const isSortingHub = isSortingHubType(officeType);
 
     if (officeType === "SO") {
       if (!isDupOfRegistered(record.spm_name, record.spm_contact)) {
@@ -3039,8 +3045,7 @@ async function saveOfficeStaffDetails() {
   } else if (
     activeOfficeType === "SO" ||
     activeOfficeType === "HO" ||
-    activeOfficeType === "NSH" ||
-    activeOfficeType === "ICH"
+    isSortingHubType(activeOfficeType)
   ) {
     const paRows = document.querySelectorAll(".pa-crud-row");
     const paList = [];
@@ -3250,8 +3255,7 @@ async function saveOfficeStaffDetails() {
           setVal("crud-pm-name", payloadSnap.pm_name);
           setVal("crud-pm-contact", payloadSnap.pm_contact);
         }
-        const assistantShort =
-          typeSnap === "NSH" || typeSnap === "ICH" ? "SA" : "PA";
+        const assistantShort = isSortingHubType(typeSnap) ? "SA" : "PA";
         const paWrap = document.getElementById("crud-pa-list-container");
         if (
           paWrap &&

@@ -620,14 +620,25 @@ function getTrackedOfficeId() {
     }
   }
 
-  // Fallback before delivery_offices cache loads (0ms boot): exclude ICH / NSH hubs
+  // Fallback before delivery_offices cache loads (0ms boot): exclude RMS / sorting hubs
   try {
     const prof = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
     const oType = String(prof?.office_type || "").toUpperCase();
-    if (oType === "ICH" || oType === "NSH") return null;
+    if (isSortingHubType(oType)) return null;
   } catch (_) {}
 
   return rawId;
+}
+
+const DUTY_HUB_PREF_PREFIX = "dakmitra_duty_hub_";
+
+function isSortingHubType(type) {
+  const t = String(type || "")
+    .trim()
+    .toUpperCase();
+  return (
+    t === "RMS" || t === "NSH" || t === "ICH" || t === "L1_PH" || t === "L2_PH"
+  );
 }
 
 function getTrackedOfficeName() {
@@ -648,8 +659,96 @@ function getTrackedOfficeName() {
   return "";
 }
 
+function getSavedDutyHubId(uid = null) {
+  const targetUid = uid || currentUserId;
+  if (!targetUid) return null;
+  try {
+    const raw = localStorage.getItem(`${DUTY_HUB_PREF_PREFIX}${targetUid}`);
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveDutyHubId(hubId, uid = null) {
+  const targetUid = uid || currentUserId;
+  if (!targetUid) return;
+  try {
+    if (Number.isFinite(Number(hubId)) && Number(hubId) > 0) {
+      localStorage.setItem(
+        `${DUTY_HUB_PREF_PREFIX}${targetUid}`,
+        String(Number(hubId))
+      );
+    } else {
+      localStorage.removeItem(`${DUTY_HUB_PREF_PREFIX}${targetUid}`);
+    }
+  } catch (_) {}
+}
+
+function getAvailableDutyHubs() {
+  const list = Array.isArray(activeCocoon?.rms_hubs)
+    ? activeCocoon.rms_hubs
+    : [];
+  return list.filter((h) => h && Number(h.sorting_hub_id) > 0);
+}
+
+function applyDutyBranchToCocoonObj(baseCocoon, targetHubId) {
+  if (!baseCocoon || typeof baseCocoon !== "object") return null;
+  const copy = { ...baseCocoon };
+  const baseUnion = Array.isArray(copy.rms_all_districts)
+    ? copy.rms_all_districts
+    : Array.isArray(copy.cocoon_districts)
+    ? copy.cocoon_districts
+    : [];
+  copy.rms_all_districts = Array.from(
+    new Set(
+      baseUnion.map((d) => Number(d)).filter((d) => Number.isFinite(d) && d > 0)
+    )
+  ).sort((a, b) => a - b);
+
+  const hubs = Array.isArray(copy.rms_hubs) ? copy.rms_hubs : [];
+  if (hubs.length === 0) return copy;
+
+  const chosenId = Number(targetHubId || copy.sorting_hub_id || 0);
+  const chosen =
+    hubs.find((h) => Number(h.sorting_hub_id) === chosenId) ||
+    hubs.find(
+      (h) => Number(h.sorting_hub_id) === Number(copy.sorting_hub_id)
+    ) ||
+    hubs[0];
+  if (!chosen) return copy;
+
+  const branchDcs = Array.isArray(chosen.districts)
+    ? chosen.districts
+        .map((d) => Number(d))
+        .filter((d) => Number.isFinite(d) && d > 0)
+    : [];
+
+  copy.sorting_hub_id = Number(chosen.sorting_hub_id);
+  copy.hub_code = chosen.hub_code || copy.hub_code;
+  copy.hub_name = chosen.hub_name || copy.hub_name;
+  copy.hub_stream = chosen.hub_stream || "MAIL";
+  copy.hub_tier = chosen.hub_tier || copy.hub_tier;
+  copy.hub_type = chosen.hub_type || copy.hub_type;
+  copy.circle_code = chosen.circle_code || copy.circle_code;
+  copy.parent_t1_hub_id = chosen.parent_t1_hub_id ?? null;
+  copy.parent_t1_code = chosen.parent_t1_code ?? null;
+  copy.parent_t1_name = chosen.parent_t1_name ?? null;
+  copy.areas = Array.isArray(chosen.areas) ? chosen.areas : [];
+  if (branchDcs.length > 0) {
+    copy.cocoon_districts = branchDcs;
+  }
+  return copy;
+}
+
 function setActiveCocoon(cocoonObj) {
-  activeCocoon = cocoonObj && typeof cocoonObj === "object" ? cocoonObj : null;
+  if (cocoonObj && typeof cocoonObj === "object") {
+    const savedId = getSavedDutyHubId();
+    activeCocoon = applyDutyBranchToCocoonObj(cocoonObj, savedId);
+  } else {
+    activeCocoon = null;
+  }
   currentUserAdminHubId = activeCocoon?.admin_hub_id
     ? Number(activeCocoon.admin_hub_id)
     : null;
@@ -663,6 +762,66 @@ function setActiveCocoon(cocoonObj) {
       localStorage.removeItem(ACTIVE_COCOON_CACHE_KEY);
     }
   } catch (_) {}
+}
+
+function getSyncCocoonDistricts() {
+  const activeDcs = getActiveCocoonDistricts();
+  const unionDcs = Array.isArray(activeCocoon?.rms_all_districts)
+    ? activeCocoon.rms_all_districts
+        .map((d) => Number(d))
+        .filter((d) => Number.isFinite(d) && d > 0)
+    : [];
+  const merged = Array.from(new Set([...unionDcs, ...activeDcs])).sort(
+    (a, b) => a - b
+  );
+  return merged.length > 0 ? merged : activeDcs;
+}
+
+async function switchActiveDutyHub(hubId) {
+  const targetId = Number(hubId);
+  if (!Number.isFinite(targetId) || targetId <= 0 || !activeCocoon) return;
+  const hubs = getAvailableDutyHubs();
+  const target = hubs.find((h) => Number(h.sorting_hub_id) === targetId);
+  if (!target) return;
+  if (Number(activeCocoon.sorting_hub_id) === targetId) return;
+
+  saveDutyHubId(targetId);
+  setActiveCocoon(activeCocoon);
+  activeSearchScope = "local";
+  window.activeForwardingStream =
+    activeCocoon.hub_stream === "PARCEL" ? "PARCEL" : "MAIL";
+
+  if (typeof dmFeedback === "function") dmFeedback("toggle");
+  if (typeof renderSearchScopeBar === "function") renderSearchScopeBar();
+  if (typeof renderDutyOrientationUI === "function") renderDutyOrientationUI();
+
+  if (typeof ensureActiveCocoonPacksLoaded === "function") {
+    const missingPack = getActiveCocoonDistricts().some(
+      (dc) =>
+        typeof loadedDistrictPacksMap !== "undefined" &&
+        !loadedDistrictPacksMap.has(dc)
+    );
+    if (missingPack) {
+      await ensureActiveCocoonPacksLoaded(false);
+    }
+  }
+
+  if (typeof rebuildMergedCocoonData === "function") {
+    rebuildMergedCocoonData();
+  }
+  if (typeof initializeSearchAndRender === "function") {
+    initializeSearchAndRender(true);
+  }
+  if (typeof onLearnDatabaseUpdated === "function") {
+    onLearnDatabaseUpdated();
+  }
+  if (navigator.onLine && typeof fetchFromServerBackground === "function") {
+    fetchFromServerBackground(false, false);
+  }
+  if (typeof showToast === "function") {
+    const icon = activeCocoon.hub_stream === "PARCEL" ? "📦" : "✉️";
+    showToast(`${icon} Oriented to ${activeCocoon.hub_name}`, "success");
+  }
 }
 
 function setHubRoutingBundle(bundleObj) {

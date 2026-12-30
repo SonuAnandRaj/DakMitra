@@ -265,6 +265,10 @@ function resetAllSearchAndFilters() {
   searchActiveFilters.clear();
   searchRefOnly = false;
   searchFavOnly = false;
+  if (typeof activeSearchDistricts !== "undefined") {
+    activeSearchDistricts.clear();
+    if (typeof renderSearchScopeBar === "function") renderSearchScopeBar();
+  }
   window.activeCleanSearchQuery = "";
 
   clearAllSearchFilters(false);
@@ -2239,10 +2243,14 @@ function buildSearchDeliveryOfficeCardsHTML(matchedOffices, silent = false) {
         officeRec?.office_type ||
         (detectOfficeType(item.office) === "HO"
           ? "HO"
+          : /\bRMS\b/i.test(String(item.office || "").replace(/\./g, ""))
+          ? "RMS"
           : /\bNSH\b/i.test(String(item.office || "").replace(/\./g, ""))
           ? "NSH"
           : /\bICH\b/i.test(String(item.office || "").replace(/\./g, ""))
           ? "ICH"
+          : /\bPH\b/i.test(String(item.office || "").replace(/\./g, ""))
+          ? "L1_PH"
           : "SO");
       const staffCount =
         typeof getOfficeStaffCount === "function"
@@ -4142,74 +4150,350 @@ function circleNameToCode(circleName) {
   return CIRCLE_NAME_TO_CODE_MAP[k] || (k ? k.slice(0, 3).toUpperCase() : "IN");
 }
 
+const activeSearchDistricts = new Set();
+const CORE_DISTRICT_NAME_FALLBACK = {
+  120: "Prayagraj",
+  135: "Chandauli",
+  146: "Ghazipur",
+  158: "Kaushambi",
+  170: "Mirzapur",
+  174: "Pratapgarh",
+  179: "Bhadohi",
+  184: "Sonbhadra",
+  187: "Varanasi",
+};
+let _searchDistMetaRequested = false;
+
+function getSearchDistrictLabel(dc) {
+  const num = Number(dc);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  if (typeof loadedDistrictPacksMap !== "undefined") {
+    const pk = loadedDistrictPacksMap.get(num);
+    if (pk?.dn) return pk.dn;
+  }
+  const metaMatch = indiaMetaCache?.districts?.find(
+    (d) => Number(d.dc) === num
+  );
+  if (metaMatch?.dn) return metaMatch.dn;
+  const fwdMatch = forwardingIndexCache?.districts?.[String(num)];
+  if (fwdMatch?.[0]) return fwdMatch[0];
+  if (CORE_DISTRICT_NAME_FALLBACK[num]) return CORE_DISTRICT_NAME_FALLBACK[num];
+  if (
+    !_searchDistMetaRequested &&
+    typeof ensureIndiaMetaLoaded === "function"
+  ) {
+    _searchDistMetaRequested = true;
+    ensureIndiaMetaLoaded(false).then(() => {
+      if (typeof renderSearchScopeBar === "function") renderSearchScopeBar();
+    });
+  }
+  return `Dist ${num}`;
+}
+
+function pruneActiveSearchDistricts() {
+  if (activeSearchDistricts.size === 0) return;
+  const validSet = new Set(
+    typeof getActiveCocoonDistricts === "function"
+      ? getActiveCocoonDistricts()
+      : []
+  );
+  activeSearchDistricts.forEach((dc) => {
+    if (!validSet.has(Number(dc))) activeSearchDistricts.delete(dc);
+  });
+}
+
 function getActiveScopeAreaDistricts() {
   if (typeof activeSearchScope !== "string") return null;
-  if (!activeSearchScope.startsWith("area:")) return null;
-  const areaId = Number(activeSearchScope.slice(5));
-  const area = getActiveCocoonLocalAreas().find((a) => Number(a.id) === areaId);
-  if (!area || !Array.isArray(area.districts) || area.districts.length === 0) {
-    return null;
+  if (activeSearchScope.startsWith("area:")) {
+    const areaId = Number(activeSearchScope.slice(5));
+    const area = getActiveCocoonLocalAreas().find(
+      (a) => Number(a.id) === areaId
+    );
+    if (
+      !area ||
+      !Array.isArray(area.districts) ||
+      area.districts.length === 0
+    ) {
+      return null;
+    }
+    return area.districts.map((d) => Number(d)).filter(Number.isFinite);
   }
-  return area.districts.map((d) => Number(d)).filter(Number.isFinite);
+  if (activeSearchScope === "local") {
+    pruneActiveSearchDistricts();
+    if (activeSearchDistricts.size > 0) {
+      return Array.from(activeSearchDistricts);
+    }
+  }
+  return null;
+}
+
+function toggleSearchDistrictPill(dc) {
+  const num = Number(dc);
+  if (!Number.isFinite(num) || num <= 0) return;
+
+  const cocoonDcs =
+    typeof getActiveCocoonDistricts === "function"
+      ? getActiveCocoonDistricts()
+      : [];
+  const prevScope = activeSearchScope;
+
+  if (prevScope !== "local") {
+    activeSearchScope = "local";
+    activeSearchDistricts.clear();
+    activeSearchDistricts.add(num);
+    searchDomPatchState.mode = null;
+  } else if (activeSearchDistricts.has(num)) {
+    activeSearchDistricts.delete(num);
+  } else {
+    activeSearchDistricts.add(num);
+    if (
+      cocoonDcs.length > 1 &&
+      activeSearchDistricts.size >= cocoonDcs.length
+    ) {
+      activeSearchDistricts.clear();
+    }
+  }
+
+  if (typeof closeAllDirectoryActionTrays === "function") {
+    closeAllDirectoryActionTrays();
+  }
+  closeAllDropdowns();
+  if (typeof dmFeedback === "function") dmFeedback("tap");
+
+  renderSearchScopeBar();
+  triggerSearch(false, { isTyping: true });
 }
 
 function renderSearchScopeBar() {
   const bar = document.getElementById("search-scope-bar");
   if (!bar) return;
 
+  pruneActiveSearchDistricts();
   const localAreas =
     typeof getActiveCocoonLocalAreas === "function"
       ? getActiveCocoonLocalAreas()
       : [];
+  const cocoonDcs =
+    typeof getActiveCocoonDistricts === "function"
+      ? getActiveCocoonDistricts()
+      : [];
   const hasMultiArea = localAreas.length > 1;
   const hubBadge = activeCocoon?.hub_code ? ` (${activeCocoon.hub_code})` : "";
 
-  const pills = [];
-  pills.push({
-    scope: "local",
-    label: hasMultiArea ? "All Local" : `Local${hubBadge}`,
-    cls: "",
-  });
+  const items = [];
+  const isLocalAllActive =
+    activeSearchScope === "local" && activeSearchDistricts.size === 0;
+  items.push(
+    `<button
+      type="button"
+      class="dm-scope-pill${isLocalAllActive ? " active" : ""}"
+      onclick="setSearchScope('local')"
+      aria-pressed="${isLocalAllActive ? "true" : "false"}"
+    >${escapeHTML(hasMultiArea ? "All Local" : `Local${hubBadge}`)}</button>`
+  );
 
   if (hasMultiArea) {
     localAreas.forEach((area) => {
-      pills.push({
-        scope: `area:${area.id}`,
-        label: area.label || area.name || `Area ${area.no}`,
-        cls: "is-area",
-      });
+      const sc = `area:${area.id}`;
+      const isAct = activeSearchScope === sc;
+      items.push(
+        `<button
+          type="button"
+          class="dm-scope-pill is-area${isAct ? " active" : ""}"
+          onclick="setSearchScope('${escapeForOnclick(sc)}')"
+          aria-pressed="${isAct ? "true" : "false"}"
+        >${escapeHTML(area.label || area.name || `Area ${area.no}`)}</button>`
+      );
     });
   }
 
-  pills.push({
-    scope: "forwarding",
-    label: "⇄ Forwarding",
-    cls: "is-fwd",
-  });
+  if (cocoonDcs.length > 1) {
+    const distList = cocoonDcs
+      .map((dc) => ({ dc: Number(dc), name: getSearchDistrictLabel(dc) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    items.push(`<span class="appr-chip-divider" aria-hidden="true"></span>`);
+    distList.forEach(({ dc, name }) => {
+      const isSel =
+        activeSearchScope === "local" && activeSearchDistricts.has(dc);
+      items.push(
+        `<button
+          type="button"
+          class="dm-scope-pill is-dist${isSel ? " active" : ""}"
+          onclick="toggleSearchDistrictPill(${dc})"
+          aria-pressed="${isSel ? "true" : "false"}"
+        >${isSel ? "✓ " : ""}${escapeHTML(name)}</button>`
+      );
+    });
+    items.push(`<span class="appr-chip-divider" aria-hidden="true"></span>`);
+  }
 
+  const isFwdActive = activeSearchScope === "forwarding";
+  items.push(
+    `<button
+      type="button"
+      class="dm-scope-pill is-fwd${isFwdActive ? " active" : ""}"
+      onclick="setSearchScope('forwarding')"
+      aria-pressed="${isFwdActive ? "true" : "false"}"
+    >⇄ Forwarding</button>`
+  );
+
+  const isExpActive = activeSearchScope === "explore";
   const exploreLabel =
-    activeSearchScope === "explore" && activeExploreDistrictMeta?.dn
+    isExpActive && activeExploreDistrictMeta?.dn
       ? `🇮🇳 ${activeExploreDistrictMeta.dn}`
       : "🇮🇳 Explore";
-  pills.push({
-    scope: "explore",
-    label: exploreLabel,
-    cls: "is-explore",
-  });
+  items.push(
+    `<button
+      type="button"
+      class="dm-scope-pill is-explore${isExpActive ? " active" : ""}"
+      onclick="setSearchScope('explore')"
+      aria-pressed="${isExpActive ? "true" : "false"}"
+    >${escapeHTML(exploreLabel)}</button>`
+  );
 
-  bar.innerHTML = pills
-    .map((p) => {
-      const isActive = activeSearchScope === p.scope;
-      return `<button
-        type="button"
-        class="dm-scope-pill ${p.cls}${isActive ? " active" : ""}"
-        onclick="setSearchScope('${escapeForOnclick(p.scope)}')"
-        aria-pressed="${isActive ? "true" : "false"}"
-      >${escapeHTML(p.label)}</button>`;
+  bar.innerHTML = items.join("");
+
+  renderDutyOrientationUI();
+  syncSearchScopeControlsVisibility();
+}
+
+function getActiveForwardingStream() {
+  if (
+    window.activeForwardingStream === "MAIL" ||
+    window.activeForwardingStream === "PARCEL"
+  ) {
+    return window.activeForwardingStream;
+  }
+  return activeCocoon?.hub_stream === "PARCEL" ? "PARCEL" : "MAIL";
+}
+
+function syncForwardingStreamToggleUI() {
+  const stream = getActiveForwardingStream();
+  const isParcel = stream === "PARCEL";
+  const tabsEl = document.getElementById("fwd-stream-tabs");
+  const mailBtn = document.getElementById("fwd-stream-mail-btn");
+  const parcelBtn = document.getElementById("fwd-stream-parcel-btn");
+
+  tabsEl?.classList.toggle("is-signup", isParcel);
+  tabsEl?.classList.toggle("is-parcel", isParcel);
+  if (mailBtn) {
+    mailBtn.classList.toggle("active", !isParcel);
+    mailBtn.setAttribute("aria-selected", !isParcel ? "true" : "false");
+  }
+  if (parcelBtn) {
+    parcelBtn.classList.toggle("active", isParcel);
+    parcelBtn.setAttribute("aria-selected", isParcel ? "true" : "false");
+  }
+}
+
+function setForwardingStream(stream) {
+  const next =
+    String(stream || "").toUpperCase() === "PARCEL" ? "PARCEL" : "MAIL";
+  if (
+    getActiveForwardingStream() === next &&
+    activeSearchScope === "forwarding"
+  ) {
+    return;
+  }
+  window.activeForwardingStream = next;
+  syncForwardingStreamToggleUI();
+  if (typeof dmFeedback === "function") dmFeedback("toggle");
+  if (activeSearchScope === "forwarding") {
+    renderForwardingSearchView();
+  }
+}
+
+function renderDutyOrientationUI() {
+  const hubs =
+    typeof getAvailableDutyHubs === "function" ? getAvailableDutyHubs() : [];
+  const showSwitcher = hubs.length > 1;
+  const activeHubId = Number(activeCocoon?.sorting_hub_id || 0);
+
+  const searchBar = document.getElementById("search-duty-bar");
+  const sidebarWrap = document.getElementById("sidebar-duty-switcher");
+
+  if (!showSwitcher) {
+    searchBar?.classList.add("hidden");
+    sidebarWrap?.classList.add("hidden");
+    if (searchBar) searchBar.innerHTML = "";
+    if (sidebarWrap) sidebarWrap.innerHTML = "";
+    return;
+  }
+
+  const buildIcon = (h) => (h.hub_stream === "PARCEL" ? "📦" : "✉️");
+
+  if (hubs.length === 2) {
+    const isSecondActive = Number(hubs[1].sorting_hub_id) === activeHubId;
+    const isParcelActive =
+      (isSecondActive ? hubs[1] : hubs[0])?.hub_stream === "PARCEL";
+    const segHtml = `
+      <div class="auth-segmented-tabs dm-duty-seg${
+        isSecondActive ? " is-signup" : ""
+      }${
+      isParcelActive ? " is-parcel" : ""
+    }" role="tablist" aria-label="Switch duty branch">
+        <div class="auth-tab-slider" aria-hidden="true"></div>
+        ${hubs
+          .map((h) => {
+            const isAct = Number(h.sorting_hub_id) === activeHubId;
+            return `<button
+              type="button"
+              class="tab-btn${isAct ? " active" : ""}"
+              role="tab"
+              aria-selected="${isAct ? "true" : "false"}"
+              onclick="switchActiveDutyHub(${Number(h.sorting_hub_id)})"
+            >${buildIcon(h)} ${escapeHTML(h.hub_name)}</button>`;
+          })
+          .join("")}
+      </div>`;
+
+    if (searchBar) {
+      searchBar.innerHTML = segHtml;
+      searchBar.classList.remove("hidden");
+    }
+    if (sidebarWrap) {
+      sidebarWrap.innerHTML = `
+        <span class="sidebar-duty-label">Duty Branch</span>
+        ${segHtml}`;
+      sidebarWrap.classList.remove("hidden");
+    }
+    return;
+  }
+
+  // 3+ branches (e.g. Superadmin testing across multiple RMS/hubs)
+  const optionsHtml = hubs
+    .map((h) => {
+      const id = Number(h.sorting_hub_id);
+      const sel = id === activeHubId ? " selected" : "";
+      const tag = h.hub_stream === "PARCEL" ? "Parcel" : "Mail";
+      return `<option value="${id}"${sel}>${buildIcon(h)} ${escapeHTML(
+        h.hub_name
+      )} (${tag})</option>`;
     })
     .join("");
 
-  syncSearchScopeControlsVisibility();
+  if (searchBar) {
+    searchBar.innerHTML = `
+      <div class="dm-duty-select-row">
+        <span class="dm-duty-select-tag">🎯 Duty</span>
+        <select
+          class="dm-duty-select"
+          aria-label="Select active duty branch"
+          onchange="switchActiveDutyHub(this.value)"
+        >${optionsHtml}</select>
+      </div>`;
+    searchBar.classList.remove("hidden");
+  }
+  if (sidebarWrap) {
+    sidebarWrap.innerHTML = `
+      <span class="sidebar-duty-label">Duty Branch</span>
+      <select
+        class="dm-duty-select"
+        aria-label="Select active duty branch"
+        onchange="switchActiveDutyHub(this.value)"
+      >${optionsHtml}</select>`;
+    sidebarWrap.classList.remove("hidden");
+  }
 }
 
 function syncSearchScopeControlsVisibility() {
@@ -4223,6 +4507,7 @@ function syncSearchScopeControlsVisibility() {
   const viewSwitch = document.getElementById("view-mode-switch");
   const aiBtn = document.getElementById("force-ai-search-btn");
   const exploreBar = document.getElementById("search-explore-bar");
+  const fwdStreamBar = document.getElementById("search-fwd-stream-bar");
   const searchInput = document.getElementById("search-input");
 
   filterBar?.classList.toggle("hidden", !isLocal);
@@ -4231,6 +4516,8 @@ function syncSearchScopeControlsVisibility() {
   viewSwitch?.classList.toggle("hidden", isFwd);
   aiBtn?.classList.toggle("hidden", !isLocal);
   exploreBar?.classList.toggle("hidden", !isExplore);
+  fwdStreamBar?.classList.toggle("hidden", !isFwd);
+  if (isFwd) syncForwardingStreamToggleUI();
 
   if (searchInput) {
     if (isFwd) {
@@ -4250,6 +4537,7 @@ async function setSearchScope(scope, options = {}) {
   const nextScope = String(scope || "local");
   const prevScope = activeSearchScope;
   activeSearchScope = nextScope;
+  activeSearchDistricts.clear();
 
   if (typeof closeAllDirectoryActionTrays === "function") {
     closeAllDirectoryActionTrays();
@@ -4299,7 +4587,7 @@ let _fwdPinOverrideMap = new Map();
 let _fwdCustomOverrides = [];
 
 function ensureForwardingLookupMaps() {
-  const stream = activeCocoon?.hub_stream || "MAIL";
+  const stream = getActiveForwardingStream();
   const verKey = `${hubRoutingBundle?.version || 0}|${stream}|${
     activeCocoon?.sorting_hub_id || 0
   }`;
@@ -4361,18 +4649,49 @@ function ensureForwardingLookupMaps() {
 
 function getActiveMyHubRecord() {
   ensureForwardingLookupMaps();
+  const stream = getActiveForwardingStream();
   const id = Number(activeCocoon?.sorting_hub_id || 0);
   if (id && _fwdHubsById.has(id)) return _fwdHubsById.get(id);
-  if (!activeCocoon?.hub_code) return null;
+
+  // If user switched Forwarding to the other stream, check if their own RMS has a hub on that stream
+  const allBundleHubs = Array.isArray(hubRoutingBundle?.hubs)
+    ? hubRoutingBundle.hubs
+    : [];
+  const activeBundleHub = allBundleHubs.find((h) => Number(h.id) === id);
+  const curRmsKey = normalizeOfficeKey(
+    activeBundleHub?.rms || activeCocoon?.rms_name || ""
+  );
+  if (curRmsKey) {
+    const siblingHub = Array.from(_fwdHubsById.values()).find(
+      (h) => normalizeOfficeKey(h.rms || "") === curRmsKey
+    );
+    if (siblingHub) return siblingHub;
+  }
+
+  // No hub for this stream inside this RMS (e.g. Mirzapur RMS checking Parcel -> dispatches to serving PH)
+  const homeDc =
+    Number(activeCocoon?.home_district_code || 0) ||
+    (typeof getActiveCocoonDistricts === "function"
+      ? getActiveCocoonDistricts()[0] || 0
+      : 0);
+  const servingEntry = homeDc ? _fwdDistrictToHub.get(homeDc) : null;
+  const servingHub = servingEntry
+    ? _fwdHubsById.get(Number(servingEntry.hubId)) || null
+    : null;
+
+  if (!activeCocoon?.hub_code && !servingHub) return null;
   return {
-    id,
-    code: activeCocoon.hub_code,
-    name: activeCocoon.hub_name || "Sorting Hub",
-    stream: activeCocoon.hub_stream || "MAIL",
-    tier: activeCocoon.hub_tier || "T2",
-    type: activeCocoon.hub_type || "ICH",
-    circle_code: activeCocoon.circle_code || "UP",
-    parent_t1_id: activeCocoon.parent_t1_hub_id || null,
+    id: -1,
+    code: activeCocoon?.hub_code || "",
+    name: activeCocoon?.hub_name || activeCocoon?.rms_name || "Your Office",
+    stream,
+    tier: "T2",
+    type: stream === "PARCEL" ? "L2_PH" : "ICH",
+    circle_code: activeCocoon?.circle_code || servingHub?.circle_code || "UP",
+    parent_t1_id:
+      servingHub?.id ??
+      (stream === "MAIL" ? activeCocoon?.parent_t1_hub_id || null : null),
+    _isVirtualOrigin: true,
   };
 }
 
@@ -4527,7 +4846,9 @@ function resolveForwardingBag(targetDc, targetPin = null) {
 
   return {
     kind: "INTER_UNMAPPED",
-    bagName: `${circleName || stateName} NSH`,
+    bagName: `${circleName || stateName} ${
+      myHub?.stream === "PARCEL" ? "PH" : "NSH"
+    }`,
     bagCode: targetCircleCode,
     chipText: "OUT-OF-CIRCLE",
     chipCls: "is-inter",
@@ -4695,22 +5016,41 @@ async function renderForwardingSearchView() {
       (h) => h.circle_code !== myCircle && h.tier === "T1"
     );
 
+    const isParcelStream = getActiveForwardingStream() === "PARCEL";
+    const resolvedParentHub = myHub?.parent_t1_id
+      ? _fwdHubsById.get(Number(myHub.parent_t1_id)) || null
+      : null;
+    const parentNameText =
+      resolvedParentHub?.name ||
+      (!isParcelStream ? activeCocoon?.parent_t1_name : "") ||
+      (isParcelStream ? "Parent PH" : "Parent NSH");
+    const parentCodeText =
+      resolvedParentHub?.code ||
+      (!isParcelStream ? activeCocoon?.parent_t1_code : "") ||
+      "";
+
     const nonTdBanner =
       myHub?.tier === "T2" &&
-      (myHub.parent_t1_id || activeCocoon?.parent_t1_name)
+      (resolvedParentHub || (!isParcelStream && activeCocoon?.parent_t1_name))
         ? `<div class="fwd-nontd-banner">
-            <strong>📦 Non-TD Rule (${escapeHTML(myHub.name)}):</strong>
-            <span>All out-of-circle (${escapeHTML(
-              myCircle
-            )} outside) articles go in <b>Non-TD bag → ${escapeHTML(
-            _fwdHubsById.get(Number(myHub.parent_t1_id))?.name ||
-              activeCocoon?.parent_t1_name ||
-              "Parent NSH"
-          )} [${escapeHTML(
-            _fwdHubsById.get(Number(myHub.parent_t1_id))?.code ||
-              activeCocoon?.parent_t1_code ||
-              ""
-          )}]</b>.</span>
+            <strong>${
+              isParcelStream ? "📦 Parcel Dispatch" : "✉️ Non-TD Rule"
+            } (${escapeHTML(myHub.name)}):</strong>
+            <span>${
+              isParcelStream && myHub._isVirtualOrigin
+                ? `Local &amp; out-of-circle (${escapeHTML(
+                    myCircle
+                  )} outside) parcels route via <b>${escapeHTML(
+                    parentNameText
+                  )}${
+                    parentCodeText ? ` [${escapeHTML(parentCodeText)}]` : ""
+                  }</b>.`
+                : `All out-of-circle (${escapeHTML(myCircle)} outside) ${
+                    isParcelStream ? "parcels" : "articles"
+                  } go in <b>Non-TD bag → ${escapeHTML(parentNameText)}${
+                    parentCodeText ? ` [${escapeHTML(parentCodeText)}]` : ""
+                  }</b>.`
+            }</span>
           </div>`
         : "";
 
