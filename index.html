@@ -3386,6 +3386,11 @@
 
           <!-- READ-ONLY ALL-INDIA EXPLORE PICKER (Shown only in Explore mode) -->
           <div id="search-explore-bar" class="dm-explore-bar hidden">
+            <div
+              id="explore-fav-districts-strip"
+              class="dm-explore-fav-strip hidden"
+              aria-label="Saved Explore districts"
+            ></div>
             <div class="dm-explore-select-grid">
               <select
                 id="explore-state-select"
@@ -3404,6 +3409,18 @@
               >
                 <option value="">Select District</option>
               </select>
+              <button
+                type="button"
+                id="explore-fav-toggle-btn"
+                class="dm-explore-fav-btn"
+                onclick="toggleExploreDistrictFavorite()"
+                disabled
+                title="Save district for quick Explore access"
+                aria-label="Save district for quick Explore access"
+                aria-pressed="false"
+              >
+                ☆ Save
+              </button>
             </div>
             <div class="dm-explore-ro-strip">
               <span>🔒 Read-Only Explore</span>

@@ -2559,11 +2559,106 @@ table.data-table td.pin-map-cell.has-custom-map {
   border-color: rgba(45, 212, 191, 0.32);
 }
 
+.dm-explore-fav-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 1px 2px 3px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.dm-explore-fav-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.dm-explore-fav-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.dm-explore-fav-chip.is-current {
+  background: rgba(13, 148, 136, 0.14);
+  border-color: #0d9488;
+}
+
+.dm-explore-fav-select {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 4px 4px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dm-explore-fav-chip.is-current .dm-explore-fav-select {
+  color: #0f766e;
+}
+
+[data-theme="dark"] .dm-explore-fav-chip.is-current .dm-explore-fav-select {
+  color: #2dd4bf;
+}
+
+.dm-explore-fav-remove {
+  border: none;
+  background: transparent;
+  color: var(--text-light);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 7px 4px 3px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.dm-explore-fav-remove:active {
+  color: #ef4444;
+}
+
 .dm-explore-select-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr auto;
   gap: 6px;
   width: 100%;
+}
+
+.dm-explore-fav-btn {
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.dm-explore-fav-btn.is-active {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: #f59e0b;
+  color: #b45309;
+}
+
+[data-theme="dark"] .dm-explore-fav-btn.is-active {
+  background: rgba(251, 191, 36, 0.2);
+  border-color: #fbbf24;
+  color: #fbbf24;
+}
+
+.dm-explore-fav-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .dm-explore-select {

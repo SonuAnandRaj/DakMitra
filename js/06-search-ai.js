@@ -5288,10 +5288,151 @@ async function renderForwardingSearchView() {
   }</ul>`;
 }
 
-// --- READ-ONLY ALL-INDIA EXPLORE PICKER ---
+// --- READ-ONLY ALL-INDIA EXPLORE PICKER & FAVORITE DISTRICTS ---
+const EXPLORE_FAV_DISTRICTS_KEY = "dakmitra_explore_fav_districts";
+
+function readExploreFavoriteDistricts() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(EXPLORE_FAV_DISTRICTS_KEY));
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((d) => d && Number(d.dc) > 0 && d.dn)
+      .map((d) => ({
+        dc: Number(d.dc),
+        dn: String(d.dn).trim(),
+        sn: String(d.sn || "").trim(),
+      }));
+  } catch (_) {
+    return [];
+  }
+}
+
+function writeExploreFavoriteDistricts(list) {
+  try {
+    localStorage.setItem(EXPLORE_FAV_DISTRICTS_KEY, JSON.stringify(list));
+  } catch (_) {}
+}
+
+function isExploreDistrictFavorited(dc) {
+  const num = Number(dc);
+  if (!Number.isFinite(num) || num <= 0) return false;
+  return readExploreFavoriteDistricts().some((d) => Number(d.dc) === num);
+}
+
+function syncExploreFavoriteUI() {
+  const favs = readExploreFavoriteDistricts();
+  const stripEl = document.getElementById("explore-fav-districts-strip");
+  const toggleBtn = document.getElementById("explore-fav-toggle-btn");
+  const distSel = document.getElementById("explore-district-select");
+
+  const selectedDc =
+    Number(distSel?.value || 0) || Number(activeExploreDistrictCode || 0) || 0;
+  const isFav = selectedDc > 0 && favs.some((d) => Number(d.dc) === selectedDc);
+
+  if (toggleBtn) {
+    toggleBtn.disabled = selectedDc <= 0;
+    toggleBtn.classList.toggle("is-active", isFav);
+    toggleBtn.setAttribute("aria-pressed", isFav ? "true" : "false");
+    toggleBtn.textContent = isFav ? "★ Saved" : "☆ Save";
+    toggleBtn.title = isFav
+      ? "Remove district from saved Explore shortcuts"
+      : "Save district for quick Explore access";
+  }
+
+  if (!stripEl) return;
+  if (favs.length === 0) {
+    stripEl.classList.add("hidden");
+    stripEl.innerHTML = "";
+    return;
+  }
+
+  stripEl.classList.remove("hidden");
+  stripEl.innerHTML = favs
+    .map((d) => {
+      const isCurrent =
+        Number(activeExploreDistrictCode) === Number(d.dc) &&
+        activeSearchScope === "explore";
+      return `<div class="dm-explore-fav-chip${isCurrent ? " is-current" : ""}">
+        <button
+          type="button"
+          class="dm-explore-fav-select"
+          onclick="selectExploreDistrict(${Number(d.dc)})"
+          title="Open ${escapeHTML(d.dn)}${
+        d.sn ? ` (${escapeHTML(d.sn)})` : ""
+      }"
+        >★ ${escapeHTML(d.dn)}</button>
+        <button
+          type="button"
+          class="dm-explore-fav-remove"
+          onclick="event.stopPropagation(); removeExploreFavoriteDistrict(${Number(
+            d.dc
+          )})"
+          title="Remove ${escapeHTML(d.dn)}"
+          aria-label="Remove ${escapeHTML(d.dn)}"
+        >✕</button>
+      </div>`;
+    })
+    .join("");
+}
+
+function toggleExploreDistrictFavorite() {
+  const distSel = document.getElementById("explore-district-select");
+  const stateSel = document.getElementById("explore-state-select");
+  const dc =
+    Number(distSel?.value || 0) || Number(activeExploreDistrictCode || 0) || 0;
+  if (!dc) return;
+
+  const favs = readExploreFavoriteDistricts();
+  const idx = favs.findIndex((d) => Number(d.dc) === dc);
+
+  if (idx >= 0) {
+    const removedName = favs[idx].dn;
+    favs.splice(idx, 1);
+    writeExploreFavoriteDistricts(favs);
+    if (typeof dmFeedback === "function") dmFeedback("tap");
+    showToast(`Removed ${removedName} from Explore shortcuts`, "info");
+  } else {
+    const meta = indiaMetaCache?.districts?.find((d) => Number(d.dc) === dc);
+    const dn =
+      meta?.dn ||
+      (Number(activeExploreDistrictCode) === dc
+        ? activeExploreDistrictMeta?.dn
+        : "") ||
+      `District ${dc}`;
+    const sn =
+      meta?.sn ||
+      stateSel?.value ||
+      (Number(activeExploreDistrictCode) === dc
+        ? activeExploreDistrictMeta?.sn
+        : "") ||
+      "";
+    favs.unshift({ dc, dn, sn });
+    writeExploreFavoriteDistricts(favs.slice(0, 12));
+    if (typeof dmFeedback === "function") dmFeedback("pop");
+    showToast(`★ Saved ${dn} for quick Explore`, "success");
+  }
+
+  onExploreStateChange(dc);
+  syncExploreFavoriteUI();
+}
+
+function removeExploreFavoriteDistrict(dc) {
+  const num = Number(dc);
+  const favs = readExploreFavoriteDistricts();
+  const target = favs.find((d) => Number(d.dc) === num);
+  const next = favs.filter((d) => Number(d.dc) !== num);
+  writeExploreFavoriteDistricts(next);
+  if (typeof dmFeedback === "function") dmFeedback("tap");
+  if (target) showToast(`Removed ${target.dn}`, "info");
+  const distSel = document.getElementById("explore-district-select");
+  onExploreStateChange(Number(distSel?.value || 0) || null);
+  syncExploreFavoriteUI();
+}
+
 async function ensureExplorePickerReady() {
   const stateSel = document.getElementById("explore-state-select");
   if (!stateSel) return;
+  syncExploreFavoriteUI();
   const meta = await ensureIndiaMetaLoaded(false);
   if (!meta?.districts?.length) return;
 
@@ -5312,6 +5453,7 @@ async function ensureExplorePickerReady() {
       onExploreStateChange(activeExploreDistrictCode);
     }
   }
+  syncExploreFavoriteUI();
 }
 
 function onExploreStateChange(preselectDc = null) {
@@ -5323,9 +5465,13 @@ function onExploreStateChange(preselectDc = null) {
   if (!st || !indiaMetaCache?.districts) {
     distSel.innerHTML = `<option value="">Select District</option>`;
     distSel.disabled = true;
+    syncExploreFavoriteUI();
     return;
   }
 
+  const favSet = new Set(
+    readExploreFavoriteDistricts().map((d) => Number(d.dc))
+  );
   const dists = indiaMetaCache.districts
     .filter((d) => d.sn === st)
     .sort((a, b) => a.dn.localeCompare(b.dn));
@@ -5333,18 +5479,19 @@ function onExploreStateChange(preselectDc = null) {
   distSel.innerHTML =
     `<option value="">Select District (${dists.length})</option>` +
     dists
-      .map(
-        (d) =>
-          `<option value="${d.dc}">${escapeHTML(d.dn)} (${d.do} SO/HO • ${
-            d.vi
-          } vil)</option>`
-      )
+      .map((d) => {
+        const star = favSet.has(Number(d.dc)) ? "★ " : "";
+        return `<option value="${d.dc}">${star}${escapeHTML(d.dn)} (${
+          d.do
+        } SO/HO • ${d.vi} vil)</option>`;
+      })
       .join("");
   distSel.disabled = false;
 
   if (preselectDc) {
     distSel.value = String(preselectDc);
   }
+  syncExploreFavoriteUI();
 }
 
 async function selectExploreDistrict(districtCode, initialQuery = null) {
@@ -5378,6 +5525,7 @@ async function selectExploreDistrict(districtCode, initialQuery = null) {
     onExploreStateChange(dc);
   }
   if (distSel) distSel.value = String(dc);
+  syncExploreFavoriteUI();
 
   if (typeof initialQuery === "string") {
     const inp = document.getElementById("search-input");
