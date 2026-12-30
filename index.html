@@ -811,7 +811,7 @@
               dashEl.classList.remove("hidden");
               authEl.classList.add("hidden");
 
-              // Paint cached avatar/initial immediately so top bar never flickers "U"
+              // Paint cached photo, level crest, or initial immediately so top bar never flickers "U"
               var btn = document.getElementById("top-profile-btn");
               if (btn && prof) {
                 var avatarUrl = prof.avatar_url || "";
@@ -820,14 +820,41 @@
                     .trim()
                     .charAt(0)
                     .toUpperCase() || "U";
+                var crestLv = 0;
+                if (!avatarUrl && sessUserId) {
+                  try {
+                    var cRaw = JSON.parse(
+                      localStorage.getItem("dakmitra_my_contrib_" + sessUserId)
+                    );
+                    var pts =
+                      Number(cRaw && cRaw.data && cRaw.data.total_points) || 0;
+                    var mins = [
+                      1, 25, 75, 150, 300, 600, 1200, 2500, 5000, 10000,
+                    ];
+                    for (var li = 0; li < mins.length; li++) {
+                      if (pts >= mins[li]) crestLv = li + 1;
+                    }
+                  } catch (_) {}
+                }
                 if (avatarUrl) {
+                  btn.classList.remove("is-crest-avatar");
                   btn.dataset.renderedAvatar = "img:" + avatarUrl;
                   var img = document.createElement("img");
                   img.src = avatarUrl;
                   img.alt = "Profile";
                   btn.textContent = "";
                   btn.appendChild(img);
+                } else if (crestLv >= 1) {
+                  btn.classList.add("is-crest-avatar");
+                  btn.dataset.renderedAvatar = "crest:" + crestLv;
+                  var cImg = document.createElement("img");
+                  cImg.className = "level-crest-img";
+                  cImg.src = "assets/badges/lv-" + crestLv + ".webp";
+                  cImg.alt = "Profile";
+                  btn.textContent = "";
+                  btn.appendChild(cImg);
                 } else {
+                  btn.classList.remove("is-crest-avatar");
                   btn.dataset.renderedAvatar = "txt:" + initial;
                   btn.textContent = initial;
                 }

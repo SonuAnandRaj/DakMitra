@@ -5809,6 +5809,16 @@ function buildLeaderboardRowHTML(row, rankNum, sortKey, officeMap) {
   const isMe = currentUserId && String(row.user_id) === String(currentUserId);
   const name = row.name || "DakMitra User";
   const initial = name.trim().charAt(0).toUpperCase() || "U";
+  const avatar =
+    typeof getUserAvatarInfo === "function"
+      ? getUserAvatarInfo({
+          userId: row.user_id,
+          name,
+          avatarUrl: row.avatar_url,
+          lazy: true,
+          idSuffix: "list",
+        })
+      : { isCrest: false, html: escapeHTML(initial) };
   const desig = row.designation || "Employee";
   const officeName = officeMap.get(String(row.user_id)) || "";
   const subline = officeName ? `${desig} • ${officeName}` : desig;
@@ -5857,10 +5867,10 @@ function buildLeaderboardRowHTML(row, rankNum, sortKey, officeMap) {
       )}', '${escapeForOnclick(name)}')"
       title="Tap to view ${escapeHTML(name)}'s profile"
     >
-      <span class="learn-lb-rank ${rankCls}" aria-label="Rank ${rankNum}">${rankInner}</span>
-      <span class="learn-lb-avatar" aria-hidden="true">${escapeHTML(
-        initial
-      )}</span>
+    <span class="learn-lb-rank ${rankCls}" aria-label="Rank ${rankNum}">${rankInner}</span>
+    <span class="learn-lb-avatar${
+      avatar.isCrest ? " is-crest-avatar" : ""
+    }" aria-hidden="true">${avatar.html}</span>
       <div class="learn-lb-info">
         <div class="learn-lb-name-row">
           <span class="learn-lb-name">${escapeHTML(name)}</span>
@@ -5882,6 +5892,16 @@ function buildLeaderboardPodiumCardHTML(row, rankNum, sortKey) {
   const name = row.name || "DakMitra User";
   const shortName = name.trim().split(/\s+/).slice(0, 2).join(" ");
   const initial = name.trim().charAt(0).toUpperCase() || "U";
+  const avatar =
+    typeof getUserAvatarInfo === "function"
+      ? getUserAvatarInfo({
+          userId: row.user_id,
+          name,
+          avatarUrl: row.avatar_url,
+          lazy: false,
+          idSuffix: "pod",
+        })
+      : { isCrest: false, html: escapeHTML(initial) };
   const score = getLeaderboardScoreDisplay(row, sortKey);
 
   return `
@@ -5893,8 +5913,10 @@ function buildLeaderboardPodiumCardHTML(row, rankNum, sortKey) {
       )}', '${escapeForOnclick(name)}')"
       title="Rank #${rankNum}: ${escapeHTML(name)} — Tap to view profile"
     >
-      <div class="learn-lb-podium-avatar" aria-hidden="true">
-        ${escapeHTML(initial)}
+      <div class="learn-lb-podium-avatar${
+        avatar.isCrest ? " is-crest-avatar" : ""
+      }" aria-hidden="true">
+        ${avatar.html}
         <span class="learn-lb-podium-num">${rankNum}</span>
       </div>
       <div class="learn-lb-podium-name">${escapeHTML(shortName)}</div>
@@ -5913,6 +5935,9 @@ function renderLearningLeaderboardRows(rows, isOfflineCache = false) {
   const subEl = document.getElementById("learn-lb-sub");
   if (!listEl) return;
 
+  if (typeof hydrateMemberContribStatsFromLocalCache === "function") {
+    hydrateMemberContribStatsFromLocalCache();
+  }
   syncLeaderboardSortUI();
 
   if (!Array.isArray(rows) || rows.length === 0) {
@@ -6040,6 +6065,30 @@ async function loadLearningLeaderboard(forceRefresh = false) {
   const listEl = document.getElementById("learn-leaderboard-list");
   const refreshBtn = document.getElementById("learn-lb-refresh-btn");
   if (!listEl) return;
+
+  if (typeof ensureMembersContribStatsLoaded === "function") {
+    const prevContribTs =
+      typeof memberContribStatsLoadedAt !== "undefined"
+        ? memberContribStatsLoadedAt
+        : 0;
+    ensureMembersContribStatsLoaded(false).then(() => {
+      const nextContribTs =
+        typeof memberContribStatsLoadedAt !== "undefined"
+          ? memberContribStatsLoadedAt
+          : 0;
+      if (
+        nextContribTs !== prevContribTs &&
+        document.getElementById("view-learn")?.classList.contains("active") &&
+        learnState.activeTab === "mastery" &&
+        Array.isArray(learnLeaderboardMemCache.rows)
+      ) {
+        renderLearningLeaderboardRows(
+          learnLeaderboardMemCache.rows,
+          !navigator.onLine
+        );
+      }
+    });
+  }
 
   // 1. Instant paint from memory or localStorage cache
   if (!learnLeaderboardMemCache.rows) {

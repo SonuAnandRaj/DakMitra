@@ -433,6 +433,52 @@ input[type="search"]::-webkit-search-results-decoration {
   pointer-events: none;
 }
 
+/* Unified Crest Avatar (Flat GPU rendering for smooth Android scrolling) */
+.is-crest-avatar {
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+.is-crest-avatar.is-crest-framed {
+  border: none !important;
+  border-radius: 50% !important;
+  box-shadow: none !important;
+  padding: 0;
+  background: transparent !important;
+}
+
+.profile-avatar-large.is-crest-avatar.is-crest-framed {
+  box-shadow: none !important;
+}
+
+.is-crest-avatar > .level-crest-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain !important;
+  display: block;
+  pointer-events: none;
+}
+
+.is-crest-avatar.is-crest-framed > .level-crest-img {
+  filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.24));
+}
+
+.member-avatar > img:not(.level-crest-img),
+.contrib-podium-avatar > img:not(.level-crest-img),
+.contrib-lb-avatar > img:not(.level-crest-img),
+.learn-lb-podium-avatar > img:not(.level-crest-img),
+.learn-lb-avatar > img:not(.level-crest-img),
+.sa-user-avatar > img:not(.level-crest-img),
+.ac-item-icon > img:not(.level-crest-img) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+  pointer-events: none;
+}
+
 /* --- THEME TOGGLE ANIMATION --- */
 .theme-toggle-btn {
   background: transparent;

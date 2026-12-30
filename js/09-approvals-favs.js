@@ -651,6 +651,9 @@ function toggleApprovalsFiltersPanel() {
   panel.classList.toggle("hidden");
   if (willOpen) {
     ensureApprovalsUsersLoaded();
+    if (typeof ensureMembersContribStatsLoaded === "function") {
+      ensureMembersContribStatsLoaded(false);
+    }
     if (typeof ensureFeatureScript === "function") {
       ensureFeatureScript("js/08-records-upload.js");
     }
@@ -839,12 +842,26 @@ async function handleApprovalsUserInput(inputEl) {
     return;
   }
 
+  if (typeof hydrateMemberContribStatsFromLocalCache === "function") {
+    hydrateMemberContribStatsFromLocalCache();
+  }
+
   dropdown.scrollTop = 0;
   dropdown.innerHTML = matches
     .map((m, idx) => {
       const mName = m.name || "DakMitra User";
       const empId = m.employee_id || "No ID";
       const initial = mName.trim().charAt(0).toUpperCase() || "U";
+      const avatar =
+        typeof getUserAvatarInfo === "function"
+          ? getUserAvatarInfo({
+              userId: m.id,
+              name: mName,
+              avatarUrl: m.avatar_url,
+              lazy: true,
+              idSuffix: "list",
+            })
+          : { isCrest: false, html: escapeHTML(initial) };
       return `
         <div
           class="autocomplete-item${q && idx === 0 ? " is-selected" : ""}"
@@ -854,9 +871,9 @@ async function handleApprovalsUserInput(inputEl) {
           )}', '${escapeForOnclick(mName)}', '${escapeForOnclick(empId)}')"
         >
           <div class="ac-item-main">
-            <span class="ac-item-icon" style="font-weight: 800; font-size: 12px;">${escapeHTML(
-              initial
-            )}</span>
+            <span class="ac-item-icon${
+              avatar.isCrest ? " is-crest-avatar" : ""
+            }" style="font-weight: 800; font-size: 12px;">${avatar.html}</span>
             <span class="ac-item-name">${escapeHTML(mName)}${
         m.is_admin ? " 🛡️" : ""
       }</span>

@@ -421,6 +421,30 @@ function updateSuperadminPendingBadges() {
 async function loadSuperadminUsers(force = false) {
   const listEl = document.getElementById("sa-users-list");
   if (!listEl) return;
+
+  if (typeof ensureMembersContribStatsLoaded === "function") {
+    const prevContribTs =
+      typeof memberContribStatsLoadedAt !== "undefined"
+        ? memberContribStatsLoadedAt
+        : 0;
+    ensureMembersContribStatsLoaded(false).then(() => {
+      const nextContribTs =
+        typeof memberContribStatsLoadedAt !== "undefined"
+          ? memberContribStatsLoadedAt
+          : 0;
+      if (
+        nextContribTs !== prevContribTs &&
+        document
+          .getElementById("view-superadmin")
+          ?.classList.contains("active") &&
+        saState.activeTab === "users" &&
+        saState.users.length > 0
+      ) {
+        renderSuperadminUsersList();
+      }
+    });
+  }
+
   if (!force && saState.users.length > 0) {
     renderSuperadminUsersList();
     return;
@@ -762,6 +786,10 @@ async function saRunBulkAction(action) {
 function renderSuperadminUsersList() {
   const listEl = document.getElementById("sa-users-list");
   if (!listEl) return;
+
+  if (typeof hydrateMemberContribStatsFromLocalCache === "function") {
+    hydrateMemberContribStatsFromLocalCache();
+  }
 
   const q = (document.getElementById("sa-users-search")?.value || "")
     .trim()
@@ -1136,12 +1164,23 @@ function renderSuperadminUsersList() {
           : ""
         : `<span class="sa-user-chevron" aria-hidden="true">▾</span>`;
 
+      const avatar =
+        typeof getUserAvatarInfo === "function"
+          ? getUserAvatarInfo({
+              userId: u.id,
+              name: u.name || u.email || "U",
+              avatarUrl: u.avatar_url,
+              lazy: true,
+              idSuffix: "sa",
+            })
+          : { isCrest: false, html: escapeHTML(initial) };
+      const avatarCls = `sa-user-avatar${
+        avatar.isCrest ? " is-crest-avatar" : ""
+      }`;
       const avatarHtml = inBulk
-        ? `<div class="sa-user-avatar" aria-hidden="true">${escapeHTML(
-            initial
-          )}</div>`
+        ? `<div class="${avatarCls}" aria-hidden="true">${avatar.html}</div>`
         : `<div
-                    class="sa-user-avatar"
+                    class="${avatarCls}"
                     role="button"
                     tabindex="0"
                     style="cursor: pointer;"
@@ -1149,7 +1188,7 @@ function renderSuperadminUsersList() {
                     onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();if(typeof openUserProfileModal==='function')openUserProfileModal('${uid}','${uname}');}"
                     title="View ${escapeHTML(displayName)}'s profile"
                     aria-label="View ${escapeHTML(displayName)}'s profile"
-                  >${escapeHTML(initial)}</div>`;
+                  >${avatar.html}</div>`;
 
       return `
               <div class="${cardClasses}" data-sa-uid="${escapeHTML(uidRaw)}">

@@ -3072,20 +3072,7 @@ function renderUserProfileUI(profileData, userEmail) {
     }
   }
 
-  const avatarKey = avatarUrl ? `img:${avatarUrl}` : `txt:${initial}`;
-  [
-    document.getElementById("top-profile-btn"),
-    document.getElementById("avatar-letter"),
-    document.getElementById("profile-page-avatar"),
-  ].forEach((el) => {
-    if (!el || el.dataset.renderedAvatar === avatarKey) return;
-    el.dataset.renderedAvatar = avatarKey;
-    if (avatarUrl) {
-      el.innerHTML = `<img src="${escapeHTML(avatarUrl)}" alt="Profile" />`;
-    } else {
-      el.textContent = initial;
-    }
-  });
+  applySelfAvatarElements(avatarUrl, name, getCachedMyContribSnapshot());
 
   if (typeof loadMyProfileContributions === "function") {
     const isProfileOpen = Boolean(
@@ -3836,6 +3823,7 @@ function openProfilePhotoModal(customOptions = null) {
   let displayName = "Profile Photo";
   let initial = "U";
 
+  let crestLevel = 0;
   if (customOptions) {
     imgSrc = customOptions.src || null;
     displayName = customOptions.name || "Profile Photo";
@@ -3843,13 +3831,21 @@ function openProfilePhotoModal(customOptions = null) {
       .trim()
       .charAt(0)
       .toUpperCase();
+    crestLevel = Number(customOptions.crestLevel || 0);
   } else {
-    const existingImg = avatarEl?.querySelector("img");
+    const existingImg = avatarEl?.querySelector("img:not(.level-crest-img)");
     imgSrc = existingImg?.src || null;
     displayName =
       document.getElementById("profile-page-name")?.textContent?.trim() ||
       "Profile Photo";
-    initial = (avatarEl?.textContent || "U").trim().charAt(0) || "U";
+    initial = (displayName || "U").trim().charAt(0).toUpperCase() || "U";
+    if (!imgSrc) {
+      const myStats = getCachedMyContribSnapshot();
+      const myLv = myStats
+        ? getContributorLevelInfo(myStats.total_points)
+        : null;
+      if (myLv && !myLv.isUnranked) crestLevel = myLv.level;
+    }
   }
 
   if (nameEl) nameEl.textContent = displayName;
@@ -3864,6 +3860,12 @@ function openProfilePhotoModal(customOptions = null) {
   if (lbState.hasPhoto) {
     frame.innerHTML = `<img src="${escapeHTML(imgSrc)}" alt="Profile Photo" />`;
     deleteBtn?.classList.toggle("hidden", isReadOnly);
+  } else if (crestLevel >= 1) {
+    frame.innerHTML = `<div class="lightbox-initial-circle is-crest-avatar">${buildLevelCrestSVG(
+      crestLevel,
+      "lb"
+    )}</div>`;
+    deleteBtn?.classList.add("hidden");
   } else {
     frame.innerHTML = `<div class="lightbox-initial-circle">${escapeHTML(
       initial
@@ -4159,7 +4161,7 @@ function renderMembersListUI() {
   }|${membersDirectoryData
     .map(
       (m) =>
-        `${m.id}:${m.name || ""}:${m.designation || ""}:${
+        `${m.id}:${m.name || ""}:${m.avatar_url || ""}:${m.designation || ""}:${
           m.employee_id || ""
         }:${m.office_id || ""}:${m.branch_office_id || ""}:${
           m.is_admin ? 1 : 0
@@ -4232,7 +4234,6 @@ function renderMembersListUI() {
   contentEl.innerHTML = filtered
     .map((m, idx) => {
       const name = m.name || "DakMitra User";
-      const initial = name.trim().charAt(0).toUpperCase() || "U";
       const isSelf = currentUserId && String(m.id) === String(currentUserId);
       const desig = m.designation || "Employee";
       const empId = m.employee_id || "No ID";
@@ -4243,20 +4244,27 @@ function renderMembersListUI() {
         ? getOfficeAdminBadgeHTML()
         : "";
       const contribStats = getMemberContribStats(m.id);
-      const lv =
-        contribStats && Number(contribStats.total_points || 0) > 0
-          ? getContributorLevelInfo(contribStats.total_points)
-          : null;
-      const crestHtml = lv
-        ? `<span class="member-level-crest ${lv.tierCls}" title="${escapeHTML(
-            `Level ${lv.level} • ${lv.title} (${lv.points.toLocaleString(
-              "en-IN"
-            )} pts)`
-          )}" aria-hidden="true">${buildLevelCrestSVG(
-            lv.level,
-            `mem-${idx}`
-          )}</span>`
-        : "";
+      const pts = contribStats ? Number(contribStats.total_points || 0) : 0;
+      const lv = pts > 0 ? getContributorLevelInfo(pts) : null;
+      const avatar = getUserAvatarInfo({
+        userId: m.id,
+        name,
+        avatarUrl: m.avatar_url,
+        points: pts,
+        lazy: true,
+        idSuffix: "list",
+      });
+      const crestHtml =
+        lv && avatar.mode === "photo"
+          ? `<span class="member-level-crest ${lv.tierCls}" title="${escapeHTML(
+              `Level ${lv.level} • ${lv.title} (${lv.points.toLocaleString(
+                "en-IN"
+              )} pts)`
+            )}" aria-hidden="true">${buildLevelCrestSVG(
+              lv.level,
+              "list"
+            )}</span>`
+          : "";
 
       return `
           <button
@@ -4267,7 +4275,9 @@ function renderMembersListUI() {
             )}', '${escapeForOnclick(name)}')"
           >
             <div class="member-avatar-wrap">
-              <div class="member-avatar">${escapeHTML(initial)}</div>
+              <div class="member-avatar${
+                avatar.isCrest ? " is-crest-avatar" : ""
+              }">${avatar.html}</div>
               ${crestHtml}
             </div>
             <div class="member-info">
@@ -4329,11 +4339,31 @@ function renderUserProfileModalContent(profile, isOfflineBasic = false) {
   const designation = profile.designation || "Employee";
   const empId = profile.employee_id || "Not Set";
   const isSelf = currentUserId && String(profile.id) === String(currentUserId);
-  const avatarHtml = profile.avatar_url
-    ? `<img src="${escapeHTML(profile.avatar_url)}" alt="${escapeHTML(
-        name
-      )}" />`
-    : escapeHTML(initial);
+  const modalContrib =
+    profile._contributions ||
+    (profile.id ? getMemberContribStats(profile.id) : null);
+  const modalPts = modalContrib ? Number(modalContrib.total_points || 0) : null;
+  const modalAvatar = getUserAvatarInfo({
+    userId: profile.id,
+    name,
+    avatarUrl: profile.avatar_url,
+    points: modalPts,
+    lazy: false,
+    idSuffix: "um",
+  });
+  const avatarHtml = modalAvatar.html;
+  const modalAvatarCls = modalAvatar.isCrest
+    ? "user-modal-avatar is-crest-avatar is-crest-framed"
+    : "user-modal-avatar";
+  const modalAvatarClick = modalAvatar.isCrest
+    ? `openLevelCrestModal(${modalAvatar.level}, { points: ${Math.max(
+        0,
+        modalPts || 0
+      )}, ownerName: '${isSelf ? "" : escapeForOnclick(name)}' })`
+    : `openViewedUserPhotoLightbox()`;
+  const modalAvatarTitle = modalAvatar.isCrest
+    ? `Tap to inspect Level ${modalAvatar.level} crest`
+    : "Tap to view photo";
 
   const hasMobile = Boolean(profile.mobile && String(profile.mobile).trim());
   const cleanPhone = hasMobile
@@ -4411,13 +4441,13 @@ function renderUserProfileModalContent(profile, isOfflineBasic = false) {
          <div class="user-modal-banner"></div>
          <div class="user-modal-avatar-wrap">
            <div
-             class="user-modal-avatar"
-             onclick="openViewedUserPhotoLightbox()"
-             title="Tap to view photo"
+             class="${modalAvatarCls}"
+             onclick="${modalAvatarClick}"
+             title="${escapeHTML(modalAvatarTitle)}"
            >
              ${avatarHtml}
            </div>
-           ${buildUserModalAvatarCrestHTML(profile)}
+           ${profile.avatar_url ? buildUserModalAvatarCrestHTML(profile) : ""}
          </div>
 
     <div style="padding: 0 20px;">
@@ -4969,8 +4999,95 @@ function getLevelCrestImagePath(level) {
 function buildLevelCrestSVG(level, idSuffix = "sb") {
   const lv = Math.min(10, Math.max(1, Number(level) || 1));
   const src = getLevelCrestImagePath(lv);
-  const loading = idSuffix === "mb" ? "lazy" : "eager";
+  const loading =
+    idSuffix === "mb" || idSuffix === "list" || idSuffix === "sa"
+      ? "lazy"
+      : "eager";
   return `<img class="level-crest-img" src="${src}" alt="" aria-hidden="true" width="256" height="256" loading="${loading}" decoding="async" draggable="false" />`;
+}
+
+function getUserAvatarInfo({
+  userId = null,
+  name = "U",
+  avatarUrl = null,
+  points = null,
+  lazy = true,
+  idSuffix = "list",
+} = {}) {
+  const cleanUrl = avatarUrl ? String(avatarUrl).trim() : "";
+  const initial =
+    String(name || "U")
+      .trim()
+      .charAt(0)
+      .toUpperCase() || "U";
+
+  if (cleanUrl) {
+    return {
+      mode: "photo",
+      key: `img:${cleanUrl}`,
+      level: 0,
+      isCrest: false,
+      html: `<img src="${escapeHTML(cleanUrl)}" alt="${escapeHTML(
+        name || "Profile"
+      )}"${lazy ? ' loading="lazy" decoding="async"' : ""} />`,
+    };
+  }
+
+  let resolvedPts =
+    typeof points === "number" && Number.isFinite(points) ? points : null;
+  if (resolvedPts === null && userId) {
+    const stats = getMemberContribStats(userId);
+    if (stats) resolvedPts = Number(stats.total_points || 0);
+  }
+
+  const lvInfo =
+    resolvedPts !== null && resolvedPts > 0
+      ? getContributorLevelInfo(resolvedPts)
+      : null;
+
+  if (lvInfo && !lvInfo.isUnranked) {
+    return {
+      mode: "crest",
+      key: `crest:${lvInfo.level}`,
+      level: lvInfo.level,
+      isCrest: true,
+      html: buildLevelCrestSVG(lvInfo.level, lazy ? "list" : idSuffix),
+    };
+  }
+
+  return {
+    mode: "initial",
+    key: `txt:${initial}`,
+    level: 0,
+    isCrest: false,
+    html: escapeHTML(initial),
+  };
+}
+
+function applySelfAvatarElements(avatarUrl, name, stats = null) {
+  const pts =
+    stats && typeof stats === "object" ? Number(stats.total_points || 0) : null;
+  const info = getUserAvatarInfo({
+    userId: currentUserId,
+    name,
+    avatarUrl,
+    points: pts,
+    lazy: false,
+    idSuffix: "sb",
+  });
+
+  [
+    { id: "top-profile-btn", framed: false },
+    { id: "avatar-letter", framed: false },
+    { id: "profile-page-avatar", framed: true },
+  ].forEach(({ id, framed }) => {
+    const el = document.getElementById(id);
+    if (!el || el.dataset.renderedAvatar === info.key) return;
+    el.dataset.renderedAvatar = info.key;
+    el.classList.toggle("is-crest-avatar", info.isCrest);
+    if (framed) el.classList.toggle("is-crest-framed", info.isCrest);
+    el.innerHTML = info.html;
+  });
 }
 
 function buildUserModalBadgesHTML(profile) {
@@ -5187,13 +5304,27 @@ function renderSidebarLevelBadge(stats) {
   const lv = stats ? getContributorLevelInfo(stats.total_points) : null;
   const isUnranked = Boolean(currentUserId && lv && lv.isUnranked);
 
+  let cachedProf = null;
+  try {
+    cachedProf = JSON.parse(localStorage.getItem("dakmitra_cached_profile"));
+  } catch (_) {}
+  const hasPhoto = Boolean(cachedProf?.avatar_url);
+
+  if (currentUserId && cachedProf) {
+    applySelfAvatarElements(
+      cachedProf.avatar_url || null,
+      cachedProf.name || cachedProf.email || "U",
+      stats
+    );
+  }
+
   if (nudgeEl) {
     nudgeEl.classList.toggle("hidden", !isUnranked);
   }
 
   if (!badgeEl) return;
 
-  if (!currentUserId || !lv || lv.isUnranked) {
+  if (!currentUserId || !lv || lv.isUnranked || !hasPhoto) {
     badgeEl.className = "sidebar-level-badge hidden";
     badgeEl.innerHTML = "";
     badgeEl.removeAttribute("title");
@@ -5693,9 +5824,19 @@ function buildContribPodiumCardHTML(row, rankNum) {
   const isMe = currentUserId && String(row.user_id) === String(currentUserId);
   const name = row.name || "DakMitra User";
   const shortName = name.trim().split(/\s+/).slice(0, 2).join(" ");
-  const initial = name.trim().charAt(0).toUpperCase() || "U";
   const pts = Number(row.total_points || 0);
+  const allTimeStats =
+    contribPeriod === "month" ? getMemberContribStats(row.user_id) : null;
+  const avatarPts = allTimeStats ? Number(allTimeStats.total_points || 0) : pts;
   const lv = getContributorLevelInfo(pts);
+  const avatar = getUserAvatarInfo({
+    userId: row.user_id,
+    name,
+    avatarUrl: row.avatar_url,
+    points: avatarPts,
+    lazy: false,
+    idSuffix: "pod",
+  });
 
   return `
     <div
@@ -5706,8 +5847,10 @@ function buildContribPodiumCardHTML(row, rankNum) {
       )}', '${escapeForOnclick(name)}')"
       title="Rank #${rankNum}: ${escapeHTML(name)} — Tap to view profile"
     >
-      <div class="contrib-podium-avatar" aria-hidden="true">
-        ${escapeHTML(initial)}
+      <div class="contrib-podium-avatar${
+        avatar.isCrest ? " is-crest-avatar" : ""
+      }" aria-hidden="true">
+        ${avatar.html}
         <span class="contrib-podium-num">${rankNum}</span>
       </div>
       <div class="contrib-podium-name">${escapeHTML(shortName)}</div>
@@ -5721,11 +5864,21 @@ function buildContribPodiumCardHTML(row, rankNum) {
 function buildContribRowHTML(row, rankNum) {
   const isMe = currentUserId && String(row.user_id) === String(currentUserId);
   const name = row.name || "DakMitra User";
-  const initial = name.trim().charAt(0).toUpperCase() || "U";
   const desig = row.designation || "Employee";
   const officeName = row.branch_office_name || row.office_name || "";
   const subline = officeName ? `${desig} • ${officeName}` : desig;
   const pts = Number(row.total_points || 0);
+  const allTimeStats =
+    contribPeriod === "month" ? getMemberContribStats(row.user_id) : null;
+  const avatarPts = allTimeStats ? Number(allTimeStats.total_points || 0) : pts;
+  const avatar = getUserAvatarInfo({
+    userId: row.user_id,
+    name,
+    avatarUrl: row.avatar_url,
+    points: avatarPts,
+    lazy: true,
+    idSuffix: "list",
+  });
 
   const rankCls =
     rankNum === 1
@@ -5789,10 +5942,10 @@ function buildContribRowHTML(row, rankNum) {
       )}', '${escapeForOnclick(name)}')"
       title="Tap to view ${escapeHTML(name)}'s profile & badges"
     >
-      <span class="contrib-lb-rank ${rankCls}">#${rankNum}</span>
-      <span class="contrib-lb-avatar" aria-hidden="true">${escapeHTML(
-        initial
-      )}</span>
+    <span class="contrib-lb-rank ${rankCls}">#${rankNum}</span>
+    <span class="contrib-lb-avatar${
+      avatar.isCrest ? " is-crest-avatar" : ""
+    }" aria-hidden="true">${avatar.html}</span>
       <div class="contrib-lb-info">
         <div class="contrib-lb-name-row">
           <span class="contrib-lb-name">${escapeHTML(name)}</span>
