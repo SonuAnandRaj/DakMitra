@@ -1690,10 +1690,16 @@ function triggerSearch(hidePanels = false, options = {}) {
     return;
   }
 
-  // Scope 2: Read-Only All-India District Explore
+  // Scope 2: Read-Only All-India District Explore (1 or more districts)
   if (activeSearchScope === "explore") {
     window.activeSmartOfficeFilter = null;
-    if (!activeExploreDistrictCode || !activeExplorePostOffices.length) {
+    const expCodes =
+      typeof getActiveExploreDistrictCodes === "function"
+        ? getActiveExploreDistrictCodes()
+        : activeExploreDistrictCode
+        ? [Number(activeExploreDistrictCode)]
+        : [];
+    if (expCodes.length === 0 || !activeExplorePostOffices.length) {
       searchUnfilteredResults = [];
       currentFilteredData = [];
       renderExploreEmptyPrompt();
@@ -2070,23 +2076,45 @@ function setupSearchObserver() {
 }
 
 // --- PINNED DELIVERY OFFICE CARD FOR SEARCH RESULTS ---
-let _exploreDoSummaryCache = { dc: null, list: [] };
+let activeExploreDistrictCodes = [];
+let activeExplorePresetId = null;
+let _exploreDoSummaryCache = { sig: "", list: [] };
+
+function getActiveExploreDistrictCodes() {
+  if (
+    Array.isArray(activeExploreDistrictCodes) &&
+    activeExploreDistrictCodes.length > 0
+  ) {
+    return activeExploreDistrictCodes
+      .map((c) => Number(c))
+      .filter((c) => Number.isFinite(c) && c > 0);
+  }
+  const single = Number(activeExploreDistrictCode || 0);
+  return Number.isFinite(single) && single > 0 ? [single] : [];
+}
 
 function getExploreDeliveryOfficesSummary() {
+  const codes = getActiveExploreDistrictCodes();
+  const sig = [...codes].sort((a, b) => a - b).join(",");
   if (
-    _exploreDoSummaryCache.dc === activeExploreDistrictCode &&
+    _exploreDoSummaryCache.sig === sig &&
     _exploreDoSummaryCache.list.length > 0
   ) {
     return _exploreDoSummaryCache.list;
   }
-  const countsByPin = new Map();
+  const countsByKey = new Map();
   for (let i = 0; i < activeExplorePostOffices.length; i++) {
-    const p = Number(activeExplorePostOffices[i].Pin);
-    if (p) countsByPin.set(p, (countsByPin.get(p) || 0) + 1);
+    const row = activeExplorePostOffices[i];
+    const p = Number(row.Pin);
+    const dc = Number(row.district_code || 0);
+    if (!p) continue;
+    const key = `${dc}|${p}`;
+    countsByKey.set(key, (countsByKey.get(key) || 0) + 1);
   }
   const list = (activeExploreDeliveryOffices || []).map((d) => {
     const pinStr = d.pin ? String(d.pin).trim() : "";
     const off = String(d.office_name || "").trim();
+    const dcNum = Number(d.district_code || activeExploreDistrictCode || 0);
     return {
       office: off,
       officeLower: off.toLowerCase(),
@@ -2096,13 +2124,92 @@ function getExploreDeliveryOfficesSummary() {
       pin: pinStr,
       pinLower: pinStr.toLowerCase(),
       officeType: d.office_type || "SO",
-      district_code: Number(d.district_code || activeExploreDistrictCode || 0),
-      count: countsByPin.get(Number(d.pin)) || 0,
+      district_code: dcNum,
+      count: countsByKey.get(`${dcNum}|${Number(d.pin)}`) || 0,
       _readOnly: true,
     };
   });
-  _exploreDoSummaryCache = { dc: activeExploreDistrictCode, list };
+  _exploreDoSummaryCache = { sig, list };
   return list;
+}
+
+async function loadExploreDistricts(codes, options = {}) {
+  const uniqueCodes = Array.from(
+    new Set(
+      (Array.isArray(codes) ? codes : [codes])
+        .map((c) => Number(c))
+        .filter((c) => Number.isFinite(c) && c > 0)
+    )
+  );
+  if (uniqueCodes.length === 0) return null;
+
+  const metaObj =
+    typeof ensureIndiaMetaLoaded === "function"
+      ? await ensureIndiaMetaLoaded(false)
+      : null;
+
+  const settled = await Promise.all(
+    uniqueCodes.map(async (dc) => {
+      const pack =
+        typeof loadDistrictPack === "function"
+          ? await loadDistrictPack(dc, { isExplore: true })
+          : null;
+      if (!pack || typeof expandDistrictPack !== "function") return null;
+      const expanded = expandDistrictPack(pack, { isExplore: true });
+      const distMeta = metaObj?.districts?.find((d) => Number(d.dc) === dc) || {
+        dc,
+        dn: pack.dn,
+        sn: pack.sn,
+        ci: pack.ci,
+        rg: pack.rg,
+      };
+      return { dc, pack, expanded, distMeta };
+    })
+  );
+
+  const loaded = settled.filter(Boolean);
+  if (loaded.length === 0) return null;
+
+  const combinedDos = [];
+  const combinedPos = [];
+  loaded.forEach(({ dc, expanded }) => {
+    (expanded.deliveryOffices || []).forEach((d) => {
+      combinedDos.push({
+        ...d,
+        id: `bp_do_${dc}_${Math.abs(Number(d.id) || 0)}`,
+        district_code: dc,
+        _readOnly: true,
+      });
+    });
+    (expanded.postOffices || []).forEach((p, idx) => {
+      combinedPos.push({
+        ...p,
+        id: `bp_po_${dc}_${Number(p.Pin) || 0}_${idx}`,
+        office_id: `bp_do_${dc}_${Math.abs(Number(p.office_id) || 0)}`,
+        district_code: dc,
+        _readOnly: true,
+      });
+    });
+  });
+
+  const loadedCodes = loaded.map((x) => x.dc);
+  activeExploreDistrictCodes = loadedCodes;
+  activeExploreDistrictCode = loadedCodes[0];
+  activeExploreDistrictMeta = loaded[0].distMeta;
+  activeExploreDeliveryOffices = combinedDos;
+  activeExplorePostOffices = combinedPos;
+  if (!options?.preservePresetId) {
+    activeExplorePresetId = null;
+  }
+  _exploreDoSummaryCache = { sig: "", list: [] };
+
+  return {
+    codes: loadedCodes,
+    failedCodes: uniqueCodes.filter((c) => !loadedCodes.includes(c)),
+    metas: loaded.map((x) => x.distMeta),
+    deliveryOffices: combinedDos,
+    postOffices: combinedPos,
+  };
 }
 
 function findMatchingDeliveryOfficesForSearch() {
@@ -4338,9 +4445,17 @@ function renderSearchScopeBar() {
   );
 
   const isExpActive = activeSearchScope === "explore";
+  const exploreCodes =
+    typeof getActiveExploreDistrictCodes === "function"
+      ? getActiveExploreDistrictCodes()
+      : activeExploreDistrictCode
+      ? [Number(activeExploreDistrictCode)]
+      : [];
   const exploreLabel =
-    isExpActive && activeExploreDistrictMeta?.dn
+    isExpActive && exploreCodes.length === 1 && activeExploreDistrictMeta?.dn
       ? `🇮🇳 ${activeExploreDistrictMeta.dn}`
+      : isExpActive && exploreCodes.length > 1
+      ? `🇮🇳 ${exploreCodes.length} Districts`
       : "🇮🇳 Explore";
   items.push(
     `<button
@@ -5288,145 +5403,506 @@ async function renderForwardingSearchView() {
   }</ul>`;
 }
 
-// --- READ-ONLY ALL-INDIA EXPLORE PICKER & FAVORITE DISTRICTS ---
+// --- READ-ONLY ALL-INDIA EXPLORE PICKER & NAMED MULTI-DISTRICT PRESETS ---
 const EXPLORE_FAV_DISTRICTS_KEY = "dakmitra_explore_fav_districts";
+const EXPLORE_PRESETS_KEY = "dakmitra_explore_presets_v1";
 
-function readExploreFavoriteDistricts() {
+let exploreMultiSelectMode = false;
+let exploreDraftDistricts = []; // [{ dc, dn, sn }]
+let exploreRenamePresetId = null;
+
+function readExplorePresets() {
+  let presets = [];
   try {
-    const raw = JSON.parse(localStorage.getItem(EXPLORE_FAV_DISTRICTS_KEY));
-    if (!Array.isArray(raw)) return [];
-    return raw
-      .filter((d) => d && Number(d.dc) > 0 && d.dn)
-      .map((d) => ({
-        dc: Number(d.dc),
-        dn: String(d.dn).trim(),
-        sn: String(d.sn || "").trim(),
-      }));
-  } catch (_) {
-    return [];
+    const raw = JSON.parse(localStorage.getItem(EXPLORE_PRESETS_KEY));
+    if (Array.isArray(raw)) {
+      presets = raw
+        .filter(
+          (p) =>
+            p && p.id && Array.isArray(p.districts) && p.districts.length > 0
+        )
+        .map((p) => ({
+          id: String(p.id),
+          name: String(p.name || "").trim() || "Saved Bundle",
+          districts: Array.from(
+            new Set(
+              p.districts
+                .map((d) => Number(d))
+                .filter((d) => Number.isFinite(d) && d > 0)
+            )
+          ),
+          updatedAt: Number(p.updatedAt || 0),
+        }))
+        .filter((p) => p.districts.length > 0);
+    }
+  } catch (_) {}
+
+  // One-time migration from legacy single-district favorites
+  if (presets.length === 0) {
+    try {
+      const legacy = JSON.parse(
+        localStorage.getItem(EXPLORE_FAV_DISTRICTS_KEY)
+      );
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        presets = legacy
+          .filter((d) => d && Number(d.dc) > 0 && d.dn)
+          .map((d) => ({
+            id: `preset_leg_${Number(d.dc)}`,
+            name: String(d.dn).trim(),
+            districts: [Number(d.dc)],
+            updatedAt: Date.now(),
+          }));
+        if (presets.length > 0) {
+          writeExplorePresets(presets);
+        }
+      }
+    } catch (_) {}
   }
+
+  return presets;
 }
 
-function writeExploreFavoriteDistricts(list) {
+function writeExplorePresets(list) {
   try {
-    localStorage.setItem(EXPLORE_FAV_DISTRICTS_KEY, JSON.stringify(list));
+    localStorage.setItem(EXPLORE_PRESETS_KEY, JSON.stringify(list));
   } catch (_) {}
 }
 
-function isExploreDistrictFavorited(dc) {
+function getExploreDistrictMetaName(dc) {
   const num = Number(dc);
-  if (!Number.isFinite(num) || num <= 0) return false;
-  return readExploreFavoriteDistricts().some((d) => Number(d.dc) === num);
+  const meta = indiaMetaCache?.districts?.find((d) => Number(d.dc) === num);
+  if (meta?.dn)
+    return { dn: String(meta.dn).trim(), sn: String(meta.sn || "").trim() };
+  if (typeof loadedDistrictPacksMap !== "undefined") {
+    const pk = loadedDistrictPacksMap.get(num);
+    if (pk?.dn)
+      return { dn: String(pk.dn).trim(), sn: String(pk.sn || "").trim() };
+  }
+  const presets = readExplorePresets();
+  for (let i = 0; i < presets.length; i++) {
+    const p = presets[i];
+    if (p.districts.length === 1 && p.districts[0] === num) {
+      return { dn: p.name, sn: "" };
+    }
+  }
+  return { dn: `District ${num}`, sn: "" };
+}
+
+function sameDistrictSet(a, b) {
+  const sa = Array.from(new Set((a || []).map(Number))).sort((x, y) => x - y);
+  const sb = Array.from(new Set((b || []).map(Number))).sort((x, y) => x - y);
+  return sa.length === sb.length && sa.every((v, i) => v === sb[i]);
+}
+
+function toggleExploreMultiMode() {
+  exploreMultiSelectMode = !exploreMultiSelectMode;
+  cancelExplorePresetNameBar();
+
+  if (exploreMultiSelectMode) {
+    const currentCodes = getActiveExploreDistrictCodes();
+    const distSel = document.getElementById("explore-district-select");
+    const pickedDc = Number(distSel?.value || 0);
+    const seedCodes =
+      currentCodes.length > 0 ? currentCodes : pickedDc > 0 ? [pickedDc] : [];
+    exploreDraftDistricts = seedCodes.map((dc) => ({
+      dc: Number(dc),
+      ...getExploreDistrictMetaName(dc),
+    }));
+  } else {
+    exploreDraftDistricts = [];
+  }
+
+  if (typeof dmFeedback === "function") dmFeedback("tap");
+  syncExploreFavoriteUI();
+}
+
+function removeDraftExploreDistrict(dc) {
+  const num = Number(dc);
+  exploreDraftDistricts = exploreDraftDistricts.filter(
+    (d) => Number(d.dc) !== num
+  );
+  if (typeof dmFeedback === "function") dmFeedback("tap");
+  syncExploreFavoriteUI();
+}
+
+function toggleExploreDistrictFavorite() {
+  const presets = readExplorePresets();
+  const activeCodes = getActiveExploreDistrictCodes();
+  const distSel = document.getElementById("explore-district-select");
+  const pickedDc = Number(distSel?.value || 0);
+
+  if (exploreMultiSelectMode) {
+    if (exploreDraftDistricts.length === 0) {
+      return showToast("⚠️ Pick at least 1 district first.", "warning");
+    }
+    exploreRenamePresetId = null;
+    const defaultName = exploreDraftDistricts
+      .map((d) => d.dn)
+      .join(" + ")
+      .slice(0, 36);
+    openExplorePresetNameBar(defaultName);
+    return;
+  }
+
+  const targetCodes =
+    activeCodes.length > 0 ? activeCodes : pickedDc > 0 ? [pickedDc] : [];
+  if (targetCodes.length === 0) return;
+
+  const existingIdx = presets.findIndex((p) =>
+    sameDistrictSet(p.districts, targetCodes)
+  );
+  if (existingIdx >= 0) {
+    const removedName = presets[existingIdx].name;
+    presets.splice(existingIdx, 1);
+    writeExplorePresets(presets);
+    if (activeExplorePresetId === presets[existingIdx]?.id) {
+      activeExplorePresetId = null;
+    }
+    if (typeof dmFeedback === "function") dmFeedback("tap");
+    showToast(`Removed "${removedName}" from Explore shortcuts`, "info");
+    const curSel = Number(distSel?.value || 0) || null;
+    onExploreStateChange(curSel);
+    syncExploreFavoriteUI();
+    return;
+  }
+
+  exploreRenamePresetId = null;
+  const defaultName = targetCodes
+    .map((dc) => getExploreDistrictMetaName(dc).dn)
+    .join(" + ")
+    .slice(0, 36);
+  openExplorePresetNameBar(defaultName);
+}
+
+function openExplorePresetNameBar(initialName = "") {
+  const bar = document.getElementById("explore-preset-name-bar");
+  const inp = document.getElementById("explore-preset-name-input");
+  if (!bar || !inp) return;
+  inp.value = String(initialName || "").trim();
+  bar.classList.remove("hidden");
+  setTimeout(() => {
+    inp.focus();
+    inp.select();
+  }, 50);
+}
+
+function cancelExplorePresetNameBar() {
+  exploreRenamePresetId = null;
+  const bar = document.getElementById("explore-preset-name-bar");
+  const inp = document.getElementById("explore-preset-name-input");
+  bar?.classList.add("hidden");
+  if (inp) inp.value = "";
+}
+
+function confirmSaveExplorePreset() {
+  const inp = document.getElementById("explore-preset-name-input");
+  const customName = (inp?.value || "").trim().replace(/\s+/g, " ");
+  const presets = readExplorePresets();
+
+  if (exploreRenamePresetId) {
+    const target = presets.find((p) => p.id === exploreRenamePresetId);
+    if (target && customName) {
+      target.name = customName.slice(0, 36);
+      target.updatedAt = Date.now();
+      writeExplorePresets(presets);
+      if (typeof dmFeedback === "function") dmFeedback("success");
+      showToast(`★ Renamed to "${target.name}"`, "success");
+    }
+    cancelExplorePresetNameBar();
+    syncExploreFavoriteUI();
+    return;
+  }
+
+  const distSel = document.getElementById("explore-district-select");
+  const pickedDc = Number(distSel?.value || 0);
+  const codes = exploreMultiSelectMode
+    ? exploreDraftDistricts.map((d) => Number(d.dc))
+    : getActiveExploreDistrictCodes().length > 0
+    ? getActiveExploreDistrictCodes()
+    : pickedDc > 0
+    ? [pickedDc]
+    : [];
+
+  if (codes.length === 0) return;
+
+  const fallbackName = codes
+    .map((dc) => getExploreDistrictMetaName(dc).dn)
+    .join(" + ")
+    .slice(0, 36);
+  const finalName = (customName || fallbackName).slice(0, 36);
+
+  const matchIdx = presets.findIndex((p) =>
+    sameDistrictSet(p.districts, codes)
+  );
+  let savedId = `preset_${Date.now()}`;
+  if (matchIdx >= 0) {
+    presets[matchIdx].name = finalName;
+    presets[matchIdx].updatedAt = Date.now();
+    savedId = presets[matchIdx].id;
+  } else {
+    presets.unshift({
+      id: savedId,
+      name: finalName,
+      districts: Array.from(new Set(codes)),
+      updatedAt: Date.now(),
+    });
+  }
+
+  writeExplorePresets(presets.slice(0, 16));
+  activeExplorePresetId = savedId;
+  exploreMultiSelectMode = false;
+  exploreDraftDistricts = [];
+  cancelExplorePresetNameBar();
+
+  if (typeof dmFeedback === "function") dmFeedback("pop");
+  showToast(`★ Saved "${finalName}"`, "success");
+
+  if (codes.length > 1) {
+    selectExplorePreset(savedId);
+  } else {
+    const curSel = Number(distSel?.value || 0) || null;
+    onExploreStateChange(curSel);
+    syncExploreFavoriteUI();
+  }
+}
+
+function renameExplorePreset(presetId) {
+  const presets = readExplorePresets();
+  const target = presets.find((p) => p.id === String(presetId));
+  if (!target) return;
+  exploreRenamePresetId = target.id;
+  openExplorePresetNameBar(target.name);
+}
+
+function removeExplorePreset(presetId) {
+  const id = String(presetId);
+  const presets = readExplorePresets();
+  const target = presets.find((p) => p.id === id);
+  const next = presets.filter((p) => p.id !== id);
+  writeExplorePresets(next);
+  if (activeExplorePresetId === id) activeExplorePresetId = null;
+  if (exploreRenamePresetId === id) cancelExplorePresetNameBar();
+  if (typeof dmFeedback === "function") dmFeedback("tap");
+  if (target) showToast(`Removed "${target.name}"`, "info");
+  const distSel = document.getElementById("explore-district-select");
+  onExploreStateChange(Number(distSel?.value || 0) || null);
+  syncExploreFavoriteUI();
+}
+
+async function selectExplorePreset(presetId) {
+  const presets = readExplorePresets();
+  const preset = presets.find((p) => p.id === String(presetId));
+  if (!preset || !preset.districts.length) return;
+
+  exploreMultiSelectMode = false;
+  exploreDraftDistricts = [];
+  cancelExplorePresetNameBar();
+  activeExplorePresetId = preset.id;
+  activeSearchScope = "explore";
+  renderSearchScopeBar();
+
+  const displayArea = document.getElementById("results-display-area");
+  if (displayArea) {
+    displayArea.innerHTML = `
+      <div style="text-align:center; padding:28px 12px;">
+        <div class="approvals-loader-pill">
+          <div class="approvals-spinner"></div>
+          <span>Loading ${escapeHTML(preset.name)} (${
+      preset.districts.length
+    } districts)...</span>
+        </div>
+      </div>`;
+  }
+
+  const loaded = await loadExploreDistricts(preset.districts, {
+    preservePresetId: true,
+  });
+  if (activeSearchScope !== "explore") return;
+
+  if (!loaded) {
+    showToast("⚠️ Could not load saved bundle. Check internet.", "warning");
+    renderExploreEmptyPrompt();
+    return;
+  }
+
+  if (loaded.failedCodes?.length > 0) {
+    showToast(
+      `ℹ️ Loaded ${loaded.codes.length} of ${preset.districts.length} districts (some need internet).`,
+      "info"
+    );
+  }
+
+  const stateSel = document.getElementById("explore-state-select");
+  const distSel = document.getElementById("explore-district-select");
+  if (stateSel && loaded.metas?.[0]?.sn) {
+    stateSel.value = loaded.metas[0].sn;
+    onExploreStateChange(loaded.codes[0]);
+  }
+  if (distSel && loaded.codes.length === 1) {
+    distSel.value = String(loaded.codes[0]);
+  }
+
+  renderSearchScopeBar();
+  syncExploreFavoriteUI();
+  searchDomPatchState.mode = null;
+  triggerSearch(false, { isTyping: true });
 }
 
 function syncExploreFavoriteUI() {
-  const favs = readExploreFavoriteDistricts();
+  const presets = readExplorePresets();
   const stripEl = document.getElementById("explore-fav-districts-strip");
+  const multiBtn = document.getElementById("explore-multi-toggle-btn");
   const toggleBtn = document.getElementById("explore-fav-toggle-btn");
+  const trayEl = document.getElementById("explore-selected-tray");
   const distSel = document.getElementById("explore-district-select");
 
-  const selectedDc =
-    Number(distSel?.value || 0) || Number(activeExploreDistrictCode || 0) || 0;
-  const isFav = selectedDc > 0 && favs.some((d) => Number(d.dc) === selectedDc);
+  const activeCodes = getActiveExploreDistrictCodes();
+  const pickedDc = Number(distSel?.value || 0);
+  const compareCodes = exploreMultiSelectMode
+    ? exploreDraftDistricts.map((d) => Number(d.dc))
+    : activeCodes.length > 0
+    ? activeCodes
+    : pickedDc > 0
+    ? [pickedDc]
+    : [];
+
+  const isMatchedPreset =
+    compareCodes.length > 0 &&
+    presets.some((p) => sameDistrictSet(p.districts, compareCodes));
+
+  if (multiBtn) {
+    multiBtn.classList.toggle("is-active", exploreMultiSelectMode);
+    multiBtn.setAttribute(
+      "aria-pressed",
+      exploreMultiSelectMode ? "true" : "false"
+    );
+    multiBtn.textContent = exploreMultiSelectMode
+      ? `✓ ${exploreDraftDistricts.length}`
+      : "⊞ Multi";
+  }
 
   if (toggleBtn) {
-    toggleBtn.disabled = selectedDc <= 0;
-    toggleBtn.classList.toggle("is-active", isFav);
-    toggleBtn.setAttribute("aria-pressed", isFav ? "true" : "false");
-    toggleBtn.textContent = isFav ? "★ Saved" : "☆ Save";
-    toggleBtn.title = isFav
-      ? "Remove district from saved Explore shortcuts"
-      : "Save district for quick Explore access";
+    toggleBtn.disabled = compareCodes.length === 0;
+    toggleBtn.classList.toggle("is-active", isMatchedPreset);
+    toggleBtn.setAttribute("aria-pressed", isMatchedPreset ? "true" : "false");
+    if (exploreMultiSelectMode) {
+      toggleBtn.textContent = "★ Save Bundle";
+      toggleBtn.title = "Save selected districts with a custom name";
+    } else {
+      toggleBtn.textContent = isMatchedPreset ? "★ Saved" : "☆ Save";
+      toggleBtn.title = isMatchedPreset
+        ? "Remove saved district shortcut"
+        : "Save district for quick Explore access";
+    }
+  }
+
+  if (trayEl) {
+    if (!exploreMultiSelectMode) {
+      trayEl.classList.add("hidden");
+      trayEl.innerHTML = "";
+    } else {
+      trayEl.classList.remove("hidden");
+      if (exploreDraftDistricts.length === 0) {
+        trayEl.innerHTML = `<span class="dm-explore-tray-hint">Pick 2+ districts from the dropdown to build a named bundle</span>`;
+      } else {
+        trayEl.innerHTML =
+          exploreDraftDistricts
+            .map(
+              (d) => `<span class="dm-explore-fav-chip is-current">
+                <span class="dm-explore-fav-select">${escapeHTML(d.dn)}</span>
+                <button type="button" class="dm-explore-fav-remove" onclick="removeDraftExploreDistrict(${Number(
+                  d.dc
+                )})" aria-label="Remove ${escapeHTML(d.dn)}">✕</button>
+              </span>`
+            )
+            .join("") +
+          `<button type="button" class="dm-explore-load-draft-btn" onclick="loadDraftExploreDistricts()">Load (${exploreDraftDistricts.length}) →</button>`;
+      }
+    }
   }
 
   if (!stripEl) return;
-  if (favs.length === 0) {
+  if (presets.length === 0) {
     stripEl.classList.add("hidden");
     stripEl.innerHTML = "";
     return;
   }
 
   stripEl.classList.remove("hidden");
-  stripEl.innerHTML = favs
-    .map((d) => {
+  stripEl.innerHTML = presets
+    .map((p) => {
       const isCurrent =
-        Number(activeExploreDistrictCode) === Number(d.dc) &&
-        activeSearchScope === "explore";
+        activeSearchScope === "explore" &&
+        (activeExplorePresetId === p.id ||
+          (!activeExplorePresetId &&
+            sameDistrictSet(p.districts, activeCodes)));
+      const countBadge =
+        p.districts.length > 1 ? ` <small>(${p.districts.length})</small>` : "";
       return `<div class="dm-explore-fav-chip${isCurrent ? " is-current" : ""}">
         <button
           type="button"
           class="dm-explore-fav-select"
-          onclick="selectExploreDistrict(${Number(d.dc)})"
-          title="Open ${escapeHTML(d.dn)}${
-        d.sn ? ` (${escapeHTML(d.sn)})` : ""
-      }"
-        >★ ${escapeHTML(d.dn)}</button>
+          onclick="selectExplorePreset('${escapeForOnclick(p.id)}')"
+          title="${escapeHTML(p.name)} (${p.districts.length} ${
+        p.districts.length === 1 ? "district" : "districts"
+      })"
+        >★ ${escapeHTML(p.name)}${countBadge}</button>
+        <button
+          type="button"
+          class="dm-explore-fav-rename"
+          onclick="event.stopPropagation(); renameExplorePreset('${escapeForOnclick(
+            p.id
+          )}')"
+          title="Rename ${escapeHTML(p.name)}"
+          aria-label="Rename ${escapeHTML(p.name)}"
+        >✎</button>
         <button
           type="button"
           class="dm-explore-fav-remove"
-          onclick="event.stopPropagation(); removeExploreFavoriteDistrict(${Number(
-            d.dc
-          )})"
-          title="Remove ${escapeHTML(d.dn)}"
-          aria-label="Remove ${escapeHTML(d.dn)}"
+          onclick="event.stopPropagation(); removeExplorePreset('${escapeForOnclick(
+            p.id
+          )}')"
+          title="Remove ${escapeHTML(p.name)}"
+          aria-label="Remove ${escapeHTML(p.name)}"
         >✕</button>
       </div>`;
     })
     .join("");
 }
 
-function toggleExploreDistrictFavorite() {
-  const distSel = document.getElementById("explore-district-select");
-  const stateSel = document.getElementById("explore-state-select");
-  const dc =
-    Number(distSel?.value || 0) || Number(activeExploreDistrictCode || 0) || 0;
-  if (!dc) return;
+async function loadDraftExploreDistricts() {
+  if (exploreDraftDistricts.length === 0) return;
+  const codes = exploreDraftDistricts.map((d) => Number(d.dc));
+  exploreMultiSelectMode = false;
+  exploreDraftDistricts = [];
+  cancelExplorePresetNameBar();
+  activeExplorePresetId = null;
+  activeSearchScope = "explore";
+  renderSearchScopeBar();
 
-  const favs = readExploreFavoriteDistricts();
-  const idx = favs.findIndex((d) => Number(d.dc) === dc);
-
-  if (idx >= 0) {
-    const removedName = favs[idx].dn;
-    favs.splice(idx, 1);
-    writeExploreFavoriteDistricts(favs);
-    if (typeof dmFeedback === "function") dmFeedback("tap");
-    showToast(`Removed ${removedName} from Explore shortcuts`, "info");
-  } else {
-    const meta = indiaMetaCache?.districts?.find((d) => Number(d.dc) === dc);
-    const dn =
-      meta?.dn ||
-      (Number(activeExploreDistrictCode) === dc
-        ? activeExploreDistrictMeta?.dn
-        : "") ||
-      `District ${dc}`;
-    const sn =
-      meta?.sn ||
-      stateSel?.value ||
-      (Number(activeExploreDistrictCode) === dc
-        ? activeExploreDistrictMeta?.sn
-        : "") ||
-      "";
-    favs.unshift({ dc, dn, sn });
-    writeExploreFavoriteDistricts(favs.slice(0, 12));
-    if (typeof dmFeedback === "function") dmFeedback("pop");
-    showToast(`★ Saved ${dn} for quick Explore`, "success");
+  const displayArea = document.getElementById("results-display-area");
+  if (displayArea) {
+    displayArea.innerHTML = `
+      <div style="text-align:center; padding:28px 12px;">
+        <div class="approvals-loader-pill">
+          <div class="approvals-spinner"></div>
+          <span>Loading ${codes.length} districts (Read-Only)...</span>
+        </div>
+      </div>`;
   }
 
-  onExploreStateChange(dc);
-  syncExploreFavoriteUI();
-}
+  const loaded = await loadExploreDistricts(codes);
+  if (activeSearchScope !== "explore") return;
+  if (!loaded) {
+    showToast("⚠️ Could not load selected districts.", "warning");
+    renderExploreEmptyPrompt();
+    return;
+  }
 
-function removeExploreFavoriteDistrict(dc) {
-  const num = Number(dc);
-  const favs = readExploreFavoriteDistricts();
-  const target = favs.find((d) => Number(d.dc) === num);
-  const next = favs.filter((d) => Number(d.dc) !== num);
-  writeExploreFavoriteDistricts(next);
-  if (typeof dmFeedback === "function") dmFeedback("tap");
-  if (target) showToast(`Removed ${target.dn}`, "info");
-  const distSel = document.getElementById("explore-district-select");
-  onExploreStateChange(Number(distSel?.value || 0) || null);
+  renderSearchScopeBar();
   syncExploreFavoriteUI();
+  searchDomPatchState.mode = null;
+  triggerSearch(false, { isTyping: true });
 }
 
 async function ensureExplorePickerReady() {
@@ -5470,7 +5946,9 @@ function onExploreStateChange(preselectDc = null) {
   }
 
   const favSet = new Set(
-    readExploreFavoriteDistricts().map((d) => Number(d.dc))
+    readExplorePresets()
+      .filter((p) => Array.isArray(p.districts) && p.districts.length === 1)
+      .map((p) => Number(p.districts[0]))
   );
   const dists = indiaMetaCache.districts
     .filter((d) => d.sn === st)
@@ -5498,6 +5976,27 @@ async function selectExploreDistrict(districtCode, initialQuery = null) {
   const dc = Number(districtCode);
   if (!Number.isFinite(dc) || dc <= 0) return;
 
+  if (exploreMultiSelectMode) {
+    const info = getExploreDistrictMetaName(dc);
+    const exists = exploreDraftDistricts.some((d) => Number(d.dc) === dc);
+    if (!exists) {
+      exploreDraftDistricts.push({ dc, ...info });
+      showToast(`Added ${info.dn} to bundle`, "info");
+    }
+    const distSel = document.getElementById("explore-district-select");
+    if (distSel) distSel.value = "";
+    syncExploreFavoriteUI();
+    if (
+      typeof loadDistrictPack === "function" &&
+      typeof loadedDistrictPacksMap !== "undefined" &&
+      !loadedDistrictPacksMap.has(dc) &&
+      navigator.onLine
+    ) {
+      loadDistrictPack(dc, { isExplore: true });
+    }
+    return;
+  }
+
   const displayArea = document.getElementById("results-display-area");
   if (displayArea) {
     displayArea.innerHTML = `
@@ -5509,7 +6008,8 @@ async function selectExploreDistrict(districtCode, initialQuery = null) {
       </div>`;
   }
 
-  const loaded = await loadExploreDistrict(dc);
+  activeExplorePresetId = null;
+  const loaded = await loadExploreDistricts([dc]);
   if (activeSearchScope !== "explore") return;
 
   if (!loaded) {

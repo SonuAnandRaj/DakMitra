@@ -3411,15 +3411,58 @@
               </select>
               <button
                 type="button"
+                id="explore-multi-toggle-btn"
+                class="dm-explore-fav-btn"
+                onclick="toggleExploreMultiMode()"
+                title="Select 2 or more districts to combine"
+                aria-label="Toggle multi-district selection"
+                aria-pressed="false"
+              >
+                ⊞ Multi
+              </button>
+              <button
+                type="button"
                 id="explore-fav-toggle-btn"
                 class="dm-explore-fav-btn"
                 onclick="toggleExploreDistrictFavorite()"
                 disabled
-                title="Save district for quick Explore access"
-                aria-label="Save district for quick Explore access"
+                title="Save district or bundle for quick Explore access"
+                aria-label="Save district or bundle for quick Explore access"
                 aria-pressed="false"
               >
                 ☆ Save
+              </button>
+            </div>
+            <div
+              id="explore-selected-tray"
+              class="dm-explore-selected-tray hidden"
+            ></div>
+            <div
+              id="explore-preset-name-bar"
+              class="dm-explore-name-bar hidden"
+            >
+              <input
+                type="text"
+                id="explore-preset-name-input"
+                class="dm-explore-name-input"
+                maxlength="36"
+                placeholder="Custom bundle name (e.g. Vindhyachal Belt)..."
+                autocomplete="off"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();confirmSaveExplorePreset();}"
+              />
+              <button
+                type="button"
+                class="dm-btn dm-btn-primary dm-btn-sm"
+                onclick="confirmSaveExplorePreset()"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                class="dm-btn dm-btn-secondary dm-btn-sm"
+                onclick="cancelExplorePresetNameBar()"
+              >
+                ✕
               </button>
             </div>
             <div class="dm-explore-ro-strip">
